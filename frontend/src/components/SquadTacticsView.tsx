@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical
 } from 'lucide-react';
-import { api, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
+import { api, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
 
 interface Props {
   saveId: string;
@@ -48,6 +48,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   const [squadTab, setSquadTab] = useState<'first' | 'youth' | 'loaned'>('first');
   const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
   const [sellModal, setSellModal] = useState<{ player: any; offers: any[]; feedback?: string } | null>(null);
+  const [roleModal, setRoleModal] = useState<{ player: any; previews: Record<string, { delta: number; reason: string }>; error?: string } | null>(null);
   const [sellingBusy, setSellingBusy] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -308,6 +309,29 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   const handleToggleList = async (pid: number) => {
     await api.toggleTransferList(saveId, pid);
     await load();
+  };
+
+  const handleOpenRoleModal = async (e: React.MouseEvent, p: any) => {
+    e.stopPropagation();
+    const roles: ('key' | 'starter' | 'rotation' | 'prospect')[] = ['key', 'starter', 'rotation', 'prospect'];
+    const previews: Record<string, { delta: number; reason: string }> = {};
+    for (const r of roles) {
+      previews[r] = await api.previewRoleChange(saveId, p.player_id, r);
+    }
+    setRoleModal({ player: p, previews });
+  };
+
+  const handleConfirmRoleChange = async (newRole: 'key' | 'starter' | 'rotation' | 'prospect') => {
+    if (!roleModal) return;
+    try {
+      const res: any = await api.changePlayerRole(saveId, roleModal.player.player_id, newRole);
+      setRoleModal(null);
+      await load();
+      onRefreshGlobal();
+      if (res.message) showToast(res.message);
+    } catch (e: any) {
+      setRoleModal({ ...roleModal, error: e.message });
+    }
   };
 
   const handleOpenSellOffers = async (pid: number) => {
@@ -785,6 +809,15 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         <span className="font-bold text-sm text-slate-900">{p.name}</span>
                         {isStarter && <span className="px-1.5 py-0.2 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
                         {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
+                        {squadTab !== 'loaned' && p.squad_role && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenRoleModal(e, p)}
+                            className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold cursor-pointer ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                          >
+                            {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                          </button>
+                        )}
                         {p.is_loaned_in && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">租入·{p.loan_parent_name}</span>}
                         {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
                       </div>
@@ -832,6 +865,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <tr>
                 <th className="py-2.5 px-4 text-left">球员</th>
                 <th className="py-2.5 px-2 text-center">位置</th>
+                <th className="py-2.5 px-2 text-center">定位承诺</th>
                 <th className="py-2.5 px-2 text-center">年龄</th>
                 <th className="py-2.5 px-2 text-center">能力 (基准)</th>
                 <th className="py-2.5 px-2 text-center">成长</th>
@@ -915,6 +949,23 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     <td className="py-2.5 px-2 text-center">
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
                     </td>
+                    <td className="py-2.5 px-2 text-center">
+                      {squadTab !== 'loaned' && p.squad_role ? (
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenRoleModal(e, p)}
+                          title={p.role_can_change ? '点击调整队内定位（每月限1次）' : '本月已调整，下月可再修改'}
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition hover:opacity-80 ${
+                            SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                          {!p.role_can_change && <span className="ml-0.5 opacity-60">·已调</span>}
+                        </button>
+                      ) : (
+                        <span className="text-slate-300">-</span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                     <td className="py-2.5 px-2 text-center tabular-nums">
                       <span className={`font-bold px-1.5 py-0.5 rounded border ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
@@ -983,6 +1034,75 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </div>
           <div className="mt-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold shadow-md whitespace-nowrap">
             {shortPlayerName(draggedPlayer.name)}
+          </div>
+        </div>
+      )}
+
+      {/* Monthly Squad Role Change Modal */}
+      {roleModal && (
+        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-5 space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">队内定位承诺 · {roleModal.player.name}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {roleModal.player.pos} · {roleModal.player.age}岁 · 能力 {roleModal.player.ovr} · 当前心态 {Math.round(roleModal.player.morale ?? 75)}
+                </p>
+              </div>
+              <button onClick={() => setRoleModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className={`px-3 py-2 rounded-lg text-xs font-medium ${
+              roleModal.player.role_can_change
+                ? 'bg-slate-50 border border-slate-200 text-slate-700'
+                : 'bg-amber-50 border border-amber-200 text-amber-900'
+            }`}>
+              {roleModal.player.role_can_change
+                ? `本月（${data.current_month}）有 1 次调整机会；定位会直接决定每场首发/替补/未出场时的心态变化。`
+                : `该球员在本月（${data.current_month}）已调整过定位，需等到下个月才能再次调整。`}
+            </div>
+
+            {roleModal.error && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">{roleModal.error}</div>
+            )}
+
+            <div className="space-y-2">
+              {(['key', 'starter', 'rotation', 'prospect'] as const).map((r) => {
+                const isCur = roleModal.player.squad_role === r;
+                const info = SQUAD_ROLE_META[r];
+                const pv = roleModal.previews[r];
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    disabled={isCur || !roleModal.player.role_can_change}
+                    onClick={() => handleConfirmRoleChange(r)}
+                    className={`w-full text-left p-3 rounded-lg border transition flex items-center justify-between gap-3 ${
+                      isCur
+                        ? 'bg-emerald-50/70 border-emerald-500 cursor-default'
+                        : !roleModal.player.role_can_change
+                        ? 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed'
+                        : 'bg-white border-slate-200 hover:border-slate-400 cursor-pointer'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${info.badgeCls}`}>{info.label}</span>
+                        {isCur && <span className="text-[10px] font-bold text-emerald-700">当前定位</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-1">{info.desc}</div>
+                    </div>
+                    {!isCur && pv && (
+                      <div className={`text-xs font-bold tabular-nums shrink-0 ${pv.delta > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        心态 {pv.delta > 0 ? `+${pv.delta}` : pv.delta}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

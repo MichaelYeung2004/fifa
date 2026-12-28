@@ -128,6 +128,13 @@ export function fitnessStatus(fitness: number): { label: string; textCls: string
   return { label: '透支', textCls: 'text-rose-700', barCls: 'bg-rose-500' };
 }
 
+export const SQUAD_ROLE_META: Record<string, { label: string; badgeCls: string; desc: string }> = {
+  key: { label: '绝对主力', badgeCls: 'bg-indigo-50 text-indigo-800 border-indigo-200', desc: '期望几乎每场首发，缺阵会迅速不满' },
+  starter: { label: '常规首发', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200', desc: '期望经常首发，连续坐板凳会心态下滑' },
+  rotation: { label: '替补轮换', badgeCls: 'bg-slate-100 text-slate-700 border-slate-200', desc: '接受轮换替补，首发或替补登场都会加心态' },
+  prospect: { label: '重点培养', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', desc: '不因未出场闹情绪，获得出场机会大幅涨心态' },
+};
+
 export function moraleStatus(morale: number): { label: string; badgeCls: string; dotCls: string; textCls: string } {
   const m = Math.round(morale ?? 75);
   if (m >= 86) return { label: '斗志昂扬', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200', dotCls: 'bg-emerald-500', textCls: 'text-emerald-700' };

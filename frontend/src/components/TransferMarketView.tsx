@@ -14,10 +14,10 @@ const WORLD_LEAGUE_FILTERS = [
   'SA1', 'PO1', 'NL1', 'TR1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'SC1', 'BE1', 'RU1', 'JAP1', 'OTHER', 'FREE',
 ];
 const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: string }[] = [
-  { id: 'key', label: '核心主力' },
+  { id: 'key', label: '绝对主力' },
   { id: 'starter', label: '常规首发' },
-  { id: 'rotation', label: '重要轮换' },
-  { id: 'prospect', label: '未来之星' },
+  { id: 'rotation', label: '替补轮换' },
+  { id: 'prospect', label: '重点培养' },
 ];
 
 export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal }) => {
@@ -547,7 +547,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-600 mb-1">队内定位承诺</div>
+                    <div className="text-slate-600 mb-1">队内定位承诺（签约后生效，影响每场心态，每月可调整1次）</div>
                     <div className="grid grid-cols-4 gap-1">
                       {ROLE_OPTIONS.map((ro) => (
                         <button

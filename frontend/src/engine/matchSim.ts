@@ -37,6 +37,7 @@ interface PitchPlayer {
   injury_proneness: number;
   injured_days_added: number;
   minutes_played: number;
+  started: boolean;
   rating: number;
   goals: number;
   assists: number;
@@ -169,6 +170,7 @@ export function buildTeamMatchState(
       injury_proneness: Number(p.injury_proneness ?? 6),
       injured_days_added: 0,
       minutes_played: 0,
+      started: true,
       rating: 6.5,
       goals: 0,
       assists: 0,
@@ -412,6 +414,7 @@ export class LiveMatchSession {
       injury_proneness: Number(inRaw.injury_proneness ?? 6),
       injured_days_added: 0,
       minutes_played: 0,
+      started: false,
       rating: 6.5,
       goals: 0,
       assists: 0,

@@ -95,11 +95,54 @@ function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
 
 export type RolePromise = 'key' | 'starter' | 'rotation' | 'prospect';
 const ROLE_LABELS: Record<RolePromise, string> = {
-  key: '核心主力',
+  key: '绝对主力',
   starter: '常规首发',
-  rotation: '重要轮换',
-  prospect: '未来之星',
+  rotation: '替补轮换',
+  prospect: '重点培养',
 };
+const ROLE_RANK: Record<RolePromise, number> = { key: 4, starter: 3, rotation: 2, prospect: 1 };
+
+function assignDefaultSquadRoles(save: any, clubId: number) {
+  const season = Number(save.meta.current_season);
+  const first = save.players
+    .filter((p: any) => p.club_id === clubId && !p.retired && !p.is_youth)
+    .sort((a: any, b: any) => b.ovr - a.ovr);
+  first.forEach((p: any, idx: number) => {
+    if (p.squad_role && ROLE_LABELS[p.squad_role as RolePromise]) return;
+    const age = season - p.birth_year;
+    if (idx < 4) p.squad_role = 'key';
+    else if (idx < 11) p.squad_role = 'starter';
+    else if (age <= 21 && idx >= 14) p.squad_role = 'prospect';
+    else p.squad_role = 'rotation';
+  });
+  for (const p of save.players) {
+    if (p.club_id === clubId && !p.retired && p.is_youth && !p.squad_role) {
+      p.squad_role = 'prospect';
+    }
+  }
+}
+
+function calcRoleChangeMoraleDelta(p: any, oldRole: RolePromise, newRole: RolePromise, season: number): { delta: number; reason: string } {
+  const diff = ROLE_RANK[newRole] - ROLE_RANK[oldRole];
+  if (diff === 0) return { delta: 0, reason: '' };
+  const age = season - p.birth_year;
+  if (diff > 0) {
+    const gain = Math.min(10, diff * 5 + (newRole === 'key' ? 2 : 0));
+    return { delta: gain, reason: `主帅提升队内定位为「${ROLE_LABELS[newRole]}」，深受鼓舞` };
+  }
+  let drop = Math.abs(diff) * 6;
+  if (p.ovr >= 82 && oldRole === 'key') drop += 3;
+  if (age >= 32 && newRole === 'rotation') drop = Math.max(3, drop - 3);
+  if (age <= 21 && newRole === 'prospect') drop = Math.max(2, drop - 4);
+  drop = Math.min(18, drop);
+  return {
+    delta: -drop,
+    reason:
+      drop >= 10
+        ? `队内定位被大幅下调为「${ROLE_LABELS[newRole]}」，感到强烈不满`
+        : `队内定位被调整为「${ROLE_LABELS[newRole]}」，略感失落`,
+  };
+}
 
 function evaluateIncomingConsent(
   save: any,
@@ -706,6 +749,7 @@ async function loadSave(saveId: string): Promise<any> {
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
     const b1 = ensureSecondaryCupIfNeeded(cached);
     const b2 = await enrichGlobalLeaguesIfNeeded(cached);
+    assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
     if (b1 || b2) await persistSave(cached);
     return cached;
   }
@@ -715,6 +759,7 @@ async function loadSave(saveId: string): Promise<any> {
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
   const b1 = ensureSecondaryCupIfNeeded(s);
   const b2 = await enrichGlobalLeaguesIfNeeded(s);
+  assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
   if (b1 || b2) await persistSave(s);
   return s;
 }
@@ -1626,6 +1671,7 @@ export const localApi = {
     } else {
       ensureClubLineup(save, clubId);
     }
+    assignDefaultSquadRoles(save, clubId);
     const firstCnt = players.filter((p) => p.club_id === clubId && !p.is_youth).length;
     const youthCnt = players.filter((p) => p.club_id === clubId && p.is_youth).length;
     const modeNote =
@@ -1733,11 +1779,15 @@ export const localApi = {
       (save.meta.game_mode || 'pro') === 'beginner'
         ? aiAutoManageLineup(save, cid)
         : ensureClubLineup(save, cid);
+    const curMonth = String(save.meta.current_date || '').slice(0, 7);
+    assignDefaultSquadRoles(save, cid);
     const allP = save.players
       .filter((p: any) => p.club_id === cid && !p.retired)
       .map((p: any) => ({
         ...p,
         age: season - p.birth_year,
+        squad_role: (p.squad_role as RolePromise) || (p.is_youth ? 'prospect' : 'rotation'),
+        role_can_change: p.last_role_change_month !== curMonth,
         is_loaned_in: Boolean(p.loan_parent_club_id && p.loan_parent_club_id !== cid),
         loan_parent_name: p.loan_parent_club_id ? save.clubs[String(p.loan_parent_club_id)]?.name || '' : '',
       }))
@@ -1753,6 +1803,7 @@ export const localApi = {
       .sort((a: any, b: any) => b.ovr - a.ovr);
     return {
       season,
+      current_month: curMonth,
       formation,
       tactics,
       starter_ids: starters.map((p: any) => p.player_id),
@@ -1792,11 +1843,57 @@ export const localApi = {
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid);
     if (!p) throw new Error('球员不在本队');
     p.is_youth = 0;
+    p.squad_role = p.squad_role || 'prospect';
     p.morale = Math.min(99, (p.morale ?? 75) + 8);
     p.morale_reason = '刚获提拔升入一线队，斗志昂扬';
     addInbox(save, save.meta.current_date, 'youth', `青训提拔：${p.name} 进入一线队`, `${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）正式升入一线队！`);
     await persistSave(save);
     return { ok: true };
+  },
+
+  async previewRoleChange(saveId: string, playerId: number, newRole: RolePromise) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    const oldRole: RolePromise = (p.squad_role as RolePromise) || (p.is_youth ? 'prospect' : 'rotation');
+    return calcRoleChangeMoraleDelta(p, oldRole, newRole, season);
+  },
+
+  async changePlayerRole(saveId: string, playerId: number, newRole: RolePromise) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const curMonth = curDate.slice(0, 7);
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    if (!ROLE_LABELS[newRole]) throw new Error('无效定位');
+    const oldRole: RolePromise = (p.squad_role as RolePromise) || (p.is_youth ? 'prospect' : 'rotation');
+    if (oldRole === newRole) return { ok: true, unchanged: true };
+    if (p.last_role_change_month === curMonth) {
+      throw new Error(`${p.name} 本月（${curMonth}）已调整过队内定位，请下个月再进行调整。`);
+    }
+    const { delta, reason } = calcRoleChangeMoraleDelta(p, oldRole, newRole, season);
+    p.squad_role = newRole;
+    p.last_role_change_month = curMonth;
+    p.morale = Math.max(20, Math.min(99, Math.round((p.morale ?? 75) + delta)));
+    p.morale_reason = reason;
+    if (ROLE_RANK[newRole] < ROLE_RANK[oldRole]) p.missed_matches = 0;
+    addInbox(
+      save, curDate, 'squad',
+      `定位调整：${p.name} → ${ROLE_LABELS[newRole]}`,
+      `${p.name} 的队内定位已由「${ROLE_LABELS[oldRole]}」调整为「${ROLE_LABELS[newRole]}」，心态变化 ${delta >= 0 ? '+' : ''}${delta}（当前 ${p.morale}，${reason}）。`
+    );
+    await persistSave(save);
+    return {
+      ok: true,
+      new_role: newRole,
+      delta,
+      morale: p.morale,
+      message: `${p.name} 定位已调整为「${ROLE_LABELS[newRole]}」，心态 ${delta >= 0 ? '+' : ''}${delta}（${reason}）`,
+    };
   },
 
   async toggleTransferList(saveId: string, playerId: number) {
@@ -1973,8 +2070,10 @@ export const localApi = {
     p.contract_until = season + 4;
     p.transfer_listed = 0;
     p.missed_matches = 0;
+    p.squad_role = rolePromise;
+    p.last_role_change_month = '';
     p.morale = Math.min(96, Math.max(80, Math.round(74 + consent.score * 0.2)));
-    p.morale_reason = '认同球队规划加盟新东家，干劲十足';
+    p.morale_reason = `以「${ROLE_LABELS[rolePromise]}」承诺加盟新东家，干劲十足`;
 
     myClub.transfer_budget -= fee;
     myClub.balance -= fee;
@@ -2071,7 +2170,10 @@ export const localApi = {
     p.loan_until_season = season;
     p.club_id = cid;
     p.is_youth = 0;
+    p.squad_role = rolePromise;
+    p.last_role_change_month = '';
     p.morale = 82;
+    p.morale_reason = `以「${ROLE_LABELS[rolePromise]}」定位租借加盟，期待表现`;
 
     myClub.transfer_budget -= fee;
     myClub.balance -= fee;
@@ -2801,7 +2903,7 @@ export const localApi = {
         dbp.fitness = Math.max(20, Math.round(sp.stamina * 10) / 10);
         dbp.missed_matches = 0;
 
-        // Combine in-match shout morale + match result + personal performance
+        // Combine in-match shout morale + match result + personal performance + promised squad_role expectation!
         let perfDelta = 0;
         if (sp.goals > 0) perfDelta += Math.min(7, sp.goals * 3);
         if (sp.assists > 0) perfDelta += Math.min(4, sp.assists * 2);
@@ -2809,10 +2911,45 @@ export const localApi = {
         else if (sp.rating >= 7.2) perfDelta += 1;
         else if (sp.rating <= 5.7) perfDelta -= 4;
         if (sp.red > 0) perfDelta -= 8;
-        if (season - dbp.birth_year <= 22) perfDelta += 1;
+
+        let roleDelta = 0;
+        let roleNote = '';
+        if (team.club_id === cid) {
+          const role: RolePromise = (dbp.squad_role as RolePromise) || (dbp.is_youth ? 'prospect' : 'rotation');
+          const didStart = sp.started !== false;
+          if (role === 'key') {
+            if (didStart) {
+              roleDelta = 0.5;
+            } else {
+              roleDelta = -2;
+              roleNote = '承诺「绝对主力」却仅替补登场，略有不满';
+            }
+          } else if (role === 'starter') {
+            if (!didStart) {
+              roleDelta = -0.5;
+            }
+          } else if (role === 'rotation') {
+            if (didStart) {
+              roleDelta = 2.5;
+              roleNote = '「替补轮换」获主帅首发信任，斗志大增';
+            } else {
+              roleDelta = 1.5;
+              roleNote = '替补登场融入轮换，心态积极';
+            }
+          } else if (role === 'prospect') {
+            if (didStart) {
+              roleDelta = 4;
+              roleNote = '「重点培养」新星获一线队首发，信心爆棚';
+            } else {
+              roleDelta = 2.5;
+              roleNote = '「重点培养」新星获替补锻炼机会，干劲十足';
+            }
+          }
+        }
 
         const prevMorale = sp.morale ?? dbp.morale ?? 75;
-        dbp.morale = Math.min(99, Math.max(20, Math.round(prevMorale + baseMoraleDelta + perfDelta)));
+        const netMoraleDelta = baseMoraleDelta + perfDelta + roleDelta;
+        dbp.morale = Math.min(99, Math.max(20, Math.round(prevMorale + netMoraleDelta)));
 
         if (team.club_id === cid) {
           if (sp.injured_days_added > 0) {
@@ -2823,6 +2960,8 @@ export const localApi = {
             dbp.morale_reason = '染红离场，十分自责';
           } else if (sp.goals > 0 && res > 0) {
             dbp.morale_reason = '破门建功助队取胜，信心爆棚';
+          } else if (roleNote && ((roleDelta > 0 && netMoraleDelta >= 0) || roleDelta < 0)) {
+            dbp.morale_reason = roleNote;
           } else if (sp.rating >= 7.8) {
             dbp.morale_reason = '近期发挥亮眼，状态火热';
           } else if (res > 0) {
@@ -2852,29 +2991,41 @@ export const localApi = {
       }
     }
 
-    // Playing-time & dressing-room psychology for unused healthy first-team players in user's squad
+    // Role-driven playing-time & dressing-room psychology for unused healthy players in user's squad
+    assignDefaultSquadRoles(save, cid);
     const myFirstHealthy = save.players
-      .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth && p.injured_days === 0)
-      .sort((a: any, b: any) => b.ovr - a.ovr);
+      .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth && p.injured_days === 0);
     const myResForClub = sess.player_side === 'home' ? hRes : -hRes;
-    const squadAvgOvr = myFirstHealthy.length
-      ? myFirstHealthy.reduce((s: number, x: any) => s + x.ovr, 0) / myFirstHealthy.length
-      : 75;
-    myFirstHealthy.forEach((p: any, rankIdx: number) => {
+    myFirstHealthy.forEach((p: any) => {
       if (playedMyIds.has(p.player_id)) return;
       p.missed_matches = (p.missed_matches || 0) + 1;
-      // Dressing-room win/loss aura for bench & reserves
+      const role: RolePromise = (p.squad_role as RolePromise) || 'rotation';
       const aura = myResForClub > 0 ? 1.5 : myResForClub < 0 ? -1.5 : 0;
-      if (rankIdx < 11 && p.ovr >= squadAvgOvr && p.missed_matches >= 3) {
-        // Key star frustrated by repeated benching (floored realistically at 44 unless transfer-listed)
-        const floor = p.transfer_listed ? 28 : 44;
-        p.morale = Math.max(floor, Math.round((p.morale ?? 75) - 2.5 + aura * 0.5));
-        p.morale_reason = `已连续 ${p.missed_matches} 场未获出场机会，渴望首发`;
+
+      if (role === 'key') {
+        const pen = p.missed_matches >= 2 ? -4 : -2;
+        const floor = p.transfer_listed ? 25 : 36;
+        p.morale = Math.max(floor, Math.round((p.morale ?? 75) + pen + aura * 0.4));
+        p.morale_reason = `承诺「绝对主力」却已连续 ${p.missed_matches} 场未出场，非常不满`;
+      } else if (role === 'starter') {
+        if (p.missed_matches >= 2) {
+          const floor = p.transfer_listed ? 28 : 42;
+          p.morale = Math.max(floor, Math.round((p.morale ?? 75) - 2.5 + aura * 0.5));
+          p.morale_reason = `承诺「常规首发」却连续 ${p.missed_matches} 场缺阵，渴望出场`;
+        } else {
+          p.morale = Math.max(50, Math.min(92, Math.round((p.morale ?? 74) + aura)));
+        }
+      } else if (role === 'rotation') {
+        if (p.missed_matches >= 4) {
+          p.morale = Math.max(48, Math.round((p.morale ?? 72) - 1.5 + aura * 0.5));
+          p.morale_reason = `连续 ${p.missed_matches} 场未获轮换机会，期待出场`;
+        } else {
+          p.morale = Math.max(58, Math.min(92, Math.round((p.morale ?? 74) + aura)));
+          if (myResForClub > 0) p.morale_reason = '接受轮换定位，球队赢球氛围融洽';
+        }
       } else {
-        // Normal squad/rotation member shares team spirit
-        const nextM = (p.morale ?? 74) + aura + (p.missed_matches >= 6 ? -1 : 0);
-        p.morale = Math.max(54, Math.min(92, Math.round(nextM)));
-        if (myResForClub > 0) p.morale_reason = '球队战绩出色，更衣室氛围融洽';
+        p.morale = Math.max(62, Math.min(92, Math.round((p.morale ?? 76) + Math.max(0, aura))));
+        p.morale_reason = '「重点培养」定位，专注训练等待出场机会';
       }
     });
 
