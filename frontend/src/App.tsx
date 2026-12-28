@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar
 } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from './api';
-import { AuthUser, getCurrentUser, logoutUser } from './engine/authStore';
+import { AuthUser, getActiveAuthUser, logoutUser, subscribeAuthChanges, updateAccountProfile } from './engine/authStore';
 import { AuthView } from './components/AuthView';
 import { StartScreen } from './components/StartScreen';
 import { DashboardView } from './components/DashboardView';
@@ -17,7 +17,11 @@ import { LiveMatchView } from './components/LiveMatchView';
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
 export function App() {
-  const [user, setUser] = useState<AuthUser | null>(() => getCurrentUser());
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [recoveryPwd, setRecoveryPwd] = useState('');
+  const [recoveryMsg, setRecoveryMsg] = useState('');
   const [saveId, setSaveId] = useState<string | null>(() => localStorage.getItem('fm_active_save'));
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [dash, setDash] = useState<any>(null);
@@ -25,12 +29,53 @@ export function App() {
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
 
-  const handleLogout = () => {
-    logoutUser();
+  useEffect(() => {
+    let mounted = true;
+    getActiveAuthUser()
+      .then((u) => {
+        if (mounted) {
+          setUser(u);
+          setAuthReady(true);
+        }
+      })
+      .catch(() => {
+        if (mounted) setAuthReady(true);
+      });
+    const unsub = subscribeAuthChanges(
+      (u) => {
+        if (mounted) {
+          setUser(u);
+          setAuthReady(true);
+        }
+      },
+      () => {
+        if (mounted) setShowRecovery(true);
+      }
+    );
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    await logoutUser();
     setActiveMatchId(null);
     setSaveId(null);
     setDash(null);
     setUser(null);
+  };
+
+  const handleRecoverySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryMsg('');
+    try {
+      await updateAccountProfile(undefined, recoveryPwd);
+      setRecoveryPwd('');
+      setShowRecovery(false);
+    } catch (err: any) {
+      setRecoveryMsg(err.message || '重置失败');
+    }
   };
 
   const loadDashboard = async (sid: string) => {
@@ -76,6 +121,40 @@ export function App() {
       setAdvancing(false);
     }
   };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center text-sm text-slate-500">
+        正在验证登录状态...
+      </div>
+    );
+  }
+
+  if (showRecovery) {
+    return (
+      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-lg max-w-md w-full p-6 space-y-4">
+          <h2 className="text-lg font-bold text-slate-900">设置新密码</h2>
+          <p className="text-xs text-slate-500">邮箱验证通过！请输入你的新登录密码（至少 6 位）。</p>
+          <form onSubmit={handleRecoverySubmit} className="space-y-3">
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={recoveryPwd}
+              onChange={(e) => setRecoveryPwd(e.target.value)}
+              placeholder="输入新密码"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+            />
+            {recoveryMsg && <div className="text-xs text-rose-600">{recoveryMsg}</div>}
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">
+              确认修改密码并进入游戏
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return <AuthView onAuthenticated={(u) => setUser(u)} />;

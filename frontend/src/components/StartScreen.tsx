@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Trophy, Users, Wallet, Trash2, Play, Shield, ChevronRight, LogOut, Download, Upload, Settings, Mail, X, Check } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass } from '../api';
-import { AuthUser, changeLocalPassword } from '../engine/authStore';
+import { AuthUser, updateAccountProfile } from '../engine/authStore';
 
 interface Props {
   user: AuthUser;
@@ -31,7 +31,6 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   const [error, setError] = useState('');
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [accNickname, setAccNickname] = useState(user.nickname);
-  const [oldPwd, setOldPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [accMsg, setAccMsg] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -101,12 +100,11 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
     e.preventDefault();
     setAccMsg('');
     try {
-      const updated = await changeLocalPassword(user.email, oldPwd, newPwd, accNickname);
+      const updated = await updateAccountProfile(accNickname, newPwd || undefined);
       onUpdateUser(updated);
       setManagerName(updated.nickname);
-      setOldPwd('');
       setNewPwd('');
-      setAccMsg('账号资料已更新！');
+      setAccMsg('账号资料已同步更新！');
     } catch (err: any) {
       setAccMsg(`错误：${err.message}`);
     }
@@ -139,6 +137,9 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
               <Mail className="w-3.5 h-3.5 text-emerald-600" />
               <span className="font-semibold">{user.nickname}</span>
               <span className="text-slate-400">({user.email})</span>
+              {user.email_verified && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">已验证</span>
+              )}
             </div>
             <button
               onClick={() => { setShowAccountModal(true); setAccMsg(''); }}
@@ -450,16 +451,6 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                 <input
                   value={accNickname}
                   onChange={(e) => setAccNickname(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">当前密码（验证身份）</label>
-                <input
-                  type="password"
-                  required
-                  value={oldPwd}
-                  onChange={(e) => setOldPwd(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
                 />
               </div>

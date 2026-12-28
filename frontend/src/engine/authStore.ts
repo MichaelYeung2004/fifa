@@ -1,113 +1,190 @@
 /**
- * Email Authentication Service for PitchChronicle.
- * - Supports Supabase Cloud Auth automatically when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are configured.
- * - Defaults to built-in Web Crypto (SHA-256 + random salt) IndexedDB Email Auth so GitHub Pages works 100% out-of-the-box!
+ * Real Email Verification & Authentication Service powered by Supabase Auth.
+ * - Real email signup with confirmation link + 6-digit/8-digit OTP verification support
+ * - Resend confirmation email
+ * - Email/password login (blocks unverified accounts until email is confirmed!)
+ * - Forgot password / Email password recovery flow
+ * - Syncs verified manager profile to public.profiles (RLS protected)
  */
 
-import { idbGetUser, idbPutUser } from './idbStore';
+import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 
 export interface AuthUser {
+  id: string;
   email: string;
   nickname: string;
-  provider: 'local' | 'supabase';
+  provider: 'supabase';
+  email_verified: boolean;
   created_at: string;
 }
 
-const SESSION_KEY = 'fm_auth_session_v1';
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-export const IS_CLOUD_AUTH = Boolean(SUPABASE_URL && SUPABASE_KEY);
+export interface RegisterResult {
+  needsVerification: boolean;
+  email: string;
+  user?: AuthUser;
+}
+
+// Public publishable Supabase client config (safe for frontend; RLS enforced in Postgres)
+const SUPABASE_URL =
+  import.meta.env.VITE_SUPABASE_URL || 'https://jujklstvrglhclrnhngi.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  'sb_publishable_LHsqQbvUHx_IDgjnEAUVNA_WimS5Wc6';
+
+export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function bufToHex(buf: ArrayBuffer | Uint8Array): string {
-  const arr = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  return Array.from(arr)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+function getRedirectUrl(): string {
+  // Always point email confirmation / recovery links back to current deployed app root
+  return `${window.location.origin}${window.location.pathname}`;
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  if (crypto?.subtle) {
-    const enc = new TextEncoder().encode(text);
-    const hash = await crypto.subtle.digest('SHA-256', enc);
-    return bufToHex(hash);
+function mapSupabaseUser(u: User): AuthUser {
+  const email = (u.email || '').toLowerCase();
+  const nickname =
+    (typeof u.user_metadata?.nickname === 'string' && u.user_metadata.nickname.trim()) ||
+    email.split('@')[0] ||
+    '主教练';
+  return {
+    id: u.id,
+    email,
+    nickname,
+    provider: 'supabase',
+    email_verified: Boolean(u.email_confirmed_at),
+    created_at: u.created_at || new Date().toISOString(),
+  };
+}
+
+function translateAuthError(msg: string): string {
+  const m = (msg || '').toLowerCase();
+  if (m.includes('email not confirmed')) return 'EMAIL_NOT_CONFIRMED';
+  if (m.includes('invalid login credentials')) return '邮箱或密码错误，请检查后重试';
+  if (m.includes('user already registered') || m.includes('already been registered')) {
+    return '该邮箱已注册，请直接切换到「邮箱登录」（若尚未验证邮箱可点击重新发送验证邮件）';
   }
-  // Fallback deterministic hash if subtle crypto unavailable on non-HTTPS origin
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+  if (m.includes('rate limit') || m.includes('too many requests') || m.includes('over_email_send_rate_limit')) {
+    return '发送邮件过于频繁，请稍等 1 分钟后再试';
   }
-  return (h >>> 0).toString(16).padStart(8, '0');
+  if (m.includes('token has expired') || m.includes('otp_expired') || m.includes('invalid')) {
+    return '验证码无效或已过期，请检查或重新发送验证邮件';
+  }
+  if (m.includes('password should be at least')) return '密码长度至少需要 6 位';
+  return msg || '认证服务请求失败，请稍后重试';
 }
 
-function randomSalt(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return bufToHex(bytes);
-}
-
-export function getCurrentUser(): AuthUser | null {
+async function syncProfileRow(user: AuthUser): Promise<void> {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const u = JSON.parse(raw);
-    if (u && typeof u.email === 'string') return u;
-    return null;
+    await supabase.from('profiles').upsert(
+      {
+        user_id: user.id,
+        email: user.email,
+        nickname: user.nickname,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
   } catch {
-    return null;
+    // Non-blocking profile sync
   }
 }
 
-function setSession(user: AuthUser | null) {
-  if (!user) localStorage.removeItem(SESSION_KEY);
-  else localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+export async function getActiveAuthUser(): Promise<AuthUser | null> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.user) return null;
+  const u = mapSupabaseUser(data.session.user);
+  await syncProfileRow(u);
+  return u;
 }
 
-export function logoutUser() {
-  setSession(null);
-  localStorage.removeItem('fm_active_save');
+export function subscribeAuthChanges(
+  onUserChange: (user: AuthUser | null) => void,
+  onPasswordRecovery: () => void
+) {
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      onPasswordRecovery();
+    }
+    if (session?.user) {
+      const mapped = mapSupabaseUser(session.user);
+      syncProfileRow(mapped);
+      onUserChange(mapped);
+    } else {
+      onUserChange(null);
+    }
+  });
+  return () => data.subscription.unsubscribe();
 }
 
-export async function registerWithEmail(emailRaw: string, password: string, nicknameRaw: string): Promise<AuthUser> {
+export async function registerWithEmail(
+  emailRaw: string,
+  password: string,
+  nicknameRaw: string
+): Promise<RegisterResult> {
   const email = emailRaw.trim().toLowerCase();
   const nickname = nicknameRaw.trim() || email.split('@')[0];
 
   if (!EMAIL_RE.test(email)) throw new Error('请输入有效的电子邮箱地址（如 name@example.com）');
   if (password.length < 6) throw new Error('密码长度不能少于 6 位');
 
-  if (IS_CLOUD_AUTH) {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ email, password, data: { nickname } }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.msg || data.error_description || '云端邮箱注册失败');
-    const user: AuthUser = { email, nickname, provider: 'supabase', created_at: new Date().toISOString() };
-    setSession(user);
-    return user;
-  }
-
-  const existing = await idbGetUser(email);
-  if (existing) throw new Error('该邮箱已被注册，请直接切换到「邮箱登录」');
-
-  const salt = randomSalt();
-  const password_hash = await sha256Hex(`${salt}:${password}`);
-  const now = new Date().toISOString();
-  await idbPutUser({
+  const { data, error } = await supabase.auth.signUp({
     email,
-    nickname,
-    salt,
-    password_hash,
-    created_at: now,
-    last_login_at: now,
+    password,
+    options: {
+      emailRedirectTo: getRedirectUrl(),
+      data: { nickname },
+    },
   });
 
-  const user: AuthUser = { email, nickname, provider: 'local', created_at: now };
-  setSession(user);
-  return user;
+  if (error) throw new Error(translateAuthError(error.message));
+
+  // If identities is empty, Supabase obfuscated an existing confirmed user
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error('该邮箱已注册，请直接切换到「邮箱登录」');
+  }
+
+  if (data.session?.user) {
+    const mapped = mapSupabaseUser(data.session.user);
+    await syncProfileRow(mapped);
+    return { needsVerification: false, email, user: mapped };
+  }
+
+  // Standard Supabase behavior: verification email sent!
+  return { needsVerification: true, email };
+}
+
+export async function verifySignupOtp(emailRaw: string, tokenRaw: string): Promise<AuthUser> {
+  const email = emailRaw.trim().toLowerCase();
+  const token = tokenRaw.trim();
+  if (!token) throw new Error('请输入邮件中的验证码');
+
+  const { data, error } = await supabase.auth.verifyOtp({
+    email,
+    token,
+    type: 'signup',
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('验证未完成，请重试');
+  const mapped = mapSupabaseUser(data.user);
+  await syncProfileRow(mapped);
+  return mapped;
+}
+
+export async function resendVerificationEmail(emailRaw: string): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) throw new Error('请输入有效的电子邮箱地址');
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: getRedirectUrl() },
+  });
+  if (error) throw new Error(translateAuthError(error.message));
 }
 
 export async function loginWithEmail(emailRaw: string, password: string): Promise<AuthUser> {
@@ -115,63 +192,40 @@ export async function loginWithEmail(emailRaw: string, password: string): Promis
   if (!EMAIL_RE.test(email)) throw new Error('请输入有效的电子邮箱地址');
   if (!password) throw new Error('请输入登录密码');
 
-  if (IS_CLOUD_AUTH) {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error_description || data.msg || '邮箱或密码错误');
-    const nickname = data.user?.user_metadata?.nickname || email.split('@')[0];
-    const user: AuthUser = { email, nickname, provider: 'supabase', created_at: data.user?.created_at || new Date().toISOString() };
-    setSession(user);
-    return user;
-  }
-
-  const record = await idbGetUser(email);
-  if (!record) throw new Error('该邮箱尚未注册，请先注册新账号');
-
-  const candidate = await sha256Hex(`${record.salt}:${password}`);
-  if (candidate !== record.password_hash) {
-    throw new Error('密码错误，请重新输入');
-  }
-
-  record.last_login_at = new Date().toISOString();
-  await idbPutUser(record);
-
-  const user: AuthUser = {
-    email: record.email,
-    nickname: record.nickname,
-    provider: 'local',
-    created_at: record.created_at,
-  };
-  setSession(user);
-  return user;
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('登录失败，请重试');
+  const mapped = mapSupabaseUser(data.user);
+  await syncProfileRow(mapped);
+  return mapped;
 }
 
-export async function changeLocalPassword(email: string, oldPassword: string, newPassword: string, newNickname?: string): Promise<AuthUser> {
-  if (newPassword && newPassword.length < 6) throw new Error('新密码长度不能少于 6 位');
-  const record = await idbGetUser(email);
-  if (!record) throw new Error('账号不存在');
-  const oldHash = await sha256Hex(`${record.salt}:${oldPassword}`);
-  if (oldHash !== record.password_hash) throw new Error('当前密码验证失败');
+export async function sendPasswordResetEmail(emailRaw: string): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) throw new Error('请输入有效的电子邮箱地址');
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: getRedirectUrl(),
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+}
 
-  if (newPassword) {
-    const salt = randomSalt();
-    record.salt = salt;
-    record.password_hash = await sha256Hex(`${salt}:${newPassword}`);
+export async function updateAccountProfile(newNickname?: string, newPassword?: string): Promise<AuthUser> {
+  if (newPassword && newPassword.length < 6) {
+    throw new Error('新密码长度不能少于 6 位');
   }
-  if (newNickname && newNickname.trim()) {
-    record.nickname = newNickname.trim();
-  }
-  await idbPutUser(record);
-  const updated: AuthUser = {
-    email: record.email,
-    nickname: record.nickname,
-    provider: 'local',
-    created_at: record.created_at,
-  };
-  setSession(updated);
-  return updated;
+  const payload: any = {};
+  if (newPassword) payload.password = newPassword;
+  if (newNickname && newNickname.trim()) payload.data = { nickname: newNickname.trim() };
+
+  const { data, error } = await supabase.auth.updateUser(payload);
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('更新失败');
+  const mapped = mapSupabaseUser(data.user);
+  await syncProfileRow(mapped);
+  return mapped;
+}
+
+export async function logoutUser(): Promise<void> {
+  localStorage.removeItem('fm_active_save');
+  await supabase.auth.signOut();
 }
