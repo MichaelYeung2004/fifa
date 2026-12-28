@@ -267,14 +267,14 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
       stance = '沙特高额年薪极具诱惑力，愿意前往效力';
     }
   } else if (buyerLg === 'CSL' && season >= 2014 && season <= 2019) {
-    if (age >= 27 || ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality)) {
+    if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
+      score = 22;
+      stance = '年纪尚轻，希望继续在欧洲顶级赛场成长';
+    } else if (age >= 27 || (age >= 25 && ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality))) {
       score = 80;
       stance = '中超金元时代高薪诚意十足，球员愿意加盟';
-    } else if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
-      score = 22;
-      stance = '希望继续在欧洲顶级赛场成长';
     } else {
-      score = 64;
+      score = 60;
       stance = '薪资涨幅可观，可以考虑前往中超';
     }
   } else if (buyerLg === 'MLS1') {
@@ -342,6 +342,19 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
   else if ((p.morale ?? 75) >= 86 && !p.transfer_listed && (p.missed_matches || 0) === 0 && buyerRep < myRep) {
     score -= 16;
     if (score < 55) stance = '在球队过得很开心且是绝对主力，不愿离队';
+  }
+
+  // Bitter historic rivalry loyalty check (El Clásico, Manchester/NW Derby, Milan/Italy Derby, North London, Klassiker)
+  const RIVAL_PAIRS = new Set([
+    '418:131', '131:418', '418:13', '13:418', // Real Madrid <-> Barca / Atletico
+    '985:31', '31:985', '985:281', '281:985', // Man Utd <-> Liverpool / Man City
+    '11:148', '148:11', // Arsenal <-> Tottenham
+    '46:5', '5:46', '46:506', '506:46', // Inter <-> AC Milan / Juventus
+    '27:16', '16:27', // Bayern <-> Dortmund
+  ]);
+  if (RIVAL_PAIRS.has(`${myClub.club_id}:${buyer.club_id}`) && !p.transfer_listed) {
+    score -= 38;
+    stance = `出于对 ${myClub.name} 球迷的忠诚，极度抗拒直接转投死敌 ${buyer.name}`;
   }
 
   const pct = Math.max(8, Math.min(98, Math.round(score)));
@@ -3309,7 +3322,16 @@ export const localApi = {
       p.ovr = Math.max(45, Math.min(96, Math.round(newBase + p.dynamic_delta)));
       const mvMult = Math.max(0.55, Math.min(1.65, Math.pow(1.11, p.ovr - newBase)));
       p.market_value = Math.max(50_000, Math.min(220_000_000, Math.round(histMv * mvMult)));
-      if (p.is_youth && age >= 20) p.is_youth = 0;
+      if (p.is_youth && age >= 20) {
+        if (p.ovr >= 66 || p.potential >= 78) {
+          p.is_youth = 0;
+        } else {
+          // Real-world U19 academy release list: low-potential 20yo graduates become free agents instead of bloating 1st team
+          p.is_youth = 0;
+          p.club_id = 0;
+          p.transfer_listed = 0;
+        }
+      }
       p.contract_until = Math.max(newSeason + 1, p.contract_until);
       p.fitness = 96;
       p.injured_days = 0;
