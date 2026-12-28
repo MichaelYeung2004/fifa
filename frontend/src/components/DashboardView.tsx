@@ -104,23 +104,14 @@ export const DashboardView: React.FC<Props> = ({
             </button>
           ) : isBeginner ? (
             isMatchToday ? (
-              <>
-                <button
-                  onClick={() => onAiPlayMatch(next_match.match_id)}
-                  disabled={advancing}
-                  className="flex-1 sm:flex-none px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>{advancing ? 'AI 执教中...' : 'AI 执教本场'}</span>
-                </button>
-                <button
-                  onClick={() => onStartMatch(next_match.match_id)}
-                  disabled={advancing}
-                  className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
-                >
-                  看球
-                </button>
-              </>
+              <button
+                onClick={() => onAiPlayMatch(next_match.match_id)}
+                disabled={advancing}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{advancing ? 'AI 执教中...' : 'AI 执教本场'}</span>
+              </button>
             ) : (
               <>
                 <button
@@ -163,8 +154,8 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Active Board Ultimatum Alert Banner */}
-      {board?.ultimatum && (
+      {/* Active Board Ultimatum Alert Banner (Pro Mode only) */}
+      {!isBeginner && board?.ultimatum && (
         <div className="bg-rose-50 border border-rose-200 border-l-4 border-l-rose-600 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs">
             <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -431,8 +422,8 @@ export const DashboardView: React.FC<Props> = ({
         </div>
 
         <div className="lg:col-span-5 space-y-4">
-          {/* Board Confidence & Season Objectives Card */}
-          {board && (
+          {/* Board Confidence & Season Objectives Card (Pro Mode only) */}
+          {!isBeginner && board && (
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

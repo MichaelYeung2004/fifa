@@ -810,13 +810,21 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         {isStarter && <span className="px-1.5 py-0.2 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
                         {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
                         {squadTab !== 'loaned' && p.squad_role && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleOpenRoleModal(e, p)}
-                            className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold cursor-pointer ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
-                          >
-                            {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
-                          </button>
+                          isBeginner ? (
+                            <span
+                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                            >
+                              {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => handleOpenRoleModal(e, p)}
+                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold cursor-pointer ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                            >
+                              {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                            </button>
+                          )
                         )}
                         {p.is_loaned_in && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">租入·{p.loan_parent_name}</span>}
                         {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
@@ -951,17 +959,27 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     </td>
                     <td className="py-2.5 px-2 text-center">
                       {squadTab !== 'loaned' && p.squad_role ? (
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenRoleModal(e, p)}
-                          title={p.role_can_change ? '点击调整队内定位（每月限1次）' : '本月已调整，下月可再修改'}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition hover:opacity-80 ${
-                            SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
-                          {!p.role_can_change && <span className="ml-0.5 opacity-60">·已调</span>}
-                        </button>
+                        isBeginner ? (
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                              SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenRoleModal(e, p)}
+                            title={p.role_can_change ? '点击调整队内定位（每月限1次）' : '本月已调整，下月可再修改'}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition hover:opacity-80 ${
+                              SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
+                            {!p.role_can_change && <span className="ml-0.5 opacity-60">·已调</span>}
+                          </button>
+                        )
                       ) : (
                         <span className="text-slate-300">-</span>
                       )}

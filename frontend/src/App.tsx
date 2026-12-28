@@ -138,17 +138,6 @@ export function App() {
     }
   };
 
-  const handleToggleGameMode = async () => {
-    if (!saveId || !dash) return;
-    const curMode: 'pro' | 'beginner' = dash.meta.game_mode === 'beginner' ? 'beginner' : 'pro';
-    const nextMode: 'pro' | 'beginner' = curMode === 'beginner' ? 'pro' : 'beginner';
-    await api.setGameMode(saveId, nextMode);
-    if (nextMode === 'beginner' && tab === 'training') {
-      setTab('dashboard');
-    }
-    await loadDashboard(saveId);
-  };
-
   const handleSeasonRollover = async () => {
     if (!saveId) return;
     setAdvancing(true);
@@ -323,15 +312,13 @@ export function App() {
             </div>
             <div className="flex items-center justify-between text-slate-500 pt-1 border-t border-slate-200/70">
               <span>模式</span>
-              <button
-                onClick={handleToggleGameMode}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                   isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
                 }`}
-                title="点击切换专业版 / 新手版"
               >
-                {isBeginner ? '新手版 · 切换' : '专业版 · 切换'}
-              </button>
+                {isBeginner ? '新手版' : '专业版'}
+              </span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
@@ -364,16 +351,15 @@ export function App() {
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={handleToggleGameMode}
-              className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+            <span
+              className={`px-2 py-1 rounded-md text-[10px] font-bold ${
                 isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
               }`}
             >
               {isBeginner ? '新手版' : '专业版'}
-            </button>
+            </span>
             <button
-              onClick={() => { setActiveMatchId(null); setAiReport(null); setSaveId(null); }}
+              onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
               className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
             >
               存档
@@ -410,7 +396,7 @@ export function App() {
             </div>
           )}
 
-          {dash.is_unemployed ? (
+          {!isBeginner && dash.is_unemployed ? (
             <JobMarketView
               saveId={saveId}
               dash={dash}
@@ -422,7 +408,7 @@ export function App() {
               }}
               onSeasonRollover={handleSeasonRollover}
             />
-          ) : activeMatchId ? (
+          ) : !isBeginner && activeMatchId ? (
             <LiveMatchView
               saveId={saveId}
               matchId={activeMatchId}
@@ -463,7 +449,7 @@ export function App() {
       </div>
 
       {/* Mobile Native-Style Bottom Tab Bar */}
-      {showMobility && saveId && (
+      {!isBeginner && showMobility && saveId && (
         <CoachingMobilityModal
           saveId={saveId}
           onClose={() => setShowMobility(false)}

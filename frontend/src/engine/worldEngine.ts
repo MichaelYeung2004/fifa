@@ -1117,7 +1117,7 @@ function recordFinalTrophy(save: any, m: any) {
       `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
     const myCid = Number(save.meta.player_club_id);
-    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+    if (winnerId === myCid && save.meta.is_unemployed !== '1' && !isBeginnerSave(save)) {
       ensureBoardAndCareer(save);
       const boost = m.competition === 'UCL' ? 25 : m.competition === 'UEL' ? 18 : 13;
       save.board.confidence = Math.min(99, (save.board.confidence || 70) + boost);
@@ -1144,7 +1144,7 @@ function recordFinalTrophy(save: any, m: any) {
       `${cupName}夺冠：${wClub.name} 问鼎冠军`,
       `${wClub.name} 赢得${cupName}冠军，斩获 ${fmtEurLocal(prize)} 冠军奖金！`
     );
-    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+    if (winnerId === myCid && save.meta.is_unemployed !== '1' && !isBeginnerSave(save)) {
       ensureBoardAndCareer(save);
       save.board.confidence = Math.min(99, (save.board.confidence || 70) + 12);
       save.board.ultimatum = null;
@@ -1432,6 +1432,10 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
 const STRICT_BOARD_CLUBS = new Set(['418', '131', '27', '631', '583', '506', '985', '5', '46', '281']);
 const PATIENT_BOARD_CLUBS = new Set(['1148', '1237', '60', '89', '621', '681', '800', '1050']);
 
+function isBeginnerSave(save: any): boolean {
+  return (save?.meta?.game_mode || 'pro') === 'beginner';
+}
+
 function getClubPatience(clubId: number): 'strict' | 'normal' | 'patient' {
   const s = String(clubId);
   if (STRICT_BOARD_CLUBS.has(s)) return 'strict';
@@ -1693,6 +1697,7 @@ function triggerSacking(save: any, curDate: string, reason: string, isResign = f
 }
 
 function evaluateBoardAfterMatch(save: any, m: any, res: number, goalDiff: number, myRep: number, oppRep: number) {
+  if (isBeginnerSave(save)) return;
   ensureBoardAndCareer(save);
   if (save.meta.is_unemployed === '1') return;
   const cid = Number(save.meta.player_club_id);
@@ -1989,6 +1994,7 @@ function evaluateEndOfSeasonBoard(
 }
 
 function maybeGenerateAiManagerNews(save: any, curDate: string) {
+  if (isBeginnerSave(save)) return;
   const month = Number(curDate.slice(5, 7));
   if (month >= 6 && month <= 9) return; // Don't sack AI coaches in summer/September
   if (Math.random() > 0.22) return;
@@ -2098,6 +2104,7 @@ function evaluateClubHireChance(
 }
 
 function maybeGeneratePoachingOffer(save: any, curDate: string, forceSummer = false) {
+  if (isBeginnerSave(save)) return;
   ensureBoardAndCareer(save);
   if (!save.poaching_offers) save.poaching_offers = [];
   // Expire outdated pending offers
@@ -2606,12 +2613,12 @@ export const localApi = {
     const youthCnt = players.filter((p) => p.club_id === clubId && p.is_youth).length;
     const modeNote =
       gameMode === 'beginner'
-        ? '\n当前为「新手版」：你只需专注引援、出售球员与战术方向，首发轮换、日常训练与临场执教均由 AI 智能托管。'
-        : '\n当前为「专业版」：由你全面掌控转会、首发阵容、训练计划与 2D 临场指挥。';
+        ? '\n当前为「新手版」：专注买人、卖人与战术布置；首发排阵、日常训练与临场指挥均由 AI 智能托管，无下课与跳槽压力。'
+        : `\n本赛季董事会目标：${save.board.objective.label}（${save.board.objective.euro_goal}）。\n当前为「专业版」：全面掌控转会、首发排阵、训练与 2D 临场指挥，并开启董事会考核、下课解雇与跳槽挖角系统。`;
     addInbox(
       save, startDate, 'board',
       `欢迎执教 ${myClub.name}（${season}/${String(season + 1).slice(-2)} 赛季）`,
-      `董事会正式任命 ${managerName} 为 ${myClub.name} 主教练。\n本赛季董事会目标：${save.board.objective.label}（${save.board.objective.euro_goal}）。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。${modeNote}`
+      `俱乐部正式任命 ${managerName} 执掌 ${myClub.name}。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。${modeNote}`
     );
     addInbox(
       save, startDate, 'scout',
@@ -2623,17 +2630,9 @@ export const localApi = {
     return { save_id: saveId, club_name: myClub.name, season, current_date: startDate };
   },
 
-  async setGameMode(saveId: string, mode: 'pro' | 'beginner') {
-    const save = await loadSave(saveId);
-    const cid = Number(save.meta.player_club_id);
-    save.meta.game_mode = mode;
-    if (mode === 'beginner') {
-      aiAutoManageLineup(save, cid);
-      aiAutoManageTraining(save);
-    }
-    save.updated_at = Date.now();
-    await persistSave(save);
-    return { ok: true, game_mode: mode };
+  async setGameMode(saveId: string, _mode: 'pro' | 'beginner') {
+    await loadSave(saveId);
+    throw new Error('新手版与专业版完全独立，请在开局界面新建对应模式的存档');
   },
 
   async deleteSave(saveId: string) {
@@ -2648,7 +2647,8 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const club = save.clubs[String(cid)];
-    const isUnemployed = save.meta.is_unemployed === '1';
+    const isBeginner = isBeginnerSave(save);
+    const isUnemployed = !isBeginner && save.meta.is_unemployed === '1';
     if (isUnemployed && (!save.job_offers || !save.job_offers.length)) {
       save.job_offers = generateJobOffers(save);
     }
@@ -2696,11 +2696,11 @@ export const localApi = {
       },
       top_players: first.slice(0, 6),
       season_finished: save.meta.season_finished === '1',
-      board: save.board,
-      manager_career: save.manager_career,
+      board: isBeginner ? null : save.board,
+      manager_career: isBeginner ? null : save.manager_career,
       is_unemployed: isUnemployed,
       job_offers: isUnemployed ? (save.job_offers || []) : [],
-      poaching_offers: (save.poaching_offers || []).filter((o: any) => o.status === 'PENDING'),
+      poaching_offers: isBeginner ? [] : (save.poaching_offers || []).filter((o: any) => o.status === 'PENDING'),
     };
   },
 
@@ -4371,25 +4371,34 @@ export const localApi = {
     save.ai_sacked_this_season = [];
     save.updated_at = Date.now();
 
-    // End-of-season Board Review & Sacking Check (or refresh summer job market if already unemployed)
+    // End-of-season Board Review & Sacking Check (Pro Mode only!)
+    const isBeginner = isBeginnerSave(save);
     ensureBoardAndCareer(save);
     let boardReview: any = null;
-    if (save.meta.is_unemployed !== '1') {
-      boardReview = evaluateEndOfSeasonBoard(
-        save,
-        oldSeason,
-        playerFinReport.old_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
-        playerFinReport.old_rank || 10,
-        playerFinReport.n_teams || 20,
-        playerFinReport.new_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
-        playerFinReport.e_comp || 'NONE',
-        playerFinReport.e_stage || 'NONE'
-      );
-    } else {
-      save.job_offers = generateJobOffers(save);
+    if (!isBeginner) {
+      if (save.meta.is_unemployed !== '1') {
+        boardReview = evaluateEndOfSeasonBoard(
+          save,
+          oldSeason,
+          playerFinReport.old_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
+          playerFinReport.old_rank || 10,
+          playerFinReport.n_teams || 20,
+          playerFinReport.new_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
+          playerFinReport.e_comp || 'NONE',
+          playerFinReport.e_stage || 'NONE'
+        );
+      } else {
+        save.job_offers = generateJobOffers(save);
+      }
     }
 
-    if (save.meta.is_unemployed !== '1') {
+    if (isBeginner) {
+      addInbox(
+        save, save.meta.current_date, 'board',
+        `${newSeason}/${String(newSeason + 1).slice(-2)} 赛季财政结算通报`,
+        `上赛季联赛第 ${playerFinReport.old_rank} 名 | 欧战：${playerFinReport.ucl_result}\n本赛季动态转会预算：${fmtEurLocal(playerFinReport.new_budget)}（历史同年基准 ${fmtEurLocal(playerFinReport.hist_base_budget)}）！`
+      );
+    } else if (save.meta.is_unemployed !== '1') {
       maybeGeneratePoachingOffer(save, save.meta.current_date, true);
       addInbox(
         save, save.meta.current_date, 'board',
@@ -4428,6 +4437,7 @@ export const localApi = {
 
   async getJobMarket(saveId: string) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('新手版专注买人、卖人与战术布置，主帅市场仅在专业版开放');
     ensureBoardAndCareer(save);
     if (!save.job_offers || !save.job_offers.length) {
       save.job_offers = generateJobOffers(save);
@@ -4446,6 +4456,7 @@ export const localApi = {
 
   async advanceUnemployed(saveId: string, days = 14) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('新手版不开放待业与再就业市场');
     ensureBoardAndCareer(save);
     save.meta.is_unemployed = '1';
     await persistSave(save);
@@ -4458,6 +4469,7 @@ export const localApi = {
 
   async resignManager(saveId: string) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('新手版专注买人、卖人与战术布置，辞职与跳槽仅在专业版开放');
     ensureBoardAndCareer(save);
     if (save.meta.is_unemployed === '1') return { ok: true, offers: save.job_offers || [] };
     triggerSacking(save, save.meta.current_date, '主教练主动提出辞职，寻求新的执教挑战', true);
@@ -4467,6 +4479,7 @@ export const localApi = {
 
   async acceptJobOffer(saveId: string, newClubId: number) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('新手版不支持更换执教俱乐部，请使用专业版体验');
     const newObj = switchManagerToClub(save, newClubId, 'unemployed', 0);
     await persistSave(save);
     return { ok: true, club_id: newClubId, club_name: save.clubs[String(newClubId)].name, objective: newObj };
@@ -4474,6 +4487,7 @@ export const localApi = {
 
   async getCoachingMobility(saveId: string) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('跳槽与帅位市场仅在专业版开放');
     ensureBoardAndCareer(save);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
@@ -4543,6 +4557,7 @@ export const localApi = {
 
   async applyForClubJob(saveId: string, targetClubId: number) {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('主动投递跳槽仅在专业版开放');
     ensureBoardAndCareer(save);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
@@ -4639,6 +4654,7 @@ export const localApi = {
 
   async respondPoachingOffer(saveId: string, offerId: number, action: 'accept' | 'reject') {
     const save = await loadSave(saveId);
+    if (isBeginnerSave(save)) throw new Error('挖角与跳槽仅在专业版开放');
     ensureBoardAndCareer(save);
     const offer = (save.poaching_offers || []).find((o: any) => o.offer_id === offerId && o.status === 'PENDING');
     if (!offer) throw new Error('该执教邀约不存在或已过期');

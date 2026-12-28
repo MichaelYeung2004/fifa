@@ -261,7 +261,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                   </span>
                 </div>
                 <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'pro' ? 'text-slate-300' : 'text-slate-500'}`}>
-                  买人卖人、拖拽排布首发、定制日常训练、2D 临场指挥换人与喊话。
+                  买人卖人、拖拽首发、定制训练、2D 临场指挥，并开启董事会考核、解雇下课、豪门挖角与跳槽换东家。
                 </p>
               </button>
               <button
@@ -276,11 +276,11 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold">新手版</span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${gameMode === 'beginner' ? 'bg-white/20 text-white' : 'bg-green-100 text-green-800'}`}>
-                    AI 托管
+                    纯粹建队
                   </span>
                 </div>
                 <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'beginner' ? 'text-green-100' : 'text-slate-500'}`}>
-                  只需买人、卖人、确定战术；首发排阵、训练与临场执教均由 AI 智能决策。
+                  只需买人、卖人、布置战术；首发排阵、训练与比赛全由 AI 托管，无下课与跳槽压力（与专业版存档独立）。
                 </p>
               </button>
             </div>
