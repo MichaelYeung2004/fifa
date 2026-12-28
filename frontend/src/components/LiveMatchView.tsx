@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy
 } from 'lucide-react';
-import { api, LEAGUE_ZH, shortPlayerName } from '../api';
+import { api, compLabel, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
   matchId: number;
+  myLeague?: string;
   onFinishMatch: () => void;
 }
 
@@ -26,7 +27,7 @@ const SHOUTS = [
   { k: 'berate', label: '严厉训斥' },
 ];
 
-export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, onFinishMatch }) => {
+export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFinishMatch }) => {
   const [state, setState] = useState<any>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(2);
@@ -259,7 +260,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, onFinishMatch 
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <div className="flex items-center gap-2 min-w-0">
             <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 flex items-center gap-1 shrink-0">
-              <Trophy className="w-3 h-3" /> {LEAGUE_ZH[state.competition] || state.competition}
+              <Trophy className="w-3 h-3" /> {compLabel(state.competition, myLeague)}
             </span>
             <span className="tabular-nums truncate">{state.match_date}</span>
           </div>
@@ -296,11 +297,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, onFinishMatch 
         {/* Playback Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
           <div className="flex items-center gap-2 text-[10px] text-slate-400 flex-1 min-w-[140px]">
-            <span className="font-semibold text-blue-800 shrink-0">主势</span>
+            <span className="font-semibold text-blue-800 shrink-0">主队势头</span>
             <div className="flex-1 h-1.5 rounded-full bg-red-200 overflow-hidden">
               <div className="h-full bg-blue-700 transition-all duration-300" style={{ width: `${momentumPct}%` }} />
             </div>
-            <span className="font-semibold text-red-700 shrink-0">客势</span>
+            <span className="font-semibold text-red-700 shrink-0">客队势头</span>
           </div>
 
           <div className="flex items-center gap-1.5">

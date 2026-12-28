@@ -1,27 +1,38 @@
 import React from 'react';
-import { Calendar, Play, FastForward, ArrowUpRight, ArrowDownRight } from 'lucide-react';
-import { fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
+import { Calendar, Play, FastForward, ArrowUpRight, ArrowDownRight, X } from 'lucide-react';
+import { compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
 
 interface Props {
   data: any;
+  gameMode: 'pro' | 'beginner';
+  aiReport: any;
   advancing: boolean;
   onAdvance: () => void;
   onStartMatch: (matchId: number) => void;
+  onAiPlayMatch: (matchId: number) => void;
+  onAiPlayNext: () => void;
+  onDismissReport: () => void;
   onSeasonRollover: () => void;
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: string, subTab?: string) => void;
 }
 
 export const DashboardView: React.FC<Props> = ({
   data,
+  gameMode,
+  aiReport,
   advancing,
   onAdvance,
   onStartMatch,
+  onAiPlayMatch,
+  onAiPlayNext,
+  onDismissReport,
   onSeasonRollover,
   onNavigate,
 }) => {
-  const { meta, club, my_standing, mini_standings, next_match, recent_matches, inbox, squad_summary, top_players, season_finished } = data;
+  const { meta, club, my_standing, mini_standings, next_match, upcoming_fixtures, recent_matches, inbox, squad_summary, top_players, season_finished } = data;
   const season = Number(meta.current_season);
   const curDate = meta.current_date;
+  const isBeginner = gameMode === 'beginner';
   const isMatchToday = next_match && next_match.match_date <= curDate;
   const budgetDiffPct = club.hist_base_budget > 0
     ? Math.round(((club.transfer_budget - club.hist_base_budget) / club.hist_base_budget) * 100)
@@ -50,16 +61,31 @@ export const DashboardView: React.FC<Props> = ({
                   {LEAGUE_ZH[club.euro_comp]}
                 </span>
               )}
+              {isBeginner && (
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-900 text-white">
+                  新手版 · AI 托管
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
-              <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {curDate} ({fmtSeason(season)})</span>
-              <span>声望 {club.reputation}</span>
-              <span>冠军：联{club.titles_league} 冠{club.titles_ucl} 联杯{club.titles_uel || 0} 协{club.titles_uecl || 0}</span>
+              <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {curDate}（{fmtSeason(season)} 赛季）</span>
+              <span>俱乐部声望 {club.reputation}</span>
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+              <span>联赛冠军 {club.titles_league || 0}</span>
+              <span>·</span>
+              <span>欧冠冠军 {club.titles_ucl || 0}</span>
+              <span>·</span>
+              <span>欧联杯冠军 {club.titles_uel || 0}</span>
+              <span>·</span>
+              <span>欧协联冠军 {club.titles_uecl || 0}</span>
+              <span>·</span>
+              <span>国内杯赛冠军 {club.titles_cup || 0}</span>
             </div>
           </div>
         </div>
 
-        <div className="w-full sm:w-auto">
+        <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
           {season_finished ? (
             <button
               onClick={onSeasonRollover}
@@ -68,6 +94,46 @@ export const DashboardView: React.FC<Props> = ({
             >
               {advancing ? '正在结算新赛季...' : `结束赛季 → 进入 ${fmtSeason(season + 1)}`}
             </button>
+          ) : isBeginner ? (
+            isMatchToday ? (
+              <>
+                <button
+                  onClick={() => onAiPlayMatch(next_match.match_id)}
+                  disabled={advancing}
+                  className="flex-1 sm:flex-none px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{advancing ? 'AI 执教中...' : 'AI 执教本场'}</span>
+                </button>
+                <button
+                  onClick={() => onStartMatch(next_match.match_id)}
+                  disabled={advancing}
+                  className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
+                >
+                  看球
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={onAiPlayNext}
+                  disabled={advancing}
+                  className="flex-1 sm:flex-none px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{advancing ? 'AI 推进比赛中...' : next_match ? 'AI 踢下一场' : '推进至赛季结束'}</span>
+                </button>
+                {next_match && (
+                  <button
+                    onClick={onAdvance}
+                    disabled={advancing}
+                    className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
+                  >
+                    仅推进日期
+                  </button>
+                )}
+              </>
+            )
           ) : isMatchToday ? (
             <button
               onClick={() => onStartMatch(next_match.match_id)}
@@ -88,6 +154,72 @@ export const DashboardView: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Beginner Mode Post-Match AI Report Card */}
+      {aiReport && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-bold text-[10px]">AI 完赛战报</span>
+              <span className="text-slate-500">
+                {compLabel(aiReport.competition, club.league_code)} · {aiReport.round_label} · {aiReport.match_date}
+              </span>
+            </div>
+            <button onClick={onDismissReport} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between bg-slate-50 rounded-lg px-4 py-3">
+            <div className={`flex-1 text-right pr-3 text-sm font-bold truncate ${aiReport.player_side === 'home' ? 'text-green-800' : 'text-slate-900'}`}>
+              {aiReport.home_name}
+            </div>
+            <div className="px-3.5 py-1 rounded-md bg-slate-900 text-white text-base font-black tabular-nums">
+              {aiReport.home_goals} - {aiReport.away_goals}
+            </div>
+            <div className={`flex-1 text-left pl-3 text-sm font-bold truncate ${aiReport.player_side === 'away' ? 'text-green-800' : 'text-slate-900'}`}>
+              {aiReport.away_name}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums bg-slate-50/70 rounded-lg p-2">
+            <div>
+              <div className="text-slate-400">控球率</div>
+              <div className="font-bold text-slate-800">{aiReport.home_poss}% - {aiReport.away_poss}%</div>
+            </div>
+            <div>
+              <div className="text-slate-400">射门</div>
+              <div className="font-bold text-slate-800">{aiReport.home_shots} - {aiReport.away_shots}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">预期进球 xG</div>
+              <div className="font-bold text-slate-800">{aiReport.home_xg.toFixed(2)} - {aiReport.away_xg.toFixed(2)}</div>
+            </div>
+          </div>
+
+          {aiReport.scorers?.length > 0 && (
+            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
+              <span className="font-semibold text-slate-500">进球：</span>
+              {aiReport.scorers.map((s: any, idx: number) => (
+                <span key={idx} className="tabular-nums">
+                  {s.minute}' {s.player_name}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {aiReport.ai_decisions?.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 space-y-0.5">
+              <div className="font-semibold text-slate-700">AI 临场决策记录</div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {aiReport.ai_decisions.map((d: string, i: number) => (
+                  <span key={i} className="text-slate-500">· {d}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 2x2 Mobile / 4-col Desktop KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -116,22 +248,23 @@ export const DashboardView: React.FC<Props> = ({
         </div>
 
         <div onClick={() => onNavigate('squad')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">球队均分</div>
+          <div className="text-[11px] text-slate-500">{isBeginner ? '当前战术 / 均分' : '球队均分'}</div>
           <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+            {isBeginner ? `${club.formation || '4-3-3'} · ` : ''}
             {squad_summary.avg_ovr ? Number(squad_summary.avg_ovr).toFixed(1) : '-'}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-            一线 {squad_summary.total - squad_summary.youth_cnt} · 青训 {squad_summary.youth_cnt} · 伤 {squad_summary.injured_cnt || 0}
+            一线队 {squad_summary.total - squad_summary.youth_cnt}人 · 青训 {squad_summary.youth_cnt}人 · 伤病 {squad_summary.injured_cnt || 0}人
           </div>
         </div>
 
-        <div onClick={() => onNavigate('training')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
+        <div onClick={() => onNavigate(isBeginner ? 'finances' : 'training')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
           <div className="text-[11px] text-slate-500">士气 / 体能</div>
           <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">
             {Math.round(squad_summary.avg_morale || 75)} <span className="text-xs font-normal text-slate-400">/ {Math.round(squad_summary.avg_fitness || 95)}%</span>
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-            周薪 {fmtEur(squad_summary.weekly_wages)}
+            {isBeginner ? 'AI 智能托管训练' : `周薪 ${fmtEur(squad_summary.weekly_wages)}`}
           </div>
         </div>
       </div>
@@ -140,10 +273,10 @@ export const DashboardView: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 space-y-4">
           {next_match && (
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2.5">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
                 <span className="font-semibold text-slate-700">
-                  下一场 · {LEAGUE_ZH[next_match.competition] || next_match.competition} · {next_match.round_label}
+                  下一场 · {compLabel(next_match.competition, club.league_code)} · {next_match.round_label}
                 </span>
                 <span className="tabular-nums">{next_match.match_date}</span>
               </div>
@@ -156,6 +289,44 @@ export const DashboardView: React.FC<Props> = ({
                   {next_match.away_name}
                 </div>
               </div>
+
+              {/* Upcoming Schedule Preview */}
+              {upcoming_fixtures && upcoming_fixtures.length > 1 && (
+                <div className="pt-2.5 border-t border-slate-100">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-slate-800">后续赛程</span>
+                    <button
+                      onClick={() => onNavigate('competitions', 'calendar')}
+                      className="text-xs text-green-700 font-medium cursor-pointer"
+                    >
+                      查看完整赛程 →
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {upcoming_fixtures.slice(1, 6).map((m: any) => {
+                      const isHome = m.home_club_id === club.club_id;
+                      const oppName = isHome ? m.away_name : m.home_name;
+                      return (
+                        <div key={m.match_id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">{m.match_date}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium shrink-0">
+                              {compLabel(m.competition, club.league_code)}
+                            </span>
+                            <span className="text-[10px] text-slate-400 hidden sm:inline truncate">{m.round_label}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${isHome ? 'bg-green-50 text-green-800' : 'bg-slate-100 text-slate-600'}`}>
+                              {isHome ? '主场' : '客场'}
+                            </span>
+                            <span className="font-semibold text-slate-800 truncate max-w-[110px] sm:max-w-[150px]">{oppName}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -164,7 +335,7 @@ export const DashboardView: React.FC<Props> = ({
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold text-slate-800">核心阵容</h3>
               <button onClick={() => onNavigate('squad')} className="text-xs text-green-700 font-medium cursor-pointer">
-                全部阵容 →
+                {isBeginner ? '战术与卖人 →' : '全部阵容 →'}
               </button>
             </div>
             <div className="divide-y divide-slate-100">

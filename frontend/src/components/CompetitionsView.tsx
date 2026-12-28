@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Trophy, Calendar, Award } from 'lucide-react';
-import { api, fmtSeason, LEAGUE_ZH } from '../api';
+import { api, compLabel, fmtSeason, LEAGUE_ZH } from '../api';
 
 interface Props {
   saveId: string;
   myClubId: number;
+  initialTab?: 'league' | 'calendar' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'lcup';
 }
 
 const LEAGUES = ['GB1', 'ES1', 'IT1', 'L1', 'FR1', 'GB2', 'ES2', 'IT2', 'L2', 'FR2'];
@@ -27,10 +28,14 @@ const EURO_INFO: Record<string, { title: string; subtitle: string; dot: string }
   },
 };
 
-export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId }) => {
-  const [tab, setTab] = useState<'league' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'calendar'>('league');
+export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab = 'league' }) => {
+  const [tab, setTab] = useState<'league' | 'calendar' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'lcup'>(initialTab);
   const [selectedLeague, setSelectedLeague] = useState<string>('');
   const [data, setData] = useState<any>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const load = async (lg?: string) => {
     const r = await api.getCompetitions(saveId, lg);
@@ -60,11 +65,12 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId }) => {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 max-w-full">
           {[
             { id: 'league', label: '联赛积分', dot: '' },
-            { id: 'UCL', label: '欧冠', dot: 'bg-indigo-600' },
-            { id: 'UEL', label: '欧联', dot: 'bg-amber-500' },
-            { id: 'UECL', label: '欧协联', dot: 'bg-emerald-600' },
-            { id: 'cup', label: data.cup_name, dot: '' },
             { id: 'calendar', label: '本队赛程', dot: '' },
+            { id: 'cup', label: data.cup_name, dot: '' },
+            ...(data.lcup_name ? [{ id: 'lcup', label: data.lcup_name, dot: '' }] : []),
+            { id: 'UCL', label: '欧冠', dot: 'bg-indigo-600' },
+            { id: 'UEL', label: '欧联杯', dot: 'bg-amber-500' },
+            { id: 'UECL', label: '欧协联', dot: 'bg-emerald-600' },
           ].map((t) => (
             <button
               key={t.id}
@@ -353,6 +359,50 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId }) => {
         </div>
       )}
 
+      {tab === 'lcup' && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-slate-700" />
+            {data.lcup_name || '联赛杯'} 淘汰赛
+          </h3>
+          {!data.lcup_matches || data.lcup_matches.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-100">
+              本赛季暂无该项杯赛对阵（进入下赛季或新建存档后将完整生成）
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {data.lcup_matches.map((m: any) => {
+                const isMine = m.home_club_id === myClubId || m.away_club_id === myClubId;
+                return (
+                  <div
+                    key={m.match_id}
+                    className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                      isMine ? 'bg-emerald-50/70 border-emerald-300' : 'bg-slate-50 border-slate-100'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold text-slate-500">{m.round_label} · {m.match_date}</div>
+                      <div className="font-semibold text-slate-900 mt-1 truncate">
+                        {m.home_name} <span className="text-slate-400 mx-1">vs</span> {m.away_name}
+                      </div>
+                    </div>
+                    <div className="text-sm font-extrabold tabular-nums shrink-0">
+                      {m.played ? (
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-900">
+                          {m.home_goals} - {m.away_goals}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400">待赛</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {tab === 'calendar' && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -369,7 +419,7 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId }) => {
                   <div className="flex items-center gap-2 text-[11px]">
                     <span className="font-mono text-slate-400 tabular-nums">{m.match_date}</span>
                     <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-                      {LEAGUE_ZH[m.competition] || m.competition}
+                      {compLabel(m.competition, data.my_league)}
                     </span>
                     <span className="text-slate-400">{m.round_label}</span>
                   </div>

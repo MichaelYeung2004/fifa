@@ -44,9 +44,42 @@ export const LEAGUE_ZH: Record<string, string> = {
   UEL: '欧联杯',
   UECL: '欧协联',
   CUP: '国内杯赛',
+  LCUP: '联赛杯',
   OTHER: '其他联赛',
   FREE: '自由市场',
 };
+
+export const CUP_NAME_BY_LEAGUE: Record<string, string> = {
+  GB1: '英格兰足总杯',
+  GB2: '英格兰足总杯',
+  ES1: '西班牙国王杯',
+  ES2: '西班牙国王杯',
+  IT1: '意大利杯',
+  IT2: '意大利杯',
+  L1: '德国杯',
+  L2: '德国杯',
+  FR1: '法国杯',
+  FR2: '法国杯',
+};
+
+export const LCUP_NAME_BY_LEAGUE: Record<string, string> = {
+  GB1: '英格兰联赛杯',
+  GB2: '英格兰联赛杯',
+  ES1: '西班牙超级杯',
+  ES2: '西班牙超级杯',
+  IT1: '意大利超级杯',
+  IT2: '意大利超级杯',
+  L1: '德国超级杯',
+  L2: '德国超级杯',
+  FR1: '法国联赛杯',
+  FR2: '法国联赛杯',
+};
+
+export function compLabel(comp: string, leagueCode?: string): string {
+  if (comp === 'CUP' && leagueCode && CUP_NAME_BY_LEAGUE[leagueCode]) return CUP_NAME_BY_LEAGUE[leagueCode];
+  if (comp === 'LCUP' && leagueCode && LCUP_NAME_BY_LEAGUE[leagueCode]) return LCUP_NAME_BY_LEAGUE[leagueCode];
+  return LEAGUE_ZH[comp] || comp;
+}
 
 export const POS_ZH: Record<string, string> = {
   GK: '门将',

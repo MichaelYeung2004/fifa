@@ -24,10 +24,12 @@ export function App() {
   const [recoveryMsg, setRecoveryMsg] = useState('');
   const [saveId, setSaveId] = useState<string | null>(() => localStorage.getItem('fm_active_save'));
   const [tab, setTab] = useState<NavTab>('dashboard');
+  const [compSubTab, setCompSubTab] = useState<'league' | 'calendar' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'lcup'>('league');
   const [dash, setDash] = useState<any>(null);
   const [advancing, setAdvancing] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
+  const [aiReport, setAiReport] = useState<any>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -109,6 +111,41 @@ export function App() {
     }
   };
 
+  const handleAiPlayMatch = async (matchId: number) => {
+    if (!saveId) return;
+    setAdvancing(true);
+    try {
+      const report = await api.aiPlayMatch(saveId, matchId);
+      setAiReport(report);
+      await loadDashboard(saveId);
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const handleAiPlayNext = async () => {
+    if (!saveId) return;
+    setAdvancing(true);
+    try {
+      const res = await api.aiAdvanceAndPlayNext(saveId);
+      if (res.report) setAiReport(res.report);
+      await loadDashboard(saveId);
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const handleToggleGameMode = async () => {
+    if (!saveId || !dash) return;
+    const curMode: 'pro' | 'beginner' = dash.meta.game_mode === 'beginner' ? 'beginner' : 'pro';
+    const nextMode: 'pro' | 'beginner' = curMode === 'beginner' ? 'pro' : 'beginner';
+    await api.setGameMode(saveId, nextMode);
+    if (nextMode === 'beginner' && tab === 'training') {
+      setTab('dashboard');
+    }
+    await loadDashboard(saveId);
+  };
+
   const handleSeasonRollover = async () => {
     if (!saveId) return;
     setAdvancing(true);
@@ -178,17 +215,29 @@ export function App() {
     );
   }
 
-  const navItems: { id: NavTab; label: string; short: string; icon: any; badge?: number }[] = [
-    { id: 'dashboard', label: '主帅主页', short: '主页', icon: LayoutDashboard, badge: dash.unread_inbox || undefined },
-    { id: 'squad', label: '阵容战术', short: '阵容', icon: Users },
-    { id: 'transfers', label: '转会市场', short: '转会', icon: ShoppingBag, badge: dash.pending_offers || undefined },
-    { id: 'training', label: '日常训练', short: '训练', icon: Dumbbell },
-    { id: 'competitions', label: '赛事赛程', short: '赛事', icon: Trophy },
-    { id: 'finances', label: '俱乐部财务', short: '财务', icon: Wallet },
-  ];
+  const gameMode: 'pro' | 'beginner' = dash.meta.game_mode === 'beginner' ? 'beginner' : 'pro';
+  const isBeginner = gameMode === 'beginner';
 
-  const selectTab = (id: NavTab) => {
+  const navItems: { id: NavTab; label: string; short: string; icon: any; badge?: number }[] = isBeginner
+    ? [
+        { id: 'dashboard', label: '主帅主页', short: '主页', icon: LayoutDashboard, badge: dash.unread_inbox || undefined },
+        { id: 'squad', label: '战术与阵容', short: '战术', icon: Users },
+        { id: 'transfers', label: '转会市场', short: '转会', icon: ShoppingBag, badge: dash.pending_offers || undefined },
+        { id: 'competitions', label: '赛事赛程', short: '赛事', icon: Trophy },
+        { id: 'finances', label: '俱乐部财务', short: '财务', icon: Wallet },
+      ]
+    : [
+        { id: 'dashboard', label: '主帅主页', short: '主页', icon: LayoutDashboard, badge: dash.unread_inbox || undefined },
+        { id: 'squad', label: '阵容战术', short: '阵容', icon: Users },
+        { id: 'transfers', label: '转会市场', short: '转会', icon: ShoppingBag, badge: dash.pending_offers || undefined },
+        { id: 'training', label: '日常训练', short: '训练', icon: Dumbbell },
+        { id: 'competitions', label: '赛事赛程', short: '赛事', icon: Trophy },
+        { id: 'finances', label: '俱乐部财务', short: '财务', icon: Wallet },
+      ];
+
+  const selectTab = (id: NavTab, subTab?: 'league' | 'calendar') => {
     setActiveMatchId(null);
+    if (id === 'competitions' && subTab) setCompSubTab(subTab);
     setTab(id);
     if (id === 'dashboard' && dash.unread_inbox > 0) {
       api.markInboxRead(saveId).then(() => loadDashboard(saveId));
@@ -245,7 +294,7 @@ export function App() {
           </nav>
         </div>
 
-        <div className="p-3.5 border-t border-slate-100 space-y-2.5">
+        <div className="p-3.5 border-t border-slate-100 space-y-2">
           <div className="rounded-lg bg-slate-50 p-2.5 text-xs space-y-1 tabular-nums">
             <div className="flex items-center justify-between text-slate-500">
               <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> 日期</span>
@@ -255,10 +304,22 @@ export function App() {
               <span>预算</span>
               <span className="font-bold text-green-700">{fmtEur(dash.club.transfer_budget)}</span>
             </div>
+            <div className="flex items-center justify-between text-slate-500 pt-1 border-t border-slate-200/70">
+              <span>模式</span>
+              <button
+                onClick={handleToggleGameMode}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                  isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
+                }`}
+                title="点击切换专业版 / 新手版"
+              >
+                {isBeginner ? '新手版 · 切换' : '专业版 · 切换'}
+              </button>
+            </div>
           </div>
           <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
           <button
-            onClick={() => { setActiveMatchId(null); setSaveId(null); }}
+            onClick={() => { setActiveMatchId(null); setAiReport(null); setSaveId(null); }}
             className="w-full py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" /> 切换存档
@@ -285,12 +346,22 @@ export function App() {
               </div>
             </div>
           </div>
-          <button
-            onClick={() => { setActiveMatchId(null); setSaveId(null); }}
-            className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
-          >
-            存档
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={handleToggleGameMode}
+              className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+                isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
+              }`}
+            >
+              {isBeginner ? '新手版' : '专业版'}
+            </button>
+            <button
+              onClick={() => { setActiveMatchId(null); setAiReport(null); setSaveId(null); }}
+              className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
+            >
+              存档
+            </button>
+          </div>
         </header>
 
         <main className="p-3.5 sm:p-5 lg:p-6 pb-20 md:pb-8 max-w-[1360px] w-full mx-auto space-y-4">
@@ -320,6 +391,7 @@ export function App() {
             <LiveMatchView
               saveId={saveId}
               matchId={activeMatchId}
+              myLeague={dash.club.league_code}
               onFinishMatch={async () => {
                 setActiveMatchId(null);
                 await loadDashboard(saveId);
@@ -328,20 +400,25 @@ export function App() {
           ) : tab === 'dashboard' ? (
             <DashboardView
               data={dash}
+              gameMode={gameMode}
+              aiReport={aiReport}
               advancing={advancing}
               onAdvance={handleAdvance}
               onStartMatch={(mid) => setActiveMatchId(mid)}
+              onAiPlayMatch={handleAiPlayMatch}
+              onAiPlayNext={handleAiPlayNext}
+              onDismissReport={() => setAiReport(null)}
               onSeasonRollover={handleSeasonRollover}
-              onNavigate={(t) => selectTab(t as NavTab)}
+              onNavigate={(t, sub) => selectTab(t as NavTab, sub as any)}
             />
           ) : tab === 'squad' ? (
-            <SquadTacticsView saveId={saveId} onRefreshGlobal={() => loadDashboard(saveId)} />
+            <SquadTacticsView saveId={saveId} gameMode={gameMode} onRefreshGlobal={() => loadDashboard(saveId)} />
           ) : tab === 'transfers' ? (
             <TransferMarketView saveId={saveId} onRefreshGlobal={() => loadDashboard(saveId)} />
-          ) : tab === 'training' ? (
+          ) : tab === 'training' && !isBeginner ? (
             <TrainingView saveId={saveId} />
           ) : tab === 'competitions' ? (
-            <CompetitionsView saveId={saveId} myClubId={dash.club.club_id} />
+            <CompetitionsView saveId={saveId} myClubId={dash.club.club_id} initialTab={compSubTab} />
           ) : (
             <FinancesView saveId={saveId} />
           )}
@@ -350,7 +427,7 @@ export function App() {
 
       {/* Mobile Native-Style Bottom Tab Bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 pb-safe">
-        <div className="grid grid-cols-6">
+        <div className={isBeginner ? 'grid grid-cols-5' : 'grid grid-cols-6'}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = !activeMatchId && tab === item.id;

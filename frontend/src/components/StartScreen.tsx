@@ -25,6 +25,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   const [league, setLeague] = useState<string>('GB1');
   const [clubs, setClubs] = useState<any[]>([]);
   const [selectedClub, setSelectedClub] = useState<any>(null);
+  const [gameMode, setGameMode] = useState<'pro' | 'beginner'>('pro');
   const [managerName, setManagerName] = useState<string>(user.nickname || '主教练');
   const [loadingClubs, setLoadingClubs] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -62,7 +63,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
     setCreating(true);
     setError('');
     try {
-      const res = await api.createSave(season, selectedClub.club_id, managerName.trim() || user.nickname || '主教练', user.email);
+      const res = await api.createSave(season, selectedClub.club_id, managerName.trim() || user.nickname || '主教练', user.email, gameMode);
       onSelectSave(res.save_id);
     } catch (e: any) {
       setError(e.message);
@@ -191,6 +192,11 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                       <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                         {LEAGUE_ZH[s.league_code] || s.league_code}
                       </span>
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+                        s.game_mode === 'beginner' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-slate-900 text-white'
+                      }`}>
+                        {s.game_mode === 'beginner' ? '新手版' : '专业版'}
+                      </span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 tabular-nums">
                       <span>{fmtSeason(s.season)}</span>
@@ -232,6 +238,51 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                 onChange={(e) => setManagerName(e.target.value)}
                 className="px-2.5 py-1 text-xs rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-green-700 w-32"
               />
+            </div>
+          </div>
+
+          {/* Game Mode Selector: Pro vs Beginner */}
+          <div className="px-4 py-3 border-b border-slate-100 bg-white">
+            <div className="text-[11px] font-semibold text-slate-500 mb-2">选择玩法模式</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setGameMode('pro')}
+                className={`text-left p-3 rounded-lg border transition cursor-pointer ${
+                  gameMode === 'pro'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold">专业版</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${gameMode === 'pro' ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-600'}`}>
+                    全掌控
+                  </span>
+                </div>
+                <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'pro' ? 'text-slate-300' : 'text-slate-500'}`}>
+                  买人卖人、拖拽排布首发、定制日常训练、2D 临场指挥换人与喊话。
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGameMode('beginner')}
+                className={`text-left p-3 rounded-lg border transition cursor-pointer ${
+                  gameMode === 'beginner'
+                    ? 'border-green-700 bg-green-700 text-white'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold">新手版</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${gameMode === 'beginner' ? 'bg-white/20 text-white' : 'bg-green-100 text-green-800'}`}>
+                    AI 托管
+                  </span>
+                </div>
+                <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'beginner' ? 'text-green-100' : 'text-slate-500'}`}>
+                  只需买人、卖人、确定战术；首发排阵、训练与临场执教均由 AI 智能决策。
+                </p>
+              </button>
             </div>
           </div>
 
@@ -386,7 +437,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                 className="mt-4 w-full py-2.5 px-4 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>{creating ? '正在生成历史数据库...' : `执教 ${selectedClub?.name || ''}`}</span>
+                <span>{creating ? '正在生成历史数据库...' : `以${gameMode === 'beginner' ? '新手版' : '专业版'}执教 ${selectedClub?.name || ''}`}</span>
               </button>
             </div>
           </div>
@@ -399,7 +450,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
           <div className="min-w-0">
             <div className="font-bold text-sm text-slate-900 truncate">{selectedClub.name}</div>
             <div className="text-[11px] text-slate-500 tabular-nums">
-              {fmtSeason(season)} · 预算 {fmtEur(selectedClub.transfer_budget)}
+              {gameMode === 'beginner' ? '新手版' : '专业版'} · {fmtSeason(season)} · 预算 {fmtEur(selectedClub.transfer_budget)}
             </div>
           </div>
           <button

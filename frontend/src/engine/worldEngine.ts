@@ -32,6 +32,30 @@ const CUP_NAMES: Record<string, string> = {
   FR2: '法国杯',
 };
 
+const LCUP_CONFIG: Record<string, { name: string; teams: number; dates: (s: number) => Record<number, string> }> = {
+  GB1: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
+  GB2: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
+  FR1: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
+  FR2: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
+  ES1: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
+  ES2: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
+  IT1: { name: '意大利超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-03`, 4: `${s + 1}-01-06` }) },
+  IT2: { name: '意大利超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-03`, 4: `${s + 1}-01-06` }) },
+  L1: { name: '德国超级杯', teams: 2, dates: (s) => ({ 4: `${s}-08-10` }) },
+  L2: { name: '德国超级杯', teams: 2, dates: (s) => ({ 4: `${s}-08-10` }) },
+};
+
+function domesticPairLeagues(lg: string): string[] {
+  const map: Record<string, string[]> = {
+    GB1: ['GB1', 'GB2'], GB2: ['GB1', 'GB2'],
+    ES1: ['ES1', 'ES2'], ES2: ['ES1', 'ES2'],
+    IT1: ['IT1', 'IT2'], IT2: ['IT1', 'IT2'],
+    L1: ['L1', 'L2'], L2: ['L1', 'L2'],
+    FR1: ['FR1', 'FR2'], FR2: ['FR1', 'FR2'],
+  };
+  return map[lg] || [lg];
+}
+
 export const TRAINING_FOCUSES: Record<string, { name: string; attrs: string[]; growth: number; fatigue: number }> = {
   balanced: { name: '均衡综合训练', attrs: ['pac', 'sho', 'pas', 'dri', 'def', 'phy'], growth: 1.0, fatigue: 1.0 },
   attacking: { name: '进攻与终结', attrs: ['sho', 'dri', 'pac'], growth: 1.15, fatigue: 1.1 },
@@ -266,6 +290,48 @@ function generateCupR16(clubIds: number[], season: number, comp: string, label: 
   return out;
 }
 
+function generateSecondaryCup(clubsMap: Record<string, any>, myClubId: number, myLg: string, season: number, nextMid: () => number): any[] {
+  const cfg = LCUP_CONFIG[myLg];
+  if (!cfg) return [];
+  const pairLgs = domesticPairLeagues(myLg);
+  const dates = cfg.dates(season);
+  const candidates = (Object.values(clubsMap) as any[])
+    .filter((c) => pairLgs.includes(c.league_code))
+    .sort((a, b) => b.reputation - a.reputation);
+
+  if (cfg.teams === 16) {
+    const pool = candidates.slice(0, 16).map((c) => c.club_id);
+    if (!pool.includes(myClubId) && pool.length) pool[pool.length - 1] = myClubId;
+    return generateCupR16(pool, season, 'LCUP', cfg.name, dates[1], nextMid);
+  }
+  if (cfg.teams === 4) {
+    const pool = candidates.slice(0, 4).map((c) => c.club_id);
+    if (pool.length < 4) return [];
+    const sh = shuffle(pool);
+    return [
+      {
+        match_id: nextMid(), season, competition: 'LCUP', round_label: `${cfg.name} 半决赛`, round_num: 3,
+        match_date: dates[3], home_club_id: sh[0], away_club_id: sh[1], is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+      },
+      {
+        match_id: nextMid(), season, competition: 'LCUP', round_label: `${cfg.name} 半决赛`, round_num: 3,
+        match_date: dates[3], home_club_id: sh[2], away_club_id: sh[3], is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+      },
+    ];
+  }
+  if (cfg.teams === 2) {
+    const pool = candidates.slice(0, 2).map((c) => c.club_id);
+    if (pool.length < 2) return [];
+    return [
+      {
+        match_id: nextMid(), season, competition: 'LCUP', round_label: `${cfg.name} 决赛`, round_num: 4,
+        match_date: dates[4], home_club_id: pool[0], away_club_id: pool[1], is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+      },
+    ];
+  }
+  return [];
+}
+
 const ZH_SEARCH_ALIASES: Record<string, string[]> = {
   'c罗': ['克里斯蒂亚诺·罗纳尔多', 'cristiano ronaldo'],
   '总裁': ['克里斯蒂亚诺·罗纳尔多'],
@@ -312,16 +378,37 @@ async function localizeSaveIfNeeded(save: any): Promise<void> {
   }
 }
 
+function ensureSecondaryCupIfNeeded(save: any): boolean {
+  if (save.meta.season_finished === '1') return false;
+  const season = Number(save.meta.current_season);
+  const hasLcup = save.fixtures.some((f: any) => f.season === season && f.competition === 'LCUP');
+  if (hasLcup) return false;
+  const cid = Number(save.meta.player_club_id);
+  const myLg = save.clubs[String(cid)]?.league_code;
+  if (!myLg || !LCUP_CONFIG[myLg]) return false;
+  const nextMid = () => ++save.next_match_id;
+  const added = generateSecondaryCup(save.clubs, cid, myLg, season, nextMid);
+  if (!added.length) return false;
+  const curDate = save.meta.current_date;
+  for (const m of added) {
+    if (m.match_date <= curDate) m.match_date = addDays(curDate, 5);
+  }
+  save.fixtures.push(...added);
+  return true;
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
+    if (ensureSecondaryCupIfNeeded(cached)) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
   if (!s) throw new Error(`Save ${saveId} not found`);
   saveCache.set(saveId, s);
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
+  if (ensureSecondaryCupIfNeeded(s)) await persistSave(s);
   return s;
 }
 
@@ -355,6 +442,69 @@ function ensureClubLineup(save: any, clubId: number) {
     club.lineup = { starters: picked.starters, bench: picked.bench };
   }
   return { formation, tactics, starters, bench };
+}
+
+function aiAutoManageLineup(save: any, clubId: number) {
+  const club = save.clubs[String(clubId)];
+  if (!club) return ensureClubLineup(save, clubId);
+  const formation = club.formation || '4-3-3';
+  const squad = save.players.filter((p: any) => p.club_id === clubId && !p.retired);
+  // Weight OVR slightly by current fitness so exhausted players rotate smartly
+  const weighted = squad.map((p: any) => ({
+    ...p,
+    ovr: p.injured_days > 0 ? 1 : Math.round(p.ovr * (p.fitness < 64 ? 0.88 : p.fitness < 75 ? 0.95 : 1.0)),
+  }));
+  const picked = autoPickLineup(weighted, formation);
+  club.lineup = { starters: picked.starters, bench: picked.bench };
+  return ensureClubLineup(save, clubId);
+}
+
+function aiAutoManageTraining(save: any) {
+  const myCid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const club = save.clubs[String(myCid)];
+  const squad = save.players.filter((p: any) => p.club_id === myCid && !p.retired);
+  const first = squad.filter((p: any) => !p.is_youth);
+  const avgFit = first.length ? first.reduce((s: number, p: any) => s + (p.fitness ?? 95), 0) / first.length : 95;
+  const mentality = Number(club?.tactics?.mentality ?? 0);
+  const youngStars = squad.filter((p: any) => season - p.birth_year <= 21 && p.potential >= 80).length;
+
+  let teamFocus = 'balanced';
+  let intensity = 'normal';
+  if (avgFit < 78) {
+    teamFocus = 'recovery';
+    intensity = 'light';
+  } else if (youngStars >= 4) {
+    teamFocus = 'youth';
+  } else if (mentality >= 1) {
+    teamFocus = 'attacking';
+  } else if (mentality <= -1) {
+    teamFocus = 'defending';
+  } else if (Number(club?.tactics?.tempo ?? 1) === 0) {
+    teamFocus = 'playmaking';
+  }
+
+  save.training_plan = {
+    ...(save.training_plan || { coach_level: 3 }),
+    team_focus: teamFocus,
+    intensity,
+  };
+
+  const posFocus: Record<string, string> = {
+    ST: 'sho',
+    LW: 'dri',
+    RW: 'dri',
+    AM: 'pas',
+    CM: 'pas',
+    DM: 'def',
+    CB: 'def',
+    LB: 'pac',
+    RB: 'pac',
+    GK: 'phy',
+  };
+  for (const p of squad) {
+    p.individual_focus = posFocus[p.pos] || '';
+  }
 }
 
 function computeStandings(save: any, leagueCode: string, season: number): any[] {
@@ -476,7 +626,7 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
     return;
   }
 
-  // Domestic Cup (R16=1 -> QF=2 -> SF=3 -> Final=4)
+  // Domestic Cup & League/Super Cup (R16=1 -> QF=2 -> SF=3 -> Final=4)
   const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
   if (maxR >= 4) return;
   const curRound = compMatches.filter((f: any) => f.round_num === maxR);
@@ -486,7 +636,13 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   if (winners.length < 2) return;
   const nextR = maxR + 1;
   const stageNames: Record<number, string> = { 2: '8强', 3: '半决赛', 4: '决赛' };
-  const dates: Record<number, string> = { 2: `${season + 1}-02-26`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
+  const myCid = Number(save.meta.player_club_id);
+  const myLg = save.clubs[String(myCid)]?.league_code || 'GB1';
+  const isLcup = comp === 'LCUP';
+  const cupTitle = isLcup ? (LCUP_CONFIG[myLg]?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
+  const dates: Record<number, string> = isLcup
+    ? (LCUP_CONFIG[myLg]?.dates(season) || { 2: `${season}-11-01`, 3: `${season + 1}-01-14`, 4: `${season + 1}-02-26` })
+    : { 2: `${season + 1}-02-26`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
   let rdate = dates[nextR] || `${season + 1}-05-25`;
   if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
 
@@ -496,7 +652,7 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
       match_id: save.next_match_id,
       season,
       competition: comp,
-      round_label: `国内杯赛 ${stageNames[nextR]}`,
+      round_label: `${cupTitle} ${stageNames[nextR]}`,
       round_num: nextR,
       match_date: rdate,
       home_club_id: winners[i],
@@ -515,6 +671,7 @@ function advanceAllCups(save: any, season: number) {
   advanceKnockoutIfReady(save, season, 'UEL');
   advanceKnockoutIfReady(save, season, 'UECL');
   advanceKnockoutIfReady(save, season, 'CUP');
+  advanceKnockoutIfReady(save, season, 'LCUP');
 }
 
 function recordFinalTrophy(save: any, m: any) {
@@ -557,10 +714,18 @@ function recordFinalTrophy(save: any, m: any) {
       `${meta.name}冠军诞生：${wClub.name} 登顶`,
       `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
-  } else if (m.competition === 'CUP') {
+  } else if (m.competition === 'CUP' || m.competition === 'LCUP') {
+    const myCid = Number(save.meta.player_club_id);
+    const myLg = save.clubs[String(myCid)]?.league_code || 'GB1';
+    const cupName = m.competition === 'LCUP' ? (LCUP_CONFIG[myLg]?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
+    const prize = m.competition === 'LCUP' ? 8_000_000 : 12_000_000;
     wClub.titles_cup = (wClub.titles_cup || 0) + 1;
-    wClub.season_prize_money = (wClub.season_prize_money || 0) + 12_000_000;
-    addInbox(save, m.match_date, 'trophy', `国内杯赛夺冠：${wClub.name} 问鼎冠军`, `${wClub.name} 赢得国内杯赛冠军，斩获 €12M 冠军奖金！`);
+    wClub.season_prize_money = (wClub.season_prize_money || 0) + prize;
+    addInbox(
+      save, m.match_date, 'trophy',
+      `${cupName}夺冠：${wClub.name} 问鼎冠军`,
+      `${wClub.name} 赢得${cupName}冠军，斩获 ${fmtEurLocal(prize)} 冠军奖金！`
+    );
   }
 }
 
@@ -606,10 +771,13 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
       }
     }
   }
-  if (EURO_META[m.competition] || m.competition === 'CUP') recordFinalTrophy(save, m);
+  if (EURO_META[m.competition] || m.competition === 'CUP' || m.competition === 'LCUP') recordFinalTrophy(save, m);
 }
 
 function applyWeeklyTraining(save: any, curDate: string) {
+  if ((save.meta.game_mode || 'pro') === 'beginner') {
+    aiAutoManageTraining(save);
+  }
   const myCid = Number(save.meta.player_club_id);
   const season = Number(save.meta.current_season);
   const plan = save.training_plan || { team_focus: 'balanced', intensity: 'normal', coach_level: 3 };
@@ -783,6 +951,7 @@ export const localApi = {
           season: Number(s.meta.current_season),
           start_season: Number(s.meta.start_season),
           current_date: s.meta.current_date,
+          game_mode: s.meta.game_mode || 'pro',
           transfer_budget: club?.transfer_budget || 0,
           reputation: club?.reputation || 75,
           updated_at: s.updated_at || 0,
@@ -811,7 +980,7 @@ export const localApi = {
     return { save_id: newId };
   },
 
-  async createSave(season: number, clubId: number, managerName: string, ownerEmail = '') {
+  async createSave(season: number, clubId: number, managerName: string, ownerEmail = '', gameMode: 'pro' | 'beginner' = 'pro') {
     const [meta, core, snap, fixAll] = await Promise.all([
       fetchGzipJson('meta.json.gz'),
       fetchGzipJson('players_core.json.gz'),
@@ -969,15 +1138,17 @@ export const localApi = {
     fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid));
     fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid));
 
-    // Domestic Cup
+    // Domestic Main Cup (FA Cup / Copa del Rey / Coppa Italia / DFB-Pokal / Coupe de France) + League/Super Cup
     const myClub = clubs[String(clubId)];
+    const pairLgs = domesticPairLeagues(myClub.league_code);
     const cupPool = (Object.values(clubs) as any[])
-      .filter((c) => c.league_code === myClub.league_code)
+      .filter((c) => pairLgs.includes(c.league_code))
       .sort((a, b) => b.reputation - a.reputation)
       .slice(0, 16)
       .map((c) => c.club_id);
     if (!cupPool.includes(clubId) && cupPool.length) cupPool[cupPool.length - 1] = clubId;
     fixtures.push(...generateCupR16(cupPool, season, 'CUP', CUP_NAMES[myClub.league_code] || '国内杯赛', `${season + 1}-01-11`, nextMid));
+    fixtures.push(...generateSecondaryCup(clubs, clubId, myClub.league_code, season, nextMid));
 
     const saveId = `save_${season}_${clubId}_${Math.random().toString(36).slice(2, 8)}`;
     const startDate = `${season}-07-01`;
@@ -998,6 +1169,7 @@ export const localApi = {
         current_season: String(season),
         current_date: startDate,
         season_finished: '0',
+        game_mode: gameMode,
       },
       training_plan: { team_focus: 'balanced', intensity: 'normal', coach_level: 3 },
       clubs,
@@ -1023,13 +1195,22 @@ export const localApi = {
       ],
     };
 
-    ensureClubLineup(save, clubId);
+    if (gameMode === 'beginner') {
+      aiAutoManageLineup(save, clubId);
+      aiAutoManageTraining(save);
+    } else {
+      ensureClubLineup(save, clubId);
+    }
     const firstCnt = players.filter((p) => p.club_id === clubId && !p.is_youth).length;
     const youthCnt = players.filter((p) => p.club_id === clubId && p.is_youth).length;
+    const modeNote =
+      gameMode === 'beginner'
+        ? '\n当前为「新手版」：你只需专注引援、出售球员与战术方向，首发轮换、日常训练与临场执教均由 AI 智能托管。'
+        : '\n当前为「专业版」：由你全面掌控转会、首发阵容、训练计划与 2D 临场指挥。';
     addInbox(
       save, startDate, 'board',
-      `欢迎执教 ${myClub.name}（${season}/${String(season + 1).slice(-2)} 赛季）！`,
-      `董事会正式任命 ${managerName} 为 ${myClub.name} 主教练。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。`
+      `欢迎执教 ${myClub.name}（${season}/${String(season + 1).slice(-2)} 赛季）`,
+      `董事会正式任命 ${managerName} 为 ${myClub.name} 主教练。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。${modeNote}`
     );
     addInbox(
       save, startDate, 'scout',
@@ -1039,6 +1220,19 @@ export const localApi = {
 
     await persistSave(save);
     return { save_id: saveId, club_name: myClub.name, season, current_date: startDate };
+  },
+
+  async setGameMode(saveId: string, mode: 'pro' | 'beginner') {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    save.meta.game_mode = mode;
+    if (mode === 'beginner') {
+      aiAutoManageLineup(save, cid);
+      aiAutoManageTraining(save);
+    }
+    save.updated_at = Date.now();
+    await persistSave(save);
+    return { ok: true, game_mode: mode };
   },
 
   async deleteSave(saveId: string) {
@@ -1078,6 +1272,7 @@ export const localApi = {
       my_standing: myStanding,
       mini_standings: standings.slice(0, 8),
       next_match: myUnplayed[0] ? enrichFix(myUnplayed[0]) : null,
+      upcoming_fixtures: myUnplayed.slice(0, 6).map(enrichFix),
       recent_matches: myPlayed.slice(0, 6).map(enrichFix),
       inbox: save.inbox.slice(0, 20),
       unread_inbox: save.inbox.filter((m: any) => !m.is_read).length,
@@ -1107,7 +1302,10 @@ export const localApi = {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
-    const { formation, tactics, starters, bench } = ensureClubLineup(save, cid);
+    const { formation, tactics, starters, bench } =
+      (save.meta.game_mode || 'pro') === 'beginner'
+        ? aiAutoManageLineup(save, cid)
+        : ensureClubLineup(save, cid);
     const allP = save.players
       .filter((p: any) => p.club_id === cid && !p.retired)
       .map((p: any) => ({
@@ -1152,9 +1350,8 @@ export const localApi = {
       tempo: Math.max(0, Math.min(2, Number(payload.tempo ?? 1))),
       width: Math.max(0, Math.min(2, Number(payload.width ?? 1))),
     };
-    if (payload.auto_pick || !payload.starters?.length) {
-      const squad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
-      club.lineup = autoPickLineup(squad, form);
+    if (payload.auto_pick || !payload.starters?.length || (save.meta.game_mode || 'pro') === 'beginner') {
+      aiAutoManageLineup(save, cid);
     } else {
       club.lineup = { starters: payload.starters.slice(0, 11), bench: (payload.bench || []).slice(0, 7) };
     }
@@ -1675,6 +1872,7 @@ export const localApi = {
       selected_league: targetLg,
       my_league: myLg,
       cup_name: CUP_NAMES[myLg] || '国内杯赛',
+      lcup_name: LCUP_CONFIG[myLg]?.name || '',
       standings,
       top_scorers: topScorers,
       euro: {
@@ -1684,6 +1882,7 @@ export const localApi = {
       },
       ucl_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'UCL').map(enrich),
       cup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'CUP').map(enrich),
+      lcup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'LCUP').map(enrich),
       my_fixtures: save.fixtures
         .filter((f: any) => f.season === season && (f.home_club_id === cid || f.away_club_id === cid))
         .sort((a: any, b: any) => a.match_date.localeCompare(b.match_date))
@@ -1794,20 +1993,84 @@ export const localApi = {
     return { status: nextMatch ? 'matchday' : 'advanced', current_date: curDate, days_passed: daysPassed, next_match: nextMatch };
   },
 
-  async matchStart(saveId: string, matchId: number) {
+  async matchStart(saveId: string, matchId: number, aiCoachBoth = false) {
     const key = `${saveId}:${matchId}`;
     if (activeMatches.has(key)) return activeMatches.get(key)!.getState();
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const m = save.fixtures.find((f: any) => f.match_id === matchId);
     if (!m) throw new Error('Match not found');
-    const h = ensureClubLineup(save, m.home_club_id);
-    const a = ensureClubLineup(save, m.away_club_id);
+    const isBeginner = (save.meta.game_mode || 'pro') === 'beginner';
+    const h = m.home_club_id === cid && (isBeginner || aiCoachBoth)
+      ? aiAutoManageLineup(save, m.home_club_id)
+      : ensureClubLineup(save, m.home_club_id);
+    const a = m.away_club_id === cid && (isBeginner || aiCoachBoth)
+      ? aiAutoManageLineup(save, m.away_club_id)
+      : ensureClubLineup(save, m.away_club_id);
     const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, h.starters, h.bench, false);
     const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, a.starters, a.bench, true);
-    const sess = new LiveMatchSession(matchId, saveId, m.competition, m.match_date, hState, aState, m.home_club_id === cid ? 'home' : 'away', Boolean(m.is_knockout));
+    const sess = new LiveMatchSession(
+      matchId, saveId, m.competition, m.match_date, hState, aState,
+      m.home_club_id === cid ? 'home' : 'away',
+      Boolean(m.is_knockout),
+      aiCoachBoth
+    );
     activeMatches.set(key, sess);
     return sess.getState();
+  },
+
+  async aiPlayMatch(saveId: string, matchId: number) {
+    const key = `${saveId}:${matchId}`;
+    activeMatches.delete(key);
+    await this.matchStart(saveId, matchId, true);
+    const sess = activeMatches.get(key)!;
+    while (!sess.finished) sess.stepMinute();
+    const aiDecisions = [...sess.ai_decisions];
+    const finalState = await this.matchCommit(saveId, matchId);
+    const save = await loadSave(saveId);
+    const m = save.fixtures.find((f: any) => f.match_id === matchId);
+    return {
+      match_id: matchId,
+      competition: finalState.competition,
+      round_label: m?.round_label || '',
+      match_date: finalState.match_date,
+      player_side: finalState.player_side,
+      home_name: finalState.home.club_name,
+      away_name: finalState.away.club_name,
+      home_goals: finalState.home.goals,
+      away_goals: finalState.away.goals,
+      home_shots: finalState.home.shots,
+      away_shots: finalState.away.shots,
+      home_poss: finalState.home.possession,
+      away_poss: finalState.away.possession,
+      home_xg: finalState.home.xg,
+      away_xg: finalState.away.xg,
+      scorers: finalState.goal_scorers,
+      ai_decisions: aiDecisions,
+      season_finished: save.meta.season_finished === '1',
+    };
+  },
+
+  async aiAdvanceAndPlayNext(saveId: string) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    let target = save.fixtures.find(
+      (f: any) => f.season === season && !f.played && f.match_date <= curDate && (f.home_club_id === cid || f.away_club_id === cid)
+    );
+    if (!target) {
+      const adv = await this.advance(saveId, 45);
+      if (adv.status === 'season_finished') {
+        return { status: 'season_finished', report: null };
+      }
+      target = adv.next_match;
+    }
+    if (!target) {
+      return { status: 'advanced', report: null };
+    }
+    const report = await this.aiPlayMatch(saveId, target.match_id);
+    return { status: 'played', report };
   },
 
   async matchStep(saveId: string, matchId: number, minutes = 1, toEnd = false) {
@@ -1887,7 +2150,7 @@ export const localApi = {
 
     const hClub = save.clubs[String(sess.home.club_id)];
     if (hClub) hClub.balance += Math.round(hClub.matchday_revenue / 19);
-    if (EURO_META[m.competition] || m.competition === 'CUP') {
+    if (EURO_META[m.competition] || m.competition === 'CUP' || m.competition === 'LCUP') {
       recordFinalTrophy(save, m);
       advanceAllCups(save, season);
     }
@@ -2221,9 +2484,11 @@ export const localApi = {
     save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid));
 
     const myNewLg = save.clubs[String(myCid)].league_code;
-    const cupPool = (Object.values(save.clubs) as any[]).filter((c) => c.league_code === myNewLg).sort((a, b) => b.reputation - a.reputation).slice(0, 16).map((c) => c.club_id);
+    const pairLgs = domesticPairLeagues(myNewLg);
+    const cupPool = (Object.values(save.clubs) as any[]).filter((c) => pairLgs.includes(c.league_code)).sort((a, b) => b.reputation - a.reputation).slice(0, 16).map((c) => c.club_id);
     if (!cupPool.includes(myCid) && cupPool.length) cupPool[cupPool.length - 1] = myCid;
     save.fixtures.push(...generateCupR16(cupPool, newSeason, 'CUP', CUP_NAMES[myNewLg] || '国内杯赛', `${newSeason + 1}-01-11`, nextMid));
+    save.fixtures.push(...generateSecondaryCup(save.clubs, myCid, myNewLg, newSeason, nextMid));
 
     save.meta.current_season = String(newSeason);
     save.meta.current_date = `${newSeason}-07-01`;

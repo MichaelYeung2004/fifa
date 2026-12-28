@@ -199,6 +199,8 @@ export class LiveMatchSession {
   away: TeamMatchState;
   player_side: 'home' | 'away';
   is_knockout: boolean;
+  ai_coach_both: boolean;
+  ai_decisions: string[] = [];
   minute = 0;
   finished = false;
   halftime_paused = false;
@@ -221,7 +223,8 @@ export class LiveMatchSession {
     home: TeamMatchState,
     away: TeamMatchState,
     player_side: 'home' | 'away',
-    is_knockout: boolean
+    is_knockout: boolean,
+    ai_coach_both = false
   ) {
     this.match_id = match_id;
     this.save_id = save_id;
@@ -231,6 +234,7 @@ export class LiveMatchSession {
     this.away = away;
     this.player_side = player_side;
     this.is_knockout = is_knockout;
+    this.ai_coach_both = ai_coach_both;
     this.last_event_text = `主裁判吹响开场哨！${home.club_name} 主场迎战 ${away.club_name}！`;
     this.events.push({ minute: 0, type: 'kickoff', side: 'home', text: this.last_event_text });
   }
@@ -257,17 +261,38 @@ export class LiveMatchSession {
           }
         }
         if (bestB && posFit(bestB.pos, outP.slot_pos) >= 0.72) {
-          this.makeSubstitution(side, outP.player_id, bestB.player_id);
+          const ok = this.makeSubstitution(side, outP.player_id, bestB.player_id);
+          if (ok && this.ai_coach_both && side === this.player_side) {
+            this.ai_decisions.push(`${this.minute}' 换人：${bestB.name} 换下 ${outP.name}`);
+          }
         }
       }
     }
     if (this.minute >= 70) {
       const diff = team.goals - opp.goals;
       if (diff < 0) {
-        team.mentality = Math.min(2, Math.max(1, team.mentality + 1));
+        const nextM = Math.min(2, Math.max(1, team.mentality + 1));
+        if (nextM !== team.mentality && this.ai_coach_both && side === this.player_side) {
+          this.ai_decisions.push(`${this.minute}' 落后调整心态为「${MENTALITY_LABELS[nextM]}」`);
+        }
+        team.mentality = nextM;
         team.pressing = 2;
       } else if (diff > 0 && this.minute >= 80) {
-        team.mentality = Math.max(-2, Math.min(-1, team.mentality - 1));
+        const nextM = Math.max(-2, Math.min(-1, team.mentality - 1));
+        if (nextM !== team.mentality && this.ai_coach_both && side === this.player_side) {
+          this.ai_decisions.push(`${this.minute}' 领先调整心态为「${MENTALITY_LABELS[nextM]}」`);
+        }
+        team.mentality = nextM;
+      }
+    }
+    if (this.ai_coach_both && side === this.player_side) {
+      const diff = team.goals - opp.goals;
+      if (this.minute === 65 && diff < 0) {
+        this.applyShout(side, 'attack');
+        this.ai_decisions.push(`65' 场边喊话：全军压上`);
+      } else if (this.minute === 82 && diff === 1) {
+        this.applyShout(side, 'tighten');
+        this.ai_decisions.push(`82' 场边喊话：收缩防线`);
       }
     }
   }
@@ -357,8 +382,14 @@ export class LiveMatchSession {
     if (this.finished) return this.getState();
     this.minute += 1;
 
-    if (this.player_side === 'home') this.aiManage(this.away, this.home);
-    else this.aiManage(this.home, this.away);
+    if (this.ai_coach_both) {
+      this.aiManage(this.home, this.away);
+      this.aiManage(this.away, this.home);
+    } else if (this.player_side === 'home') {
+      this.aiManage(this.away, this.home);
+    } else {
+      this.aiManage(this.home, this.away);
+    }
 
     for (const team of [this.home, this.away]) {
       const drain = 0.28 + team.pressing * 0.08 + Math.max(0, team.tempo) * 0.04;

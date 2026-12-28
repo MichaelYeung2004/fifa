@@ -6,6 +6,7 @@ import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass, shortPlayerName }
 
 interface Props {
   saveId: string;
+  gameMode?: 'pro' | 'beginner';
   onRefreshGlobal: () => void;
 }
 
@@ -36,7 +37,8 @@ const LEVELS_PRESS = ['低位', '中场', '高位'];
 const LEVELS_TEMPO = ['控球', '均衡', '快攻'];
 const LEVELS_WIDTH = ['中路', '标准', '拉边'];
 
-export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) => {
+export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', onRefreshGlobal }) => {
+  const isBeginner = gameMode === 'beginner';
   const [data, setData] = useState<any>(null);
   const [formation, setFormation] = useState('4-3-3');
   const [tactics, setTactics] = useState({ mentality: 0, pressing: 1, tempo: 1, width: 1 });
@@ -265,6 +267,21 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
     setSwapPid(null);
   };
 
+  const handleUpdateBeginnerTactics = async (nextForm: string, nextTactics: typeof tactics) => {
+    setFormation(nextForm);
+    setTactics(nextTactics);
+    if (!isBeginner) return;
+    const res = await api.saveTactics(saveId, {
+      formation: nextForm,
+      ...nextTactics,
+      auto_pick: true,
+    });
+    setStarterIds(res.starter_ids);
+    setBenchIds(res.bench_ids);
+    showToast('战术已保存，AI 已同步排布最佳阵容');
+    onRefreshGlobal();
+  };
+
   const handleSave = async (autoPick = false) => {
     const res = await api.saveTactics(saveId, {
       formation,
@@ -421,29 +438,39 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
         <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-4 flex flex-col items-center">
           <div className="w-full flex items-center justify-between gap-2 mb-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-900">首发阵容 · {formation}</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                {isBeginner ? `AI 智能首发 · ${formation}` : `首发阵容 · ${formation}`}
+              </h2>
               <p className="text-[11px] text-slate-500 truncate">
-                {drag?.active
+                {isBeginner
+                  ? '新手版：你只需在右侧确定战术，首发与轮换由 AI 自动安排'
+                  : drag?.active
                   ? `拖拽 ${shortPlayerName(draggedPlayer?.name)} 到目标位置松手即可互换`
                   : swapPid
                   ? `已选中 ${shortPlayerName(byId[swapPid]?.name)}，点击另一名球员互换`
                   : '长按/拖拽场上或替补球员直接换位'}
               </p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={() => handleSave(true)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <Wand2 className="w-3.5 h-3.5" /> 智能
-              </button>
-              <button
-                onClick={() => handleSave(false)}
-                className="px-3 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" /> 保存
-              </button>
-            </div>
+            {!isBeginner ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => handleSave(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" /> 智能
+                </button>
+                <button
+                  onClick={() => handleSave(false)}
+                  className="px-3 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" /> 保存
+                </button>
+              </div>
+            ) : (
+              <span className="px-2.5 py-1 rounded-md bg-green-50 text-green-800 border border-green-200 text-[11px] font-semibold shrink-0">
+                AI 托管中
+              </span>
+            )}
           </div>
 
           {/* Crisp Vertical Football Pitch */}
@@ -485,11 +512,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                   data-drop-kind="slot"
                   data-drop-slot={idx}
                   data-drop-pid={pid ?? ''}
-                  onPointerDown={(e) => pid && startPointerDrag(e, pid)}
-                  onClick={() => pid && handlePlayerClick(pid)}
+                  onPointerDown={(e) => !isBeginner && pid && startPointerDrag(e, pid)}
+                  onClick={() => !isBeginner && pid && handlePlayerClick(pid)}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1.5 rounded-xl touch-none select-none transition ${
-                    pid ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                    isBeginner ? 'cursor-default' : pid ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   } ${isDraggingThis ? 'opacity-30 scale-90' : ''} ${isDropHover ? 'scale-110 z-20' : 'z-10'}`}
                 >
                   <div
@@ -521,7 +548,9 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
           {/* Draggable Bench Strip */}
           <div className="w-full mt-3 pt-3 border-t border-slate-100">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-semibold text-slate-600">替补席（可直接拖入球场换人）</span>
+              <span className="text-[11px] font-semibold text-slate-600">
+                {isBeginner ? '替补席（由 AI 临场自动换人）' : '替补席（可直接拖入球场换人）'}
+              </span>
               <span className="text-[10px] text-slate-400">{benchIds.length} 人</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -539,23 +568,25 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                 return (
                   <div
                     key={pid}
-                    data-drop-kind="bench"
-                    data-drop-pid={pid}
-                    onPointerDown={(e) => startPointerDrag(e, pid)}
-                    onClick={() => handlePlayerClick(pid)}
-                    className={`px-2 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 touch-none select-none cursor-grab active:cursor-grabbing transition ${
-                      isDraggingThis
+                    data-drop-kind={isBeginner ? undefined : 'bench'}
+                    data-drop-pid={isBeginner ? undefined : pid}
+                    onPointerDown={(e) => !isBeginner && startPointerDrag(e, pid)}
+                    onClick={() => !isBeginner && handlePlayerClick(pid)}
+                    className={`px-2 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 select-none transition ${
+                      isBeginner ? 'bg-slate-50 border-slate-200 text-slate-700' : 'touch-none cursor-grab active:cursor-grabbing'
+                    } ${
+                      !isBeginner && isDraggingThis
                         ? 'opacity-30 scale-95 bg-slate-100 border-slate-300'
-                        : isDropHover
+                        : !isBeginner && isDropHover
                         ? 'bg-amber-100 border-amber-500 text-amber-950 ring-2 ring-amber-300 scale-105'
-                        : isSelected
+                        : !isBeginner && isSelected
                         ? 'bg-amber-50 border-amber-400 text-amber-950'
-                        : drag?.active && drag.pid !== pid
+                        : !isBeginner && drag?.active && drag.pid !== pid
                         ? 'bg-slate-50 border-dashed border-slate-400 text-slate-700'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-700'
                     }`}
                   >
-                    <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />
+                    {!isBeginner && <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />}
                     <span className="font-mono text-[10px] text-slate-400">{p.pos}</span>
                     <span className="font-semibold">{shortPlayerName(p.name)}</span>
                     <span className="font-bold text-green-700 tabular-nums">{p.ovr}</span>
@@ -569,12 +600,15 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
         {/* Right: Tactical Instructions */}
         <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-4 space-y-4 h-fit">
           <div>
-            <h3 className="text-xs font-bold text-slate-700 mb-2">阵型选择</h3>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-slate-700">阵型选择</h3>
+              {isBeginner && <span className="text-[11px] text-green-700 font-medium">点选即自动生效</span>}
+            </div>
             <div className="grid grid-cols-4 gap-1.5">
               {Object.keys(data.formations_map).map((f) => (
                 <button
                   key={f}
-                  onClick={() => setFormation(f)}
+                  onClick={() => handleUpdateBeginnerTactics(f, tactics)}
                   className={`py-2 rounded-lg text-xs font-bold tabular-nums border cursor-pointer transition ${
                     formation === f
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -593,7 +627,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
               {MENTALITIES.map((m) => (
                 <button
                   key={m.v}
-                  onClick={() => setTactics({ ...tactics, mentality: m.v })}
+                  onClick={() => handleUpdateBeginnerTactics(formation, { ...tactics, mentality: m.v })}
                   className={`py-2 px-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition ${
                     tactics.mentality === m.v
                       ? 'bg-green-700 text-white border-green-700'
@@ -617,7 +651,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                 {item.opts.map((label, idx) => (
                   <button
                     key={idx}
-                    onClick={() => setTactics({ ...tactics, [item.key]: idx })}
+                    onClick={() => handleUpdateBeginnerTactics(formation, { ...tactics, [item.key]: idx })}
                     className={`py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                       (tactics as any)[item.key] === idx
                         ? 'bg-green-50 text-green-800 border-green-600'
@@ -662,7 +696,9 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
               外租 ({loanedOutList.length})
             </button>
           </div>
-          <span className="text-[11px] text-slate-400 hidden sm:inline">按住左侧手柄可直接拖入球场或替补席</span>
+          <span className="text-[11px] text-slate-400 hidden sm:inline">
+            {isBeginner ? '可在此挂牌、出售、外租球员或提拔青训' : '按住左侧手柄可直接拖入球场或替补席'}
+          </span>
         </div>
 
         {/* Mobile Card List (md:hidden) */}
@@ -684,14 +720,14 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                 key={p.player_id}
                 data-drop-kind={squadTab === 'first' ? 'player' : undefined}
                 data-drop-pid={squadTab === 'first' ? p.player_id : undefined}
-                onClick={() => squadTab === 'first' && handlePlayerClick(p.player_id)}
+                onClick={() => !isBeginner && squadTab === 'first' && handlePlayerClick(p.player_id)}
                 className={`p-3.5 space-y-2 transition ${
                   isDropHover ? 'bg-amber-100' : isSwapping ? 'bg-amber-50' : isStarter ? 'bg-green-50/30' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
-                    {squadTab === 'first' && (
+                    {!isBeginner && squadTab === 'first' && (
                       <div
                         onPointerDown={(e) => {
                           e.stopPropagation();
@@ -776,7 +812,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                     key={p.player_id}
                     data-drop-kind={squadTab === 'first' ? 'player' : undefined}
                     data-drop-pid={squadTab === 'first' ? p.player_id : undefined}
-                    onClick={() => squadTab === 'first' && handlePlayerClick(p.player_id)}
+                    onClick={() => !isBeginner && squadTab === 'first' && handlePlayerClick(p.player_id)}
                     className={`transition ${
                       isDropHover
                         ? 'bg-amber-100'
@@ -785,11 +821,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                         : isStarter
                         ? 'bg-green-50/30 hover:bg-green-50/60'
                         : 'hover:bg-slate-50'
-                    } ${squadTab === 'first' ? 'cursor-pointer' : ''}`}
+                    } ${!isBeginner && squadTab === 'first' ? 'cursor-pointer' : ''}`}
                   >
                     <td className="py-2.5 px-4">
                       <div className="flex items-center gap-2">
-                        {squadTab === 'first' && (
+                        {!isBeginner && squadTab === 'first' && (
                           <div
                             onPointerDown={(e) => {
                               e.stopPropagation();
