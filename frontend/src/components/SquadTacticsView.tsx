@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical
+  Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { api, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
 
 interface Props {
   saveId: string;
   gameMode?: 'pro' | 'beginner';
   onRefreshGlobal: () => void;
+  onInspectClub?: (clubId: number) => void;
 }
 
 interface DragState {
@@ -37,9 +38,11 @@ const LEVELS_PRESS = ['低位', '中场', '高位'];
 const LEVELS_TEMPO = ['控球', '均衡', '快攻'];
 const LEVELS_WIDTH = ['中路', '标准', '拉边'];
 
-export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', onRefreshGlobal }) => {
+export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', onRefreshGlobal, onInspectClub }) => {
   const isBeginner = gameMode === 'beginner';
   const [data, setData] = useState<any>(null);
+  const [preview, setPreview] = useState<any>(null);
+  const [scoutOpen, setScoutOpen] = useState(true);
   const [formation, setFormation] = useState('4-3-3');
   const [tactics, setTactics] = useState({ mentality: 0, pressing: 1, tempo: 1, width: 1 });
   const [starterIds, setStarterIds] = useState<number[]>([]);
@@ -70,8 +73,9 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   tacticsRef.current = tactics;
 
   const load = async () => {
-    const r = await api.getSquad(saveId);
+    const [r, pv] = await Promise.all([api.getSquad(saveId), api.getMatchPreview(saveId)]);
     setData(r);
+    setPreview(pv);
     setFormation(r.formation);
     setTactics(r.tactics);
     setStarterIds(r.starter_ids);
@@ -472,6 +476,120 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
         <div className="bg-green-50 border border-green-200 text-green-800 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5">
           <Check className="w-4 h-4 shrink-0" />
           {toast}
+        </div>
+      )}
+
+      {/* Pre-Match Opponent Scouting Panel (Opponent Starting XI, Preferred Tactics & Counter Tips) */}
+      {preview?.opponent && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div
+            onClick={() => setScoutOpen((v) => !v)}
+            className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 border-b border-slate-100 cursor-pointer"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+              <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold shrink-0 flex items-center gap-1">
+                <Eye className="w-3 h-3" /> 赛前对手侦察
+              </span>
+              <span className="font-bold text-slate-900">
+                下场 {preview.match.is_home ? '主场' : '客场'} vs{' '}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInspectClub && onInspectClub(preview.opponent.club_id);
+                  }}
+                  className="text-green-800 underline decoration-green-700/40 hover:text-green-700 cursor-pointer"
+                >
+                  {preview.opponent.name}
+                </button>
+              </span>
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {preview.match.match_date} · {compLabel(preview.match.competition, preview.opponent.league_code)} · {preview.match.round_label}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] shrink-0">
+              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
+                阵型 {preview.opponent.formation} · {preview.opponent.style_label}
+              </span>
+              <span className="hidden sm:inline text-slate-500 tabular-nums">
+                均分 {preview.opponent.avg_ovr} vs 我方 {preview.my_team.avg_ovr}
+              </span>
+              {scoutOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+            </div>
+          </div>
+
+          {scoutOpen && (
+            <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Left: Opponent Projected Starting XI */}
+              <div className="lg:col-span-7 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-800">
+                    对手预计首发 11 人（{preview.opponent.formation} · 排名第 {preview.opponent.rank || '-'} / {preview.opponent.pts}分）
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-slate-400 mr-1">近5场</span>
+                    {(preview.opponent.form || []).length > 0 ? (
+                      preview.opponent.form.map((f: string, idx: number) => (
+                        <span
+                          key={idx}
+                          className={`w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center ${
+                            f === 'W' ? 'bg-green-100 text-green-800' : f === 'D' ? 'bg-slate-200 text-slate-700' : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {f === 'W' ? '胜' : f === 'D' ? '平' : '负'}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-slate-400">未开赛</span>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+                  {preview.opponent.starters.map((sp: any) => (
+                    <div
+                      key={sp.player_id}
+                      className="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between gap-1.5 tabular-nums"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={`px-1 py-0.2 rounded border text-[9px] font-bold shrink-0 ${posBadgeClass(sp.pos)}`}>
+                          {sp.slot_label}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">{shortPlayerName(sp.name)}</span>
+                      </div>
+                      <span className={`px-1 py-0.2 rounded border text-[10px] font-bold shrink-0 ${ovrBadgeClass(sp.ovr)}`}>
+                        {sp.ovr}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right: Opponent Tactics & Scout Counter-Advice */}
+              <div className="lg:col-span-5 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">心态：{preview.opponent.mentality_label}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">逼抢：{preview.opponent.pressing_label}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">节奏：{preview.opponent.tempo_label}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">宽度：{preview.opponent.width_label}</span>
+                </div>
+                <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-2.5 space-y-1 text-[11px] text-slate-700">
+                  <div className="font-bold text-emerald-900">球探战术建议</div>
+                  {(preview.tactical_advice || []).map((tip: string, idx: number) => (
+                    <div key={idx} className="leading-relaxed">· {tip}</div>
+                  ))}
+                </div>
+                {onInspectClub && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectClub(preview.opponent.club_id)}
+                    className="text-[11px] font-semibold text-green-700 hover:text-green-800 cursor-pointer"
+                  >
+                    查看 {preview.opponent.name} 完整俱乐部概况与全部名单 →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -5,6 +5,7 @@ import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
 interface Props {
   saveId: string;
   onRefreshGlobal: () => void;
+  onInspectClub?: (clubId: number) => void;
 }
 
 const POS_LIST = ['', 'GK', 'CB', 'LB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'];
@@ -20,7 +21,7 @@ const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: st
   { id: 'prospect', label: '重点培养' },
 ];
 
-export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal }) => {
+export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, onInspectClub }) => {
   const [subTab, setSubTab] = useState<'search' | 'offers' | 'history'>('search');
   const [q, setQ] = useState('');
   const [pos, setPos] = useState('');
@@ -265,7 +266,14 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                         {p.is_youth === 1 && <span className="px-1 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 truncate tabular-nums">
-                        {p.club_name} · {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)}
+                        {p.club_id > 0 && onInspectClub ? (
+                          <button type="button" onClick={() => onInspectClub(p.club_id)} className="text-slate-700 hover:text-green-700 hover:underline font-medium cursor-pointer">
+                            {p.club_name}
+                          </button>
+                        ) : (
+                          <span>{p.club_name}</span>
+                        )}{' '}
+                        · {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -321,7 +329,17 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                           <div className="text-[10px] text-slate-400">{p.nationality} · 合同至 {p.contract_until}</div>
                         </td>
                         <td className="py-2.5 px-2">
-                          <div className="font-medium text-slate-700 truncate max-w-[140px]">{p.club_name || '自由球员'}</div>
+                          {p.club_id > 0 && onInspectClub ? (
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub(p.club_id)}
+                              className="font-medium text-slate-700 hover:text-green-700 hover:underline truncate max-w-[140px] block text-left cursor-pointer"
+                            >
+                              {p.club_name}
+                            </button>
+                          ) : (
+                            <div className="font-medium text-slate-700 truncate max-w-[140px]">{p.club_name || '自由球员'}</div>
+                          )}
                           <div className="text-[10px] text-slate-400">{LEAGUE_ZH[p.club_league] || '其他联赛'}</div>
                         </td>
                         <td className="py-2.5 px-2 text-center">

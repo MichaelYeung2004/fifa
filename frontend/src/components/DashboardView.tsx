@@ -15,6 +15,7 @@ interface Props {
   onSeasonRollover: () => void;
   onResign: () => void;
   onOpenMobility: () => void;
+  onInspectClub?: (clubId: number) => void;
   onNavigate: (tab: string, subTab?: string) => void;
 }
 
@@ -31,6 +32,7 @@ export const DashboardView: React.FC<Props> = ({
   onSeasonRollover,
   onResign,
   onOpenMobility,
+  onInspectClub,
   onNavigate,
 }) => {
   const [confirmResign, setConfirmResign] = useState(false);
@@ -314,14 +316,52 @@ export const DashboardView: React.FC<Props> = ({
                 <span className="tabular-nums">{next_match.match_date}</span>
               </div>
               <div className="flex items-center justify-between bg-slate-50 rounded-lg px-4 py-3">
-                <div className={`flex-1 text-right pr-3 font-bold text-sm truncate ${next_match.home_club_id === club.club_id ? 'text-green-800' : 'text-slate-900'}`}>
+                <button
+                  type="button"
+                  onClick={() => onInspectClub && onInspectClub(next_match.home_club_id)}
+                  className={`flex-1 text-right pr-3 font-bold text-sm truncate hover:underline cursor-pointer ${next_match.home_club_id === club.club_id ? 'text-green-800' : 'text-slate-900'}`}
+                >
                   {next_match.home_name}
-                </div>
+                </button>
                 <span className="px-2.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-400">VS</span>
-                <div className={`flex-1 text-left pl-3 font-bold text-sm truncate ${next_match.away_club_id === club.club_id ? 'text-green-800' : 'text-slate-900'}`}>
+                <button
+                  type="button"
+                  onClick={() => onInspectClub && onInspectClub(next_match.away_club_id)}
+                  className={`flex-1 text-left pl-3 font-bold text-sm truncate hover:underline cursor-pointer ${next_match.away_club_id === club.club_id ? 'text-green-800' : 'text-slate-900'}`}
+                >
                   {next_match.away_name}
-                </div>
+                </button>
               </div>
+
+              {next_match.opponent_formation && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50/70 border border-slate-100 text-[11px]">
+                  <div className="text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>
+                      对手情报：<strong className="text-slate-900">{next_match.opponent_formation}</strong>（{next_match.opponent_style}）
+                    </span>
+                    {next_match.opponent_rank && <span className="text-slate-400">· 第{next_match.opponent_rank}名</span>}
+                    {next_match.opponent_avg_ovr && <span className="text-slate-400 tabular-nums">· 首发均分 {next_match.opponent_avg_ovr}</span>}
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {onInspectClub && next_match.opponent_id && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectClub(next_match.opponent_id)}
+                        className="text-slate-600 hover:text-green-700 font-semibold cursor-pointer"
+                      >
+                        对手概况
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('squad')}
+                      className="text-green-700 hover:text-green-800 font-semibold cursor-pointer"
+                    >
+                      赛前侦察/调战术 →
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Upcoming Schedule Preview */}
               {upcoming_fixtures && upcoming_fixtures.length > 1 && (
@@ -352,7 +392,13 @@ export const DashboardView: React.FC<Props> = ({
                             <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${isHome ? 'bg-green-50 text-green-800' : 'bg-slate-100 text-slate-600'}`}>
                               {isHome ? '主场' : '客场'}
                             </span>
-                            <span className="font-semibold text-slate-800 truncate max-w-[110px] sm:max-w-[150px]">{oppName}</span>
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub && onInspectClub(isHome ? m.away_club_id : m.home_club_id)}
+                              className="font-semibold text-slate-800 hover:text-green-700 hover:underline truncate max-w-[110px] sm:max-w-[150px] cursor-pointer"
+                            >
+                              {oppName}
+                            </button>
                           </div>
                         </div>
                       );
@@ -543,9 +589,17 @@ export const DashboardView: React.FC<Props> = ({
                 {mini_standings.map((r: any) => {
                   const isMe = r.club_id === club.club_id;
                   return (
-                    <tr key={r.club_id} className={isMe ? 'bg-green-50/70 font-bold' : ''}>
+                    <tr key={r.club_id} className={isMe ? 'bg-green-50/70 font-bold' : 'hover:bg-slate-50'}>
                       <td className="py-1.5 tabular-nums text-slate-500">{r.rank}</td>
-                      <td className={`py-1.5 truncate max-w-[140px] ${isMe ? 'text-green-800' : 'text-slate-800'}`}>{r.name}</td>
+                      <td className={`py-1.5 truncate max-w-[140px] ${isMe ? 'text-green-800' : 'text-slate-800'}`}>
+                        <button
+                          type="button"
+                          onClick={() => onInspectClub && onInspectClub(r.club_id)}
+                          className="hover:text-green-700 hover:underline text-left truncate max-w-full cursor-pointer"
+                        >
+                          {r.name}
+                        </button>
+                      </td>
                       <td className="py-1.5 text-center text-slate-500 tabular-nums">{r.p}</td>
                       <td className="py-1.5 text-center text-slate-500 tabular-nums">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
                       <td className="py-1.5 text-right font-bold text-slate-900 tabular-nums">{r.pts}</td>

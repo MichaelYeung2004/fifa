@@ -7,6 +7,7 @@ interface Props {
   onClose: () => void;
   onClubChanged: () => Promise<void>;
   onRefreshDashboard: () => Promise<void>;
+  onInspectClub?: (clubId: number) => void;
 }
 
 export const CoachingMobilityModal: React.FC<Props> = ({
@@ -14,6 +15,7 @@ export const CoachingMobilityModal: React.FC<Props> = ({
   onClose,
   onClubChanged,
   onRefreshDashboard,
+  onInspectClub,
 }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -181,7 +183,13 @@ export const CoachingMobilityModal: React.FC<Props> = ({
                         )}
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-sm text-slate-900">{o.club_name}</span>
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub && onInspectClub(o.club_id)}
+                              className="font-bold text-sm text-slate-900 hover:text-green-700 hover:underline cursor-pointer"
+                            >
+                              {o.club_name}
+                            </button>
                             <span className="px-2 py-0.5 rounded bg-green-50 border border-green-200 text-green-800 text-[10px] font-bold">
                               {o.source === 'application' ? '面试通过 · 正式合同' : '主动挖角邀约'}
                             </span>
@@ -273,7 +281,13 @@ export const CoachingMobilityModal: React.FC<Props> = ({
                           )}
                           <div className="min-w-0">
                             <div className="font-bold text-xs text-slate-900 truncate flex items-center gap-1.5">
-                              <span>{v.club_name}</span>
+                              <button
+                                type="button"
+                                onClick={() => onInspectClub && onInspectClub(v.club_id)}
+                                className="hover:text-green-700 hover:underline truncate cursor-pointer"
+                              >
+                                {v.club_name}
+                              </button>
                               {v.is_rival && <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">死敌</span>}
                             </div>
                             <div className="text-[11px] text-slate-500 tabular-nums">

@@ -7,9 +7,10 @@ interface Props {
   dash: any;
   onAcceptedJob: () => Promise<void>;
   onSeasonRollover: () => Promise<void>;
+  onInspectClub?: (clubId: number) => void;
 }
 
-export const JobMarketView: React.FC<Props> = ({ saveId, dash, onAcceptedJob, onSeasonRollover }) => {
+export const JobMarketView: React.FC<Props> = ({ saveId, dash, onAcceptedJob, onSeasonRollover, onInspectClub }) => {
   const [busy, setBusy] = useState(false);
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [msg, setMsg] = useState('');
@@ -158,7 +159,13 @@ export const JobMarketView: React.FC<Props> = ({ saveId, dash, onAcceptedJob, on
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="font-bold text-sm text-slate-900 truncate">{o.club_name}</div>
+                      <button
+                        type="button"
+                        onClick={() => onInspectClub && onInspectClub(o.club_id)}
+                        className="font-bold text-sm text-slate-900 hover:text-green-700 hover:underline truncate block text-left cursor-pointer"
+                      >
+                        {o.club_name}
+                      </button>
                       <div className="text-[11px] text-slate-500">
                         {LEAGUE_ZH[o.league_code] || o.league_code} · 声望 {o.reputation}
                       </div>

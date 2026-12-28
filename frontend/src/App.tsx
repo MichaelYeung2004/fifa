@@ -15,6 +15,7 @@ import { FinancesView } from './components/FinancesView';
 import { LiveMatchView } from './components/LiveMatchView';
 import { JobMarketView } from './components/JobMarketView';
 import { CoachingMobilityModal } from './components/CoachingMobilityModal';
+import { ClubProfileModal } from './components/ClubProfileModal';
 
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
@@ -33,6 +34,7 @@ export function App() {
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
   const [aiReport, setAiReport] = useState<any>(null);
   const [showMobility, setShowMobility] = useState(false);
+  const [inspectClubId, setInspectClubId] = useState<number | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -407,6 +409,7 @@ export function App() {
                 setTab('dashboard');
               }}
               onSeasonRollover={handleSeasonRollover}
+              onInspectClub={(cid) => setInspectClubId(cid)}
             />
           ) : !isBeginner && activeMatchId ? (
             <LiveMatchView
@@ -417,6 +420,7 @@ export function App() {
                 setActiveMatchId(null);
                 await loadDashboard(saveId);
               }}
+              onInspectClub={(cid) => setInspectClubId(cid)}
             />
           ) : tab === 'dashboard' ? (
             <DashboardView
@@ -432,18 +436,33 @@ export function App() {
               onSeasonRollover={handleSeasonRollover}
               onResign={handleResign}
               onOpenMobility={() => setShowMobility(true)}
+              onInspectClub={(cid) => setInspectClubId(cid)}
               onNavigate={(t, sub) => selectTab(t as NavTab, sub as any)}
             />
           ) : tab === 'squad' ? (
-            <SquadTacticsView saveId={saveId} gameMode={gameMode} onRefreshGlobal={() => loadDashboard(saveId)} />
+            <SquadTacticsView
+              saveId={saveId}
+              gameMode={gameMode}
+              onRefreshGlobal={() => loadDashboard(saveId)}
+              onInspectClub={(cid) => setInspectClubId(cid)}
+            />
           ) : tab === 'transfers' ? (
-            <TransferMarketView saveId={saveId} onRefreshGlobal={() => loadDashboard(saveId)} />
+            <TransferMarketView
+              saveId={saveId}
+              onRefreshGlobal={() => loadDashboard(saveId)}
+              onInspectClub={(cid) => setInspectClubId(cid)}
+            />
           ) : tab === 'training' && !isBeginner ? (
             <TrainingView saveId={saveId} />
           ) : tab === 'competitions' ? (
-            <CompetitionsView saveId={saveId} myClubId={dash.club.club_id} initialTab={compSubTab} />
+            <CompetitionsView
+              saveId={saveId}
+              myClubId={dash.club.club_id}
+              initialTab={compSubTab}
+              onInspectClub={(cid) => setInspectClubId(cid)}
+            />
           ) : (
-            <FinancesView saveId={saveId} />
+            <FinancesView saveId={saveId} onInspectClub={(cid) => setInspectClubId(cid)} />
           )}
         </main>
       </div>
@@ -462,6 +481,16 @@ export function App() {
           onRefreshDashboard={async () => {
             await loadDashboard(saveId);
           }}
+          onInspectClub={(cid) => setInspectClubId(cid)}
+        />
+      )}
+
+      {inspectClubId && saveId && (
+        <ClubProfileModal
+          saveId={saveId}
+          clubId={inspectClubId}
+          onClose={() => setInspectClubId(null)}
+          onInspectClub={(cid) => setInspectClubId(cid)}
         />
       )}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 pb-safe">

@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy
+  Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy, Eye
 } from 'lucide-react';
-import { api, compLabel, fitnessStatus, moraleStatus, shortPlayerName } from '../api';
+import { api, compLabel, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
   matchId: number;
   myLeague?: string;
   onFinishMatch: () => void;
+  onInspectClub?: (clubId: number) => void;
 }
 
 const FORMATIONS = ['4-3-3', '4-2-3-1', '4-4-2', '3-5-2', '3-4-2-1', '4-1-4-1', '5-3-2'];
@@ -27,11 +28,12 @@ const SHOUTS = [
   { k: 'berate', label: '严厉训斥' },
 ];
 
-export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFinishMatch }) => {
+export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFinishMatch, onInspectClub }) => {
   const [state, setState] = useState<any>(null);
+  const [preview, setPreview] = useState<any>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(2);
-  const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts'>('tactics');
+  const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts' | 'opponent'>('opponent');
   const [selectedOut, setSelectedOut] = useState<number | null>(null);
   const [goalBanner, setGoalBanner] = useState<string>('');
   const [committing, setCommitting] = useState(false);
@@ -43,9 +45,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const steppingRef = useRef(false);
 
   useEffect(() => {
-    api.matchStart(saveId, matchId).then((s) => {
+    Promise.all([api.matchStart(saveId, matchId), api.getMatchPreview(saveId, matchId)]).then(([s, pv]) => {
       setState(s);
       targetRef.current = s;
+      setPreview(pv);
+      if (s.minute > 0) setCoachTab('tactics');
     });
   }, [saveId, matchId]);
 
@@ -385,7 +389,15 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
           {/* Touchline Coaching Panel */}
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4">
-            <div className="flex items-center gap-1.5 border-b border-slate-100 pb-3 mb-3">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 mb-3">
+              <button
+                onClick={() => setCoachTab('opponent')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                  coachTab === 'opponent' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" /> 对手首发与战术
+              </button>
               <button
                 onClick={() => setCoachTab('tactics')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
@@ -411,6 +423,84 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 <Megaphone className="w-3.5 h-3.5" /> 场边喊话
               </button>
             </div>
+
+            {coachTab === 'opponent' && (
+              <div className="space-y-3 text-xs">
+                {(() => {
+                  const oppTeam = state.player_side === 'home' ? state.away : state.home;
+                  const oppInfo = preview?.opponent;
+                  const mentLbl = MENTALITIES.find((m) => m.v === oppTeam.mentality)?.label || '平衡';
+                  const pressLbl = ['低位回收', '中场压迫', '高位逼抢'][oppTeam.pressing] || '中场压迫';
+                  const tempoLbl = ['耐心倒脚', '均衡推进', '快速反击'][oppTeam.tempo] || '均衡推进';
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-slate-900 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub && onInspectClub(oppTeam.club_id)}
+                              className="hover:text-green-700 hover:underline cursor-pointer"
+                            >
+                              {oppTeam.club_name}
+                            </button>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                              阵型 {oppTeam.formation}
+                            </span>
+                            {oppInfo?.style_label && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold">
+                                {oppInfo.style_label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            心态：{mentLbl} · 逼抢：{pressLbl} · 节奏：{tempoLbl}
+                            {oppInfo?.rank ? ` · 联赛第 ${oppInfo.rank} 名` : ''}
+                          </div>
+                        </div>
+                        {onInspectClub && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectClub(oppTeam.club_id)}
+                            className="text-[11px] font-semibold text-green-700 hover:text-green-800 cursor-pointer"
+                          >
+                            俱乐部概况 →
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {oppTeam.players.map((p: any) => (
+                          <div
+                            key={p.player_id}
+                            className="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between gap-1.5 tabular-nums"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className={`px-1 py-0.2 rounded border text-[9px] font-bold shrink-0 ${posBadgeClass(p.pos)}`}>
+                                {p.slot_label || p.pos}
+                              </span>
+                              <span className="font-semibold text-slate-800 truncate">{shortPlayerName(p.name)}</span>
+                            </div>
+                            <span className={`px-1 py-0.2 rounded border text-[10px] font-bold shrink-0 ${ovrBadgeClass(p.ovr)}`}>
+                              {p.ovr}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {preview?.tactical_advice?.length > 0 && (
+                        <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 text-[11px] text-slate-700 space-y-1">
+                          <div className="font-bold text-emerald-900">赛前克制建议（开球前可切到「临场战术」针对性布阵）</div>
+                          {preview.tactical_advice.map((tip: string, i: number) => (
+                            <div key={i}>· {tip}</div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
 
             {coachTab === 'tactics' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">

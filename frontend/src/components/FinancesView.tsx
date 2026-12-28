@@ -4,9 +4,10 @@ import { api, fmtEur, fmtSeason, LEAGUE_ZH } from '../api';
 
 interface Props {
   saveId: string;
+  onInspectClub?: (clubId: number) => void;
 }
 
-export const FinancesView: React.FC<Props> = ({ saveId }) => {
+export const FinancesView: React.FC<Props> = ({ saveId, onInspectClub }) => {
   const [data, setData] = useState<any>(null);
   const [lgFilter, setLgFilter] = useState<string>('ALL');
 
@@ -215,7 +216,9 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
                   <span className="w-5 text-center text-slate-400 tabular-nums shrink-0">{idx + 1}</span>
                   <div className="min-w-0">
                     <div className={`font-semibold truncate ${isMe ? 'text-emerald-800' : 'text-slate-900'}`}>
-                      {c.name}
+                      <button type="button" onClick={() => onInspectClub && onInspectClub(c.club_id)} className="hover:text-emerald-700 hover:underline cursor-pointer">
+                        {c.name}
+                      </button>
                       {c.titles_ucl > 0 && <span className="ml-1 text-[10px] text-indigo-700 font-bold">欧冠×{c.titles_ucl}</span>}
                     </div>
                     <div className="text-[10px] text-slate-400">
@@ -261,7 +264,9 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
                   <tr key={c.club_id} className={isMe ? 'bg-emerald-50/70 font-bold' : 'hover:bg-slate-50'}>
                     <td className="py-2 px-4 text-center text-slate-400 tabular-nums">{idx + 1}</td>
                     <td className={`py-2 px-3 ${isMe ? 'text-emerald-800' : 'text-slate-900 font-medium'}`}>
-                      {c.name}
+                      <button type="button" onClick={() => onInspectClub && onInspectClub(c.club_id)} className="hover:text-emerald-700 hover:underline cursor-pointer">
+                        {c.name}
+                      </button>
                       {c.titles_ucl > 0 && <span className="ml-1.5 text-[10px] text-indigo-700 font-bold">欧冠×{c.titles_ucl}</span>}
                     </td>
                     <td className="py-2 px-2 text-center text-slate-500">{LEAGUE_ZH[c.league_code] || c.league_code}</td>

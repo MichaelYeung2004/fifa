@@ -787,14 +787,199 @@ async function enrichGlobalLeaguesIfNeeded(save: any): Promise<boolean> {
   }
 }
 
+const CLUB_TACTICAL_DNA: Record<string, { formation: string; mentality: number; pressing: number; tempo: number; width: number }> = {
+  // Premier League
+  '281': { formation: '4-3-3', mentality: 1, pressing: 2, tempo: 0, width: 2 },   // 曼城
+  '31':  { formation: '4-3-3', mentality: 1, pressing: 2, tempo: 2, width: 2 },   // 利物浦
+  '11':  { formation: '4-3-3', mentality: 1, pressing: 2, tempo: 1, width: 2 },   // 阿森纳
+  '631': { formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 1, width: 1 }, // 切尔西
+  '985': { formation: '4-2-3-1', mentality: 0, pressing: 1, tempo: 2, width: 1 }, // 曼联
+  '148': { formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 2, width: 2 }, // 热刺
+  '762': { formation: '4-3-3', mentality: 0, pressing: 2, tempo: 2, width: 1 },   // 纽卡斯尔联
+  '405': { formation: '4-4-2', mentality: 0, pressing: 1, tempo: 2, width: 1 },   // 阿斯顿维拉
+  '1237':{ formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 0, width: 2 }, // 布莱顿
+  '1148':{ formation: '3-5-2', mentality: -1, pressing: 1, tempo: 2, width: 1 },  // 布伦特福德
+  '29':  { formation: '4-1-4-1', mentality: -1, pressing: 0, tempo: 2, width: 0 },// 埃弗顿
+  // La Liga
+  '418': { formation: '4-2-3-1', mentality: 1, pressing: 1, tempo: 2, width: 1 }, // 皇家马德里
+  '131': { formation: '4-3-3', mentality: 1, pressing: 2, tempo: 0, width: 2 },   // 巴塞罗那
+  '13':  { formation: '5-3-2', mentality: -1, pressing: 1, tempo: 2, width: 0 },  // 马德里竞技
+  '621': { formation: '4-2-3-1', mentality: 0, pressing: 2, tempo: 2, width: 2 }, // 毕尔巴鄂竞技
+  '681': { formation: '4-3-3', mentality: 0, pressing: 2, tempo: 0, width: 1 },   // 皇家社会
+  '1050':{ formation: '4-4-2', mentality: 0, pressing: 1, tempo: 0, width: 1 },   // 比利亚雷亚尔
+  // Serie A
+  '46':  { formation: '3-5-2', mentality: 1, pressing: 2, tempo: 1, width: 2 },   // 国际米兰
+  '5':   { formation: '4-2-3-1', mentality: 1, pressing: 1, tempo: 2, width: 2 }, // AC米兰
+  '506': { formation: '3-5-2', mentality: 0, pressing: 1, tempo: 1, width: 1 },   // 尤文图斯
+  '800': { formation: '3-4-2-1', mentality: 1, pressing: 2, tempo: 2, width: 2 }, // 亚特兰大
+  '6195':{ formation: '4-3-3', mentality: 1, pressing: 2, tempo: 1, width: 2 },   // 那不勒斯
+  '12':  { formation: '3-4-2-1', mentality: 0, pressing: 1, tempo: 1, width: 1 }, // 罗马
+  // Bundesliga
+  '27':  { formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 2, width: 2 }, // 拜仁慕尼黑
+  '16':  { formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 2, width: 2 }, // 多特蒙德
+  '15':  { formation: '3-4-2-1', mentality: 1, pressing: 2, tempo: 1, width: 2 }, // 勒沃库森
+  '23826':{ formation: '4-4-2', mentality: 1, pressing: 2, tempo: 2, width: 1 },  // RB莱比锡
+  '24':  { formation: '3-4-2-1', mentality: 0, pressing: 1, tempo: 2, width: 1 }, // 法兰克福
+  // Ligue 1
+  '583': { formation: '4-3-3', mentality: 1, pressing: 2, tempo: 1, width: 2 },   // 巴黎圣日耳曼
+  '244': { formation: '4-2-3-1', mentality: 1, pressing: 2, tempo: 1, width: 2 }, // 马赛
+  '162': { formation: '4-2-3-1', mentality: 0, pressing: 1, tempo: 2, width: 1 }, // 摩纳哥
+  '1082':{ formation: '4-2-3-1', mentality: 0, pressing: 1, tempo: 1, width: 1 }, // 里尔
+};
+
+function assignClubTacticalProfile(club: any, clubSquad: any[]) {
+  const dna = CLUB_TACTICAL_DNA[String(club.club_id)];
+  if (dna) {
+    club.formation = dna.formation;
+    club.tactics = { mentality: dna.mentality, pressing: dna.pressing, tempo: dna.tempo, width: dna.width };
+    return;
+  }
+  const first = clubSquad.filter((p) => !p.retired && !p.is_youth);
+  const cnt = (pos: string) => first.filter((p) => p.pos === pos).length;
+  const stCnt = cnt('ST');
+  const cbCnt = cnt('CB');
+  const amCnt = cnt('AM');
+  const wingCnt = cnt('LW') + cnt('RW');
+  const seed = (club.club_id * 31 + (club.reputation || 70)) % 10;
+
+  let form = '4-3-3';
+  if (cbCnt >= 5 && stCnt >= 3 && seed <= 3) form = '3-5-2';
+  else if (cbCnt >= 5 && amCnt >= 2 && seed <= 5) form = '3-4-2-1';
+  else if (amCnt >= 2 && wingCnt >= 2) form = '4-2-3-1';
+  else if (stCnt >= 3 && seed >= 5) form = '4-4-2';
+  else if ((club.reputation || 70) <= 73 && seed <= 3) form = '4-1-4-1';
+  else if ((club.reputation || 70) <= 71 && seed >= 7) form = '5-3-2';
+  else form = ['4-2-3-1', '4-3-3', '4-4-2', '4-1-4-1', '3-5-2'][seed % 5];
+
+  const rep = club.reputation || 72;
+  const mentality = rep >= 84 ? 1 : rep <= 72 ? -1 : seed % 3 === 0 ? 1 : seed % 3 === 1 ? 0 : -1;
+  const pressing = rep >= 82 ? (seed % 2 === 0 ? 2 : 1) : rep <= 71 ? (seed % 2 === 0 ? 0 : 1) : (seed % 3);
+  const tempo = seed % 3;
+  const width = ['4-3-3', '4-2-3-1', '3-4-2-1'].includes(form) ? (seed % 2 === 0 ? 2 : 1) : (seed % 3);
+
+  club.formation = form;
+  club.tactics = { mentality, pressing, tempo, width };
+}
+
+function ensureAiClubTacticsIfNeeded(save: any): boolean {
+  if (save.tactics_dna_v1) return false;
+  const myCid = Number(save.meta?.player_club_id || 0);
+  const byClub = new Map<number, any[]>();
+  for (const p of save.players || []) {
+    if (p.retired) continue;
+    const arr = byClub.get(p.club_id);
+    if (arr) arr.push(p);
+    else byClub.set(p.club_id, [p]);
+  }
+  for (const c of Object.values(save.clubs || {}) as any[]) {
+    if (!c || c.club_id === 0) continue;
+    if (c.club_id === myCid && save.meta?.current_date !== `${save.meta?.start_season}-07-01`) continue;
+    assignClubTacticalProfile(c, byClub.get(c.club_id) || []);
+    c.lineup = { starters: [], bench: [] };
+  }
+  save.tactics_dna_v1 = true;
+  return true;
+}
+
+function describeTacticalStyle(formation: string, tactics: any) {
+  const m = Number(tactics?.mentality ?? 0);
+  const pr = Number(tactics?.pressing ?? 1);
+  const tp = Number(tactics?.tempo ?? 1);
+  const wd = Number(tactics?.width ?? 1);
+
+  const mentalityLabel = m <= -2 ? '铁桶阵' : m === -1 ? '稳守反击' : m === 0 ? '攻守平衡' : m === 1 ? '积极进攻' : '全力压上';
+  const pressingLabel = pr === 0 ? '低位退守' : pr === 1 ? '中场逼抢' : '高位紧逼';
+  const tempoLabel = tp === 0 ? '耐心控球' : tp === 1 ? '均衡节奏' : '快速反击';
+  const widthLabel = wd === 0 ? '中路渗透' : wd === 1 ? '标准宽度' : '两翼拉边';
+
+  let styleLabel = '均衡体系';
+  if (m >= 1 && pr === 2 && tp === 0) styleLabel = '高压传控压迫';
+  else if (m >= 1 && pr === 2 && tp === 2) styleLabel = '重金属高位快攻';
+  else if (m >= 1 && wd === 2) styleLabel = '两翼齐飞强攻';
+  else if (m <= -1 && tp === 2) styleLabel = '紧凑稳守反击';
+  else if (m <= -1 && pr === 0) styleLabel = '低位铁桶防反';
+  else if (formation.startsWith('3-') || formation.startsWith('5-')) styleLabel = '三中卫翼卫体系';
+  else if (tp === 0) styleLabel = '地面传控主导';
+  else if (pr === 2) styleLabel = '前场高强度逼抢';
+
+  const styleDesc = `主打 ${formation}，战术倾向「${mentalityLabel} · ${pressingLabel} · ${tempoLabel} · ${widthLabel}」。`;
+  return {
+    style_label: styleLabel,
+    style_desc: styleDesc,
+    mentality_label: mentalityLabel,
+    pressing_label: pressingLabel,
+    tempo_label: tempoLabel,
+    width_label: widthLabel,
+  };
+}
+
+function buildTacticalAdvice(oppForm: string, oppTac: any, topThreat: any | null, oppAvgOvr: number, myAvgOvr: number): string[] {
+  const tips: string[] = [];
+  const pr = Number(oppTac?.pressing ?? 1);
+  const m = Number(oppTac?.mentality ?? 0);
+  const wd = Number(oppTac?.width ?? 1);
+
+  if (oppForm === '3-5-2' || oppForm === '3-4-2-1') {
+    tips.push(`对手主打 ${oppForm} 三中卫，边翼卫压上后两肋与边路身后空当较大，建议进攻宽度调至「拉边」或启用双边锋阵型冲击边路。`);
+  } else if (oppForm === '5-3-2') {
+    tips.push('对手采用五后卫密集防线，强行直塞空间有限，建议「耐心控球」配合「两翼拉边」寻找传中与远射机会。');
+  } else if (oppForm === '4-2-3-1') {
+    tips.push('对手配备双后腰与前腰（4-2-3-1），中路衔接紧密，建议中场加强逼抢限制其前腰拿球。');
+  } else if (oppForm === '4-4-2') {
+    tips.push('对手双前锋 4-4-2 擅长快速反击，三中场阵型（4-3-3 / 4-1-4-1）可在中路形成人数优势。');
+  } else {
+    tips.push(`对手习惯 ${oppForm} 阵型，保持中后场阵型紧凑即可稳步掌控节奏。`);
+  }
+
+  if (pr === 2) {
+    tips.push('对方惯用「高位紧逼」，后场控球容易被抢断，建议加快节奏打「快攻」直击其高位防线身后。');
+  } else if (m <= -1) {
+    tips.push('对方倾向「稳守反击」，面对铁桶阵可适当提高进攻心态但谨防边路压上过深被打反击。');
+  } else if (wd === 2) {
+    tips.push('对方注重「两翼拉边」进攻，边后卫需注意防守站位与体能分配。');
+  }
+
+  if (topThreat) {
+    tips.push(
+      `头号威胁：${topThreat.name}（${topThreat.pos}，能力 ${topThreat.ovr}${topThreat.season_goals ? `，本季 ${topThreat.season_goals}球${topThreat.season_assists}助` : ''}），需严防其禁区前沿起脚。`
+    );
+  }
+  if (oppAvgOvr >= myAvgOvr + 4) {
+    tips.push(`对方主力均分（${oppAvgOvr.toFixed(1)}）高于我方（${myAvgOvr.toFixed(1)}），客场或强强对话可考虑先稳守反击。`);
+  } else if (myAvgOvr >= oppAvgOvr + 4) {
+    tips.push(`我方主力均分（${myAvgOvr.toFixed(1)}）占优，可主动提速压迫尽早确立领先优势。`);
+  }
+  return tips.slice(0, 3);
+}
+
+function getClubRecentForm(save: any, clubId: number, season: number): { form: string[]; recent: any[] } {
+  const played = save.fixtures
+    .filter((f: any) => f.season === season && f.played && (f.home_club_id === clubId || f.away_club_id === clubId))
+    .sort((a: any, b: any) => b.match_date.localeCompare(a.match_date) || b.match_id - a.match_id)
+    .slice(0, 5);
+  const form = played.map((m: any) => {
+    const isH = m.home_club_id === clubId;
+    const mg = isH ? m.home_goals : m.away_goals;
+    const og = isH ? m.away_goals : m.home_goals;
+    return mg > og ? 'W' : mg < og ? 'L' : 'D';
+  });
+  const recent = played.map((m: any) => ({
+    ...m,
+    home_name: save.clubs[String(m.home_club_id)]?.name || '',
+    away_name: save.clubs[String(m.away_club_id)]?.name || '',
+  }));
+  return { form, recent };
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
     const b1 = ensureSecondaryCupIfNeeded(cached);
     const b2 = await enrichGlobalLeaguesIfNeeded(cached);
+    const b3 = ensureAiClubTacticsIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2) await persistSave(cached);
+    if (b1 || b2 || b3) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -803,8 +988,9 @@ async function loadSave(saveId: string): Promise<any> {
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
   const b1 = ensureSecondaryCupIfNeeded(s);
   const b2 = await enrichGlobalLeaguesIfNeeded(s);
+  const b3 = ensureAiClubTacticsIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2) await persistSave(s);
+  if (b1 || b2 || b3) await persistSave(s);
   return s;
 }
 
@@ -2560,6 +2746,7 @@ export const localApi = {
       save_id: saveId,
       zh_localized_v1: true,
       global_leagues_v1: true,
+      tactics_dna_v1: false,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
       next_match_id: mid,
@@ -2601,6 +2788,7 @@ export const localApi = {
       ],
     };
 
+    ensureAiClubTacticsIfNeeded(save);
     if (gameMode === 'beginner') {
       aiAutoManageLineup(save, clubId);
       aiAutoManageTraining(save);
@@ -2672,12 +2860,37 @@ export const localApi = {
     const first = mySquad.filter((p: any) => !p.is_youth).sort((a: any, b: any) => b.ovr - a.ovr);
     const youthCnt = mySquad.length - first.length;
 
+    const nextMatchRaw = myUnplayed[0] ? enrichFix(myUnplayed[0]) : null;
+    let nextMatchEnriched = nextMatchRaw;
+    if (nextMatchRaw) {
+      const oppId = nextMatchRaw.home_club_id === cid ? nextMatchRaw.away_club_id : nextMatchRaw.home_club_id;
+      const oppClub = save.clubs[String(oppId)];
+      if (oppClub) {
+        const oppLineup = ensureClubLineup(save, oppId);
+        const oppStyle = describeTacticalStyle(oppLineup.formation, oppLineup.tactics);
+        const oppStList = computeStandings(save, oppClub.league_code, season);
+        const oppRank = oppStList.find((r) => r.club_id === oppId)?.rank || null;
+        const oppAvg = oppLineup.starters.length
+          ? Math.round((oppLineup.starters.reduce((s: number, p: any) => s + p.ovr, 0) / oppLineup.starters.length) * 10) / 10
+          : oppClub.reputation - 3;
+        nextMatchEnriched = {
+          ...nextMatchRaw,
+          opponent_id: oppId,
+          opponent_name: oppClub.name,
+          opponent_formation: oppLineup.formation,
+          opponent_style: oppStyle.style_label,
+          opponent_rank: oppRank,
+          opponent_avg_ovr: oppAvg,
+        };
+      }
+    }
+
     return {
       meta: save.meta,
       club,
       my_standing: myStanding,
       mini_standings: standings.slice(0, 8),
-      next_match: myUnplayed[0] ? enrichFix(myUnplayed[0]) : null,
+      next_match: nextMatchEnriched,
       upcoming_fixtures: myUnplayed.slice(0, 6).map(enrichFix),
       recent_matches: myPlayed.slice(0, 6).map(enrichFix),
       inbox: save.inbox.slice(0, 20),
@@ -4432,6 +4645,199 @@ export const localApi = {
       is_unemployed: save.meta.is_unemployed === '1',
       new_youth_count: newYouthCnt,
       notable_wonderkids: notableWk.slice(0, 8),
+    };
+  },
+
+  async getClubProfile(saveId: string, clubId: number) {
+    const save = await loadSave(saveId);
+    const season = Number(save.meta.current_season);
+    const myCid = Number(save.meta.player_club_id);
+    const club = save.clubs[String(clubId)];
+    if (!club) throw new Error('俱乐部不存在');
+
+    const lineup = ensureClubLineup(save, clubId);
+    const style = describeTacticalStyle(lineup.formation, lineup.tactics);
+    const slots = FORMATIONS[lineup.formation] || FORMATIONS['4-3-3'];
+    const standings = computeStandings(save, club.league_code, season);
+    const standing = standings.find((r) => r.club_id === clubId) || null;
+    const { form, recent } = getClubRecentForm(save, clubId, season);
+
+    const upcoming = save.fixtures
+      .filter((f: any) => f.season === season && !f.played && (f.home_club_id === clubId || f.away_club_id === clubId))
+      .sort((a: any, b: any) => a.match_date.localeCompare(b.match_date) || a.match_id - b.match_id)
+      .slice(0, 4)
+      .map((m: any) => ({
+        ...m,
+        home_name: save.clubs[String(m.home_club_id)]?.name || '',
+        away_name: save.clubs[String(m.away_club_id)]?.name || '',
+      }));
+
+    const squad = save.players
+      .filter((p: any) => p.club_id === clubId && !p.retired)
+      .map((p: any) => ({ ...p, age: season - p.birth_year }))
+      .sort((a: any, b: any) => a.is_youth - b.is_youth || b.ovr - a.ovr);
+    const firstTeam = squad.filter((p: any) => !p.is_youth);
+    const youthTeam = squad.filter((p: any) => p.is_youth).sort((a: any, b: any) => b.potential - a.potential || b.ovr - a.ovr);
+
+    const starters = lineup.starters.map((p: any, idx: number) => ({
+      ...p,
+      age: season - p.birth_year,
+      slot_label: slots[idx]?.label || p.pos,
+      slot_x: slots[idx]?.x ?? 50,
+      slot_y: slots[idx]?.y ?? 50,
+    }));
+    const bench = lineup.bench.map((p: any) => ({ ...p, age: season - p.birth_year }));
+    const avgOvr = starters.length
+      ? Math.round((starters.reduce((s: number, p: any) => s + p.ovr, 0) / starters.length) * 10) / 10
+      : firstTeam.length
+      ? Math.round((firstTeam.reduce((s: number, p: any) => s + p.ovr, 0) / firstTeam.length) * 10) / 10
+      : club.reputation - 3;
+    const avgAge = firstTeam.length
+      ? Math.round((firstTeam.reduce((s: number, p: any) => s + p.age, 0) / firstTeam.length) * 10) / 10
+      : 25;
+    const totalMv = squad.reduce((s: number, p: any) => s + (p.market_value || 0), 0);
+    const weeklyWages = squad.reduce((s: number, p: any) => s + (p.wage || 0), 0);
+    const keyPlayers = [...firstTeam]
+      .sort((a, b) => (b.season_goals * 2 + b.season_assists + b.ovr * 0.4) - (a.season_goals * 2 + a.season_assists + a.ovr * 0.4))
+      .slice(0, 3);
+
+    return {
+      season,
+      is_my_club: clubId === myCid,
+      club,
+      standing: standing ? { ...standing, total_teams: standings.length } : null,
+      recent_form: form,
+      tactical_profile: {
+        formation: lineup.formation,
+        tactics: lineup.tactics,
+        ...style,
+        starters,
+        bench,
+        key_players: keyPlayers,
+      },
+      squad_stats: {
+        first_team_count: firstTeam.length,
+        youth_count: youthTeam.length,
+        avg_ovr: avgOvr,
+        avg_age: avgAge,
+        total_market_value: totalMv,
+        weekly_wages: weeklyWages,
+      },
+      first_team: firstTeam,
+      youth_team: youthTeam.slice(0, 20),
+      recent_matches: recent,
+      upcoming_matches: upcoming,
+    };
+  },
+
+  async getMatchPreview(saveId: string, matchId?: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const m = matchId
+      ? save.fixtures.find((f: any) => f.match_id === matchId)
+      : save.fixtures
+          .filter((f: any) => f.season === season && !f.played && (f.home_club_id === cid || f.away_club_id === cid))
+          .sort((a: any, b: any) => a.match_date.localeCompare(b.match_date) || a.match_id - b.match_id)[0];
+    if (!m) return null;
+
+    const isHome = m.home_club_id === cid;
+    const oppId = isHome ? m.away_club_id : m.home_club_id;
+    const myClub = save.clubs[String(cid)];
+    const oppClub = save.clubs[String(oppId)];
+    if (!myClub || !oppClub) return null;
+
+    const myLineup =
+      isBeginnerSave(save) ? aiAutoManageLineup(save, cid) : ensureClubLineup(save, cid);
+    const oppLineup = ensureClubLineup(save, oppId);
+    const oppStyle = describeTacticalStyle(oppLineup.formation, oppLineup.tactics);
+    const oppSlots = FORMATIONS[oppLineup.formation] || FORMATIONS['4-3-3'];
+
+    const myAvgOvr = myLineup.starters.length
+      ? Math.round((myLineup.starters.reduce((s: number, p: any) => s + p.ovr, 0) / myLineup.starters.length) * 10) / 10
+      : 72;
+    const oppAvgOvr = oppLineup.starters.length
+      ? Math.round((oppLineup.starters.reduce((s: number, p: any) => s + p.ovr, 0) / oppLineup.starters.length) * 10) / 10
+      : oppClub.reputation - 3;
+
+    const oppStandings = computeStandings(save, oppClub.league_code, season);
+    const oppStanding = oppStandings.find((r) => r.club_id === oppId) || null;
+    const myStandings = computeStandings(save, myClub.league_code, season);
+    const myStanding = myStandings.find((r) => r.club_id === cid) || null;
+    const { form: oppForm, recent: oppRecent } = getClubRecentForm(save, oppId, season);
+
+    const oppStarters = oppLineup.starters.map((p: any, idx: number) => ({
+      player_id: p.player_id,
+      name: p.name,
+      pos: p.pos,
+      ovr: p.ovr,
+      age: season - p.birth_year,
+      fitness: Math.round(p.fitness ?? 95),
+      season_goals: p.season_goals || 0,
+      season_assists: p.season_assists || 0,
+      slot_label: oppSlots[idx]?.label || p.pos,
+      slot_x: oppSlots[idx]?.x ?? 50,
+      slot_y: oppSlots[idx]?.y ?? 50,
+    }));
+    const oppBench = oppLineup.bench.map((p: any) => ({
+      player_id: p.player_id,
+      name: p.name,
+      pos: p.pos,
+      ovr: p.ovr,
+      age: season - p.birth_year,
+    }));
+    const keyThreats = [...oppStarters]
+      .filter((p) => p.pos !== 'GK')
+      .sort((a, b) => (b.ovr + b.season_goals * 1.4 + b.season_assists * 0.8) - (a.ovr + a.season_goals * 1.4 + a.season_assists * 0.8))
+      .slice(0, 3);
+
+    const tacticalAdvice = buildTacticalAdvice(
+      oppLineup.formation,
+      oppLineup.tactics,
+      keyThreats[0] || null,
+      oppAvgOvr,
+      myAvgOvr
+    );
+
+    return {
+      match: {
+        ...m,
+        is_home: isHome,
+        home_name: save.clubs[String(m.home_club_id)]?.name || '',
+        away_name: save.clubs[String(m.away_club_id)]?.name || '',
+      },
+      my_team: {
+        club_id: cid,
+        name: myClub.name,
+        avg_ovr: myAvgOvr,
+        formation: myLineup.formation,
+        tactics: myLineup.tactics,
+        rank: myStanding?.rank || null,
+      },
+      opponent: {
+        club_id: oppId,
+        name: oppClub.name,
+        logo_url: oppClub.logo_url || '',
+        league_code: oppClub.league_code,
+        reputation: oppClub.reputation,
+        rank: oppStanding?.rank || null,
+        total_teams: oppStandings.length || 20,
+        pts: oppStanding?.pts ?? 0,
+        w: oppStanding?.w ?? 0,
+        d: oppStanding?.d ?? 0,
+        l: oppStanding?.l ?? 0,
+        gd: oppStanding?.gd ?? 0,
+        form: oppForm,
+        recent_matches: oppRecent,
+        avg_ovr: oppAvgOvr,
+        formation: oppLineup.formation,
+        tactics: oppLineup.tactics,
+        ...oppStyle,
+        starters: oppStarters,
+        bench: oppBench,
+        key_threats: keyThreats,
+      },
+      tactical_advice: tacticalAdvice,
     };
   },
 

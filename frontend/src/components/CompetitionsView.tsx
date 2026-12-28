@@ -6,6 +6,7 @@ interface Props {
   saveId: string;
   myClubId: number;
   initialTab?: 'league' | 'calendar' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'lcup';
+  onInspectClub?: (clubId: number) => void;
 }
 
 const LEAGUES = ['GB1', 'ES1', 'IT1', 'L1', 'FR1', 'GB2', 'ES2', 'IT2', 'L2', 'FR2'];
@@ -28,7 +29,7 @@ const EURO_INFO: Record<string, { title: string; subtitle: string; dot: string }
   },
 };
 
-export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab = 'league' }) => {
+export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab = 'league', onInspectClub }) => {
   const [tab, setTab] = useState<'league' | 'calendar' | 'UCL' | 'UEL' | 'UECL' | 'cup' | 'lcup'>(initialTab);
   const [selectedLeague, setSelectedLeague] = useState<string>('');
   const [data, setData] = useState<any>(null);
@@ -157,7 +158,13 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                             <span className={`inline-block w-5 py-0.5 rounded text-[11px] font-bold ${rankCls}`}>{r.rank}</span>
                           </td>
                           <td className={`py-2 px-2 truncate max-w-[130px] sm:max-w-none ${isMe ? 'text-emerald-800' : 'text-slate-900 font-medium'}`}>
-                            {r.name}
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub && onInspectClub(r.club_id)}
+                              className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
+                            >
+                              {r.name}
+                            </button>
                           </td>
                           <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.p}</td>
                           <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.w}</td>
@@ -261,7 +268,15 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                                 {r.rank}
                               </span>
                             </td>
-                            <td className="py-2 px-2 text-slate-900 font-medium truncate max-w-[140px]">{r.name}</td>
+                            <td className="py-2 px-2 text-slate-900 font-medium truncate max-w-[140px]">
+                              <button
+                                type="button"
+                                onClick={() => onInspectClub && onInspectClub(r.club_id)}
+                                className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
+                              >
+                                {r.name}
+                              </button>
+                            </td>
                             <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.p}</td>
                             <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.w}/{r.d}/{r.l}</td>
                             <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
@@ -300,7 +315,9 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold text-slate-500">{m.round_label} · {m.match_date}</div>
                         <div className="font-semibold text-slate-900 mt-1 truncate">
-                          {m.home_name} <span className="text-slate-400 mx-1">vs</span> {m.away_name}
+                          <button type="button" onClick={() => onInspectClub && onInspectClub(m.home_club_id)} className="hover:text-emerald-700 hover:underline cursor-pointer">{m.home_name}</button>
+                          <span className="text-slate-400 mx-1">vs</span>
+                          <button type="button" onClick={() => onInspectClub && onInspectClub(m.away_club_id)} className="hover:text-emerald-700 hover:underline cursor-pointer">{m.away_name}</button>
                         </div>
                       </div>
                       <div className="text-sm font-extrabold tabular-nums shrink-0">
@@ -425,11 +442,11 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                   </div>
                   <div className="flex items-center justify-between sm:flex-1 sm:justify-center gap-2 font-semibold text-slate-800">
                     <div className="truncate">
-                      <span className={isHome ? 'text-emerald-700 font-bold' : ''}>{m.home_name}</span>
+                      <button type="button" onClick={() => onInspectClub && onInspectClub(m.home_club_id)} className={`hover:underline cursor-pointer ${isHome ? 'text-emerald-700 font-bold' : ''}`}>{m.home_name}</button>
                       <span className="mx-2 tabular-nums font-bold text-slate-900">
                         {m.played ? `${m.home_goals} - ${m.away_goals}` : 'vs'}
                       </span>
-                      <span className={!isHome ? 'text-emerald-700 font-bold' : ''}>{m.away_name}</span>
+                      <button type="button" onClick={() => onInspectClub && onInspectClub(m.away_club_id)} className={`hover:underline cursor-pointer ${!isHome ? 'text-emerald-700 font-bold' : ''}`}>{m.away_name}</button>
                     </div>
                     <span className={`sm:hidden text-[10px] font-semibold shrink-0 ${m.played ? 'text-slate-400' : 'text-emerald-700'}`}>
                       {m.played ? '完场' : '待赛'}
