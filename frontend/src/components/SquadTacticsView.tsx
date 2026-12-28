@@ -47,6 +47,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   const [swapPid, setSwapPid] = useState<number | null>(null);
   const [squadTab, setSquadTab] = useState<'first' | 'youth' | 'loaned'>('first');
   const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
+  const [sellModal, setSellModal] = useState<{ player: any; offers: any[]; feedback?: string } | null>(null);
+  const [sellingBusy, setSellingBusy] = useState(false);
   const [toast, setToast] = useState('');
 
   // Pointer-based drag & drop (works seamlessly on desktop mouse & mobile touch)
@@ -308,15 +310,32 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
     await load();
   };
 
-  const handleQuickSell = async (pid: number, name: string) => {
-    if (!confirm(`确定快速出售 ${name}？`)) return;
+  const handleOpenSellOffers = async (pid: number) => {
     try {
-      const res = await api.quickSell(saveId, pid);
-      await load();
-      onRefreshGlobal();
-      showToast(res.message);
+      const res = await api.getSellOffers(saveId, pid);
+      setSellModal({ player: res.player, offers: res.offers });
     } catch (e: any) {
       showToast(e.message);
+    }
+  };
+
+  const handleAcceptSellOffer = async (offer: any) => {
+    if (!sellModal || sellingBusy) return;
+    setSellingBusy(true);
+    try {
+      const res: any = await api.acceptSellOffer(saveId, sellModal.player.player_id, offer);
+      if (res.accepted) {
+        setSellModal(null);
+        await load();
+        onRefreshGlobal();
+        showToast(res.message);
+      } else {
+        setSellModal({ ...sellModal, feedback: res.reason || '球员拒绝了该俱乐部的个人条款' });
+      }
+    } catch (e: any) {
+      setSellModal({ ...sellModal, feedback: e.message });
+    } finally {
+      setSellingBusy(false);
     }
   };
 
@@ -413,7 +432,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             <Tag className="w-3 h-3" /> {p.transfer_listed ? '已挂牌' : '挂牌'}
           </button>
           <button
-            onClick={() => handleQuickSell(p.player_id, p.name)}
+            onClick={() => handleOpenSellOffers(p.player_id)}
             className="px-2 py-1 rounded-md text-[11px] font-medium border border-red-200 text-red-700 hover:bg-red-50 flex items-center gap-0.5 cursor-pointer"
           >
             <DollarSign className="w-3 h-3" /> 出售
@@ -964,6 +983,86 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </div>
           <div className="mt-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold shadow-md whitespace-nowrap">
             {shortPlayerName(draggedPlayer.name)}
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Club Global Sell Offers Modal (with Player Consent!) */}
+      {sellModal && (
+        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-lg max-w-lg w-full p-5 space-y-3.5 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">全球转会报价 · {sellModal.player.name}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {sellModal.player.pos} · {sellModal.player.age}岁 · 能力 {sellModal.player.ovr} / 潜力 {sellModal.player.potential} · 身价 {fmtEur(sellModal.player.market_value)} · 现周薪 {fmtEur(sellModal.player.wage)}
+                </p>
+              </div>
+              <button onClick={() => setSellModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {sellModal.feedback && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+                {sellModal.feedback}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {sellModal.offers.map((o: any) => {
+                const wCls =
+                  o.willingness_pct >= 80
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : o.willingness_pct >= 58
+                    ? 'bg-green-50 text-green-800 border-green-200'
+                    : o.willingness_pct >= 40
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+                return (
+                  <div key={o.club_id} className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-xs text-slate-900">{o.club_name}</span>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-600">
+                            {LEAGUE_ZH[o.league_code] || o.league_code}
+                          </span>
+                          <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${
+                            o.league_code === 'SA1' || o.league_code === 'CSL'
+                              ? 'bg-amber-100 text-amber-900'
+                              : o.is_rival
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}>
+                            {o.tag}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                          开出周薪 <strong className="text-slate-700">{fmtEur(o.offered_wage)}/周</strong> · 俱乐部声望 {o.reputation}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-green-700 tabular-nums">{fmtEur(o.fee)}</div>
+                        <button
+                          onClick={() => handleAcceptSellOffer(o)}
+                          disabled={sellingBusy}
+                          className="mt-1 px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          {sellingBusy ? '谈判中...' : '接受报价'}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-500 truncate">{o.player_stance}</span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 tabular-nums ${wCls}`}>
+                        球员意愿 {o.willingness_pct}% · {o.willingness_label}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

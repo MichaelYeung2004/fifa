@@ -8,6 +8,17 @@ interface Props {
 }
 
 const POS_LIST = ['', 'GK', 'CB', 'LB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'];
+const WORLD_LEAGUE_FILTERS = [
+  'GB1', 'ES1', 'IT1', 'L1', 'FR1',
+  'GB2', 'ES2', 'IT2', 'L2', 'FR2',
+  'SA1', 'PO1', 'NL1', 'TR1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'SC1', 'BE1', 'RU1', 'JAP1', 'OTHER', 'FREE',
+];
+const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: string }[] = [
+  { id: 'key', label: '核心主力' },
+  { id: 'starter', label: '常规首发' },
+  { id: 'rotation', label: '重要轮换' },
+  { id: 'prospect', label: '未来之星' },
+];
 
 export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal }) => {
   const [subTab, setSubTab] = useState<'search' | 'offers' | 'history'>('search');
@@ -28,11 +39,15 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
   const [target, setTarget] = useState<any>(null);
   const [dealMode, setDealMode] = useState<'buy' | 'loan'>('buy');
   const [bidFee, setBidFee] = useState<number>(0);
+  const [offeredWage, setOfferedWage] = useState<number>(0);
+  const [rolePromise, setRolePromise] = useState<'key' | 'starter' | 'rotation' | 'prospect'>('starter');
+  const [consentPreview, setConsentPreview] = useState<any>(null);
   const [loanFee, setLoanFee] = useState<number>(0);
   const [wageShare, setWageShare] = useState<number>(0.8);
   const [includeBuyOpt, setIncludeBuyOpt] = useState<boolean>(true);
   const [buyOptionFee, setBuyOptionFee] = useState<number>(0);
-  const [bidFeedback, setBidFeedback] = useState<{ ok?: boolean; text: string; counter?: number } | null>(null);
+  const [bidFeedback, setBidFeedback] = useState<{ ok?: boolean; text: string; counter?: number; expectedWage?: number } | null>(null);
+  const [offerMsg, setOfferMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
   const runSearch = async (targetPage = 1) => {
@@ -75,15 +90,29 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
   };
 
   const openNegotiation = (p: any, mode: 'buy' | 'loan' = 'buy') => {
+    const dMode = p.club_id === 0 ? 'buy' : mode;
+    const defWage = p.expected_wage || Math.round((p.wage || 5000) * 1.15);
+    const defRole = p.default_role || (p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : 'rotation');
     setTarget(p);
-    setDealMode(p.club_id === 0 ? 'buy' : mode);
+    setDealMode(dMode);
     setBidFee(p.asking_price || 0);
+    setOfferedWage(defWage);
+    setRolePromise(defRole);
+    setConsentPreview(p.willingness_preview || null);
     setLoanFee(p.loan_fee_est || Math.round((p.market_value || 0) * 0.08));
     setWageShare(p.age <= 22 ? 0.7 : 0.9);
     setIncludeBuyOpt(true);
     setBuyOptionFee(p.buy_option_est || Math.round((p.market_value || 0) * 1.12));
     setBidFeedback(null);
   };
+
+  useEffect(() => {
+    if (!target) return;
+    api
+      .previewPlayerConsent(saveId, target.player_id, Math.round(offeredWage), rolePromise, dealMode === 'loan')
+      .then(setConsentPreview)
+      .catch(() => {});
+  }, [saveId, target?.player_id, offeredWage, rolePromise, dealMode]);
 
   const handleSubmitBid = async () => {
     if (!target) return;
@@ -92,15 +121,15 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
     try {
       const res: any =
         dealMode === 'loan'
-          ? await api.submitLoanBid(saveId, target.player_id, Math.round(loanFee), wageShare, includeBuyOpt ? Math.round(buyOptionFee) : 0)
-          : await api.submitBid(saveId, target.player_id, Math.round(bidFee));
+          ? await api.submitLoanBid(saveId, target.player_id, Math.round(loanFee), wageShare, includeBuyOpt ? Math.round(buyOptionFee) : 0, rolePromise)
+          : await api.submitBid(saveId, target.player_id, Math.round(bidFee), Math.round(offeredWage), rolePromise);
       if (res.accepted) {
         setBidFeedback({ ok: true, text: res.message || '签约成功' });
         onRefreshGlobal();
         runSearch(page);
         loadOffers();
       } else {
-        setBidFeedback({ ok: false, text: res.reason || '报价被拒绝', counter: res.counter_price });
+        setBidFeedback({ ok: false, text: res.reason || '报价被拒绝', counter: res.counter_price, expectedWage: res.expected_wage });
       }
     } catch (e: any) {
       setBidFeedback({ ok: false, text: e.message });
@@ -110,7 +139,11 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
   };
 
   const handleRespondOffer = async (offerId: number, action: 'accept' | 'reject') => {
-    await api.respondOffer(saveId, offerId, action);
+    const res: any = await api.respondOffer(saveId, offerId, action);
+    if (res?.message) {
+      setOfferMsg(res.message);
+      setTimeout(() => setOfferMsg(''), 4500);
+    }
     await loadOffers();
     onRefreshGlobal();
   };
@@ -193,8 +226,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
               </select>
 
               <select value={league} onChange={(e) => setLeague(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
-                <option value="">全部联赛</option>
-                {['GB1', 'ES1', 'IT1', 'L1', 'FR1', 'OTHER', 'FREE'].map((lg) => <option key={lg} value={lg}>{LEAGUE_ZH[lg]}</option>)}
+                <option value="">全球联赛</option>
+                {WORLD_LEAGUE_FILTERS.map((lg) => <option key={lg} value={lg}>{LEAGUE_ZH[lg] || lg}</option>)}
               </select>
 
               <select value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
@@ -341,31 +374,54 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
       )}
 
       {subTab === 'offers' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <h3 className="text-xs font-bold text-slate-800 mb-3">收到的俱乐部报价</h3>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <h3 className="text-xs font-bold text-slate-800">收到的全球俱乐部报价</h3>
+          {offerMsg && (
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+              {offerMsg}
+            </div>
+          )}
           {offersData.offers.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-400">暂无待处理报价</div>
           ) : (
             <div className="space-y-2.5">
               {offersData.offers.map((o: any) => (
-                <div key={o.offer_id} className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-xs text-slate-900">
-                      {o.from_club_name} 报价求购 <span className="text-green-700">{o.player_name}</span>
+                <div key={o.offer_id} className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5 flex-wrap">
+                        <span>{o.from_club_name}</span>
+                        {o.from_league_code && (
+                          <span className="text-[10px] font-normal px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-600">
+                            {LEAGUE_ZH[o.from_league_code] || o.from_league_code}
+                          </span>
+                        )}
+                        <span>求购</span>
+                        <span className="text-green-700">{o.player_name}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                        {o.pos} · 能力 {o.ovr} / 潜力 {o.potential} · 身价 {fmtEur(o.market_value)}
+                        {o.offered_wage ? ` · 对方开周薪 ${fmtEur(o.offered_wage)}` : ''}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                      {o.pos} · 能力 {o.ovr} / 潜 {o.potential} · 身价 {fmtEur(o.market_value)}
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-extrabold text-green-700 tabular-nums mr-1">{fmtEur(o.fee)}</span>
+                      <button onClick={() => handleRespondOffer(o.offer_id, 'accept')} className="px-3 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold cursor-pointer">
+                        接受
+                      </button>
+                      <button onClick={() => handleRespondOffer(o.offer_id, 'reject')} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">
+                        拒绝
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-base font-extrabold text-green-700 tabular-nums mr-1">{fmtEur(o.fee)}</span>
-                    <button onClick={() => handleRespondOffer(o.offer_id, 'accept')} className="px-3 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold cursor-pointer">
-                      接受
-                    </button>
-                    <button onClick={() => handleRespondOffer(o.offer_id, 'reject')} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">
-                      拒绝
-                    </button>
-                  </div>
+                  {o.player_stance && (
+                    <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-500">{o.player_stance}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 shrink-0 tabular-nums">
+                        球员意愿 {o.willingness_pct}% · {o.willingness_label}
+                      </span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -442,25 +498,71 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
             )}
 
             {dealMode === 'buy' ? (
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600">转会费报价（预算 {fmtEur(results.club_budget?.transfer_budget)}）</span>
-                  <span className="font-bold text-green-700 tabular-nums">{fmtEur(bidFee)}</span>
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600 font-medium">1. 俱乐部转会费（预算 {fmtEur(results.club_budget?.transfer_budget)}）</span>
+                    <span className="font-bold text-green-700 tabular-nums">{fmtEur(bidFee)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(1_000_000, Math.min(results.club_budget?.transfer_budget || 200_000_000, Math.round((target.asking_price || 10_000_000) * 1.8)))}
+                    step={Math.max(50_000, Math.round((target.asking_price || 1_000_000) / 40))}
+                    value={bidFee}
+                    onChange={(e) => setBidFee(Number(e.target.value))}
+                    className="w-full accent-green-700"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input type="number" value={bidFee} onChange={(e) => setBidFee(Number(e.target.value))} className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 tabular-nums" />
+                    <button onClick={() => setBidFee(target.asking_price)} className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 cursor-pointer">
+                      参考价
+                    </button>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(1_000_000, Math.min(results.club_budget?.transfer_budget || 200_000_000, Math.round((target.asking_price || 10_000_000) * 1.8)))}
-                  step={Math.max(50_000, Math.round((target.asking_price || 1_000_000) / 40))}
-                  value={bidFee}
-                  onChange={(e) => setBidFee(Number(e.target.value))}
-                  className="w-full accent-green-700"
-                />
-                <div className="flex items-center gap-2">
-                  <input type="number" value={bidFee} onChange={(e) => setBidFee(Number(e.target.value))} className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 tabular-nums" />
-                  <button onClick={() => setBidFee(target.asking_price)} className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 cursor-pointer">
-                    参考价
-                  </button>
+
+                {/* Personal Terms: Weekly Wage + Role Promise */}
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="font-semibold text-slate-800">2. 球员个人条款（需球员同意方可签约）</div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600">开出周薪（现周薪 {fmtEur(target.wage)}）</span>
+                      <span className="font-bold text-slate-900 tabular-nums">{fmtEur(offeredWage)}/周</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step={1000}
+                        value={offeredWage}
+                        onChange={(e) => setOfferedWage(Number(e.target.value))}
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setOfferedWage(consentPreview?.expected_wage || target.expected_wage || target.wage)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer"
+                      >
+                        心理周薪
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-600 mb-1">队内定位承诺</div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {ROLE_OPTIONS.map((ro) => (
+                        <button
+                          key={ro.id}
+                          type="button"
+                          onClick={() => setRolePromise(ro.id)}
+                          className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                            rolePromise === ro.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {ro.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -493,6 +595,24 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                   </div>
                 </div>
 
+                <div>
+                  <div className="text-slate-600 mb-1">承诺出场定位</div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {ROLE_OPTIONS.map((ro) => (
+                      <button
+                        key={ro.id}
+                        type="button"
+                        onClick={() => setRolePromise(ro.id)}
+                        className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                          rolePromise === ro.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {ro.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
                   <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
                     <input type="checkbox" checked={includeBuyOpt} onChange={(e) => setIncludeBuyOpt(e.target.checked)} className="accent-green-700" />
@@ -509,6 +629,22 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
               </div>
             )}
 
+            {/* Live Player Consent Preview */}
+            {consentPreview && !bidFeedback?.ok && (
+              <div className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                consentPreview.score >= 80
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : consentPreview.score >= 56
+                  ? 'bg-green-50 border-green-200 text-green-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}>
+                <div className="min-w-0">
+                  <div className="font-bold">球员加盟态度：{consentPreview.label}（{consentPreview.score}%）</div>
+                  <div className="text-[11px] opacity-85 mt-0.5">{consentPreview.reason}</div>
+                </div>
+              </div>
+            )}
+
             {bidFeedback && (
               <div className={`p-3 rounded-lg text-xs flex items-start gap-2 ${bidFeedback.ok ? 'bg-green-50 border border-green-200 text-green-800' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
                 {bidFeedback.ok ? <Check className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
@@ -517,9 +653,17 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                   {bidFeedback.counter && (
                     <button
                       onClick={() => (dealMode === 'loan' ? setLoanFee(bidFeedback.counter!) : setBidFee(bidFeedback.counter!))}
-                      className="mt-1 underline font-semibold cursor-pointer"
+                      className="mt-1 underline font-semibold cursor-pointer mr-3"
                     >
                       调整为 {fmtEur(bidFeedback.counter)}
+                    </button>
+                  )}
+                  {bidFeedback.expectedWage && (
+                    <button
+                      onClick={() => setOfferedWage(Math.round(bidFeedback.expectedWage! * 1.1))}
+                      className="mt-1 underline font-semibold cursor-pointer"
+                    >
+                      提薪至 {fmtEur(Math.round(bidFeedback.expectedWage * 1.1))}/周
                     </button>
                   )}
                 </div>

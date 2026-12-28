@@ -19,6 +19,285 @@ const SECOND_TIER_MAP: Record<string, string> = {
   L1: 'L2',
   FR1: 'FR2',
 };
+
+const SAUDI_CLUBS: Record<string, { name: string; big4: boolean }> = {
+  '1114': { name: '利雅得新月', big4: true },
+  '18544': { name: '利雅得胜利', big4: true },
+  '8023': { name: '吉达联合', big4: true },
+  '18487': { name: '吉达国民', big4: true },
+  '7732': { name: '达曼协作', big4: false },
+  '9840': { name: '利雅得青年', big4: false },
+  '26069': { name: '胡拜尔库迪西亚', big4: false },
+};
+const CSL_BIG_IDS = new Set(['10948', '27190', '3183', '3176', '3182']);
+const EURO_NON_BIG5_GIANTS = new Set(['294', '720', '336', '1075', '610', '383', '234', '141', '36', '114', '371', '124', '58', '964']);
+const KNOWN_WORLD_LEAGUES = new Set(['SA1', 'PO1', 'NL1', 'TR1', 'BE1', 'SC1', 'RU1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'JAP1']);
+
+function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
+  const idStr = String(c.club_id);
+  const sa = SAUDI_CLUBS[idStr];
+  if (sa) {
+    c.name = sa.name;
+    c.country = '沙特阿拉伯';
+    c.league_code = 'SA1';
+    const boom = season >= 2023;
+    c.reputation = boom ? (sa.big4 ? 78 : 71) : (sa.big4 ? 69 : 64);
+    c.transfer_budget = boom ? (sa.big4 ? 190_000_000 : 85_000_000) : (sa.big4 ? 22_000_000 : 12_000_000);
+    c.wage_budget_weekly = boom ? (sa.big4 ? 3_500_000 : 1_200_000) : 260_000;
+    c.balance = Math.round(c.transfer_budget * 1.4);
+    return;
+  }
+  if (idStr === '10948') {
+    c.name = '广州恒大';
+    c.league_code = 'CSL';
+  } else if (KNOWN_WORLD_LEAGUES.has(rawComp)) {
+    c.league_code = rawComp;
+  }
+  const lg = c.league_code;
+  if (lg === 'CSL') {
+    const boom = season >= 2014 && season <= 2019;
+    const isBig = CSL_BIG_IDS.has(idStr);
+    c.reputation = boom ? (isBig ? 71 : 65) : 61;
+    c.transfer_budget = boom ? (isBig ? 95_000_000 : 35_000_000) : 10_000_000;
+    c.wage_budget_weekly = boom ? (isBig ? 1_400_000 : 450_000) : 140_000;
+  } else if (lg === 'MLS1') {
+    const isGlamour = ['69261', '1061', '51828', '623'].includes(idStr);
+    c.reputation = isGlamour && season >= 2020 ? 73 : 68;
+    c.transfer_budget = isGlamour ? 45_000_000 : 22_000_000;
+    c.wage_budget_weekly = isGlamour ? 650_000 : 260_000;
+  } else if (lg === 'PO1' || lg === 'NL1') {
+    const isGiant = EURO_NON_BIG5_GIANTS.has(idStr);
+    c.reputation = isGiant ? 81 : 70;
+    c.transfer_budget = isGiant ? 62_000_000 : 16_000_000;
+    c.wage_budget_weekly = isGiant ? 620_000 : 160_000;
+  } else if (lg === 'TR1') {
+    const isGiant = EURO_NON_BIG5_GIANTS.has(idStr);
+    c.reputation = isGiant ? 77 : 67;
+    c.transfer_budget = isGiant ? 48_000_000 : 12_000_000;
+    c.wage_budget_weekly = isGiant ? 580_000 : 140_000;
+  } else if (lg === 'BRA1' || lg === 'ARG1') {
+    const isGiant = ['614', '1023', '221', '585', '199', '537', '189', '209'].includes(idStr);
+    c.reputation = isGiant ? 76 : 68;
+    c.transfer_budget = isGiant ? 38_000_000 : 14_000_000;
+  } else if (lg === 'SC1' || lg === 'BE1' || lg === 'RU1' || lg === 'JAP1') {
+    const isGiant = EURO_NON_BIG5_GIANTS.has(idStr) || idStr === '3958';
+    c.reputation = isGiant ? 75 : 66;
+    c.transfer_budget = isGiant ? 34_000_000 : 12_000_000;
+  }
+}
+
+export type RolePromise = 'key' | 'starter' | 'rotation' | 'prospect';
+const ROLE_LABELS: Record<RolePromise, string> = {
+  key: '核心主力',
+  starter: '常规首发',
+  rotation: '重要轮换',
+  prospect: '未来之星',
+};
+
+function evaluateIncomingConsent(
+  save: any,
+  p: any,
+  myClub: any,
+  offeredWage: number,
+  rolePromise: RolePromise = 'starter',
+  isLoan = false
+) {
+  const season = Number(save.meta.current_season);
+  const age = season - p.birth_year;
+  const seller = p.club_id > 0 ? save.clubs[String(p.club_id)] : null;
+  const sellerRep = seller ? (seller.reputation || 68) : 55;
+  const myRep = myClub.reputation || 75;
+  const sellerLg = seller?.league_code || 'FREE';
+  const myLg = myClub.league_code || 'GB1';
+  const isMyTier2 = Object.values(SECOND_TIER_MAP).includes(myLg);
+
+  // Realistic expected weekly wage
+  let wageMult = 1.12;
+  if (sellerLg === 'SA1' && season >= 2023) wageMult = 1.35; // High wage anchor in Saudi
+  else if (myRep < sellerRep - 4) wageMult = 1.28; // Needs extra money to step down
+  else if (p.club_id === 0) wageMult = 0.95;
+  const expectedWage = Math.max(2000, Math.round((p.wage * wageMult) / 500) * 500);
+
+  let score = 62;
+  const reasons: string[] = [];
+
+  // 1. Club prestige & European football
+  const repGap = myRep - Math.max(sellerRep, p.ovr - 3);
+  score += Math.max(-34, Math.min(24, repGap * 2.4));
+  if (repGap <= -7) reasons.push(`认为 ${myClub.name} 声望(${myRep})偏低`);
+  else if (repGap >= 5) reasons.push(`向往加盟更高平台 ${myClub.name}`);
+
+  if (myClub.euro_comp === 'UCL') {
+    score += 11;
+    reasons.push('欧冠舞台极具吸引力');
+  } else if (myClub.euro_comp === 'UEL') {
+    score += 5;
+  } else if (p.ovr >= 85 && seller?.euro_comp === 'UCL') {
+    score -= 10;
+    reasons.push('希望继续征战欧冠');
+  }
+  if (isMyTier2 && p.ovr >= 78) {
+    score -= 18;
+    reasons.push('不愿前往次级联赛效力');
+  }
+
+  // 2. Wage offer competitiveness (only for permanent signings)
+  if (!isLoan) {
+    const ratio = offeredWage / Math.max(1000, expectedWage);
+    if (ratio >= 1.25) {
+      score += 18;
+      reasons.push('丰厚薪水打动了球员');
+    } else if (ratio >= 1.05) {
+      score += 8;
+    } else if (ratio >= 0.92) {
+      score -= 4;
+    } else if (ratio >= 0.8) {
+      score -= 18;
+      reasons.push(`期望周薪至少约 ${fmtEurLocal(expectedWage)}`);
+    } else {
+      score -= 36;
+      reasons.push(`周薪报价远低于心理预期（约 ${fmtEurLocal(expectedWage)}）`);
+    }
+  }
+
+  // 3. Squad role promise vs player stature
+  const roleRank: Record<RolePromise, number> = { key: 4, starter: 3, rotation: 2, prospect: 1 };
+  const minRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 77 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
+  const roleDiff = roleRank[rolePromise] - roleRank[minRole];
+  if (roleDiff < 0) {
+    score += roleDiff * 16;
+    reasons.push(`要求至少获得「${ROLE_LABELS[minRole]}」定位承诺`);
+  } else if (roleDiff > 0) {
+    score += 7;
+    reasons.push(`对「${ROLE_LABELS[rolePromise]}」承诺很满意`);
+  }
+
+  // 4. Current happiness / free agent / loan youth hunger
+  if (p.club_id === 0) score += 16;
+  else if ((p.morale ?? 75) < 58) score += 12;
+  if (isLoan && age <= 22 && BIG5_CODES.includes(myLg)) {
+    score += 14;
+    reasons.push('年轻球员渴望五大联赛锻炼机会');
+  } else if (isLoan && p.ovr >= 84 && myRep < sellerRep) {
+    score -= 18;
+    reasons.push('大牌球星不愿被外租至声望更低的球队');
+  }
+
+  const clamped = Math.max(5, Math.min(99, Math.round(score)));
+  const accepted = clamped >= 56;
+  const label = clamped >= 80 ? '非常愿意' : clamped >= 56 ? '基本认同' : clamped >= 40 ? '有些犹豫' : '拒绝加盟';
+  const primaryReason = reasons[0] || (accepted ? '对俱乐部规划与个人条款表示认可' : '综合考量后暂不考虑加盟');
+  return { accepted, score: clamped, label, reason: primaryReason, expected_wage: expectedWage, min_role: minRole };
+}
+
+function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, offeredWage: number) {
+  const season = Number(save.meta.current_season);
+  const age = season - p.birth_year;
+  const myRep = myClub.reputation || 75;
+  const buyerRep = buyer.reputation || 70;
+  const buyerLg = buyer.league_code || 'OTHER';
+  const wageRatio = offeredWage / Math.max(1500, p.wage);
+
+  let score = 58;
+  let stance = '对转会持开放态度';
+
+  // Destination league & era psychology
+  if (buyerLg === 'SA1' && season >= 2023) {
+    if (age >= 29) {
+      score = 90;
+      stance = '沙特开出天价免税大合同，老将非常愿意养老淘金';
+    } else if (age <= 23 && p.potential >= 84) {
+      score = 22;
+      stance = '年纪尚轻，不愿过早离开欧洲主流联赛';
+    } else if (p.ovr >= 86) {
+      score = 46;
+      stance = '天价薪水诱人，但仍渴望留在欧洲冲击欧冠与金球';
+    } else {
+      score = 78;
+      stance = '沙特高额年薪极具诱惑力，愿意前往效力';
+    }
+  } else if (buyerLg === 'CSL' && season >= 2014 && season <= 2019) {
+    if (age >= 27 || ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality)) {
+      score = 84;
+      stance = '中超金元时代高薪诚意十足，球员愿意加盟';
+    } else if (age <= 22 && p.potential >= 84) {
+      score = 24;
+      stance = '希望继续在欧洲顶级赛场成长';
+    } else {
+      score = 68;
+      stance = '薪资涨幅可观，可以考虑前往中超';
+    }
+  } else if (buyerLg === 'MLS1') {
+    if (age >= 30) {
+      score = 88;
+      stance = '向往美职联生活与核心地位，非常愿意加盟';
+    } else if (age <= 24 && p.ovr >= 78) {
+      score = 30;
+      stance = '正值当打之年，不愿过早离开欧洲';
+    } else {
+      score = 64;
+      stance = '对美职联邀约持开放态度';
+    }
+  } else if (buyerLg === 'BRA1' || buyerLg === 'ARG1') {
+    const isHome = (buyerLg === 'BRA1' && p.nationality === '巴西') || (buyerLg === 'ARG1' && p.nationality === '阿根廷');
+    if (isHome && age >= 29) {
+      score = 89;
+      stance = '渴望落叶归根回到祖国豪门效力';
+    } else if (isHome) {
+      score = 72;
+      stance = '愿意回到南美寻找主力位置';
+    } else {
+      score = 35;
+      stance = '不太适应前往南美联赛踢球';
+    }
+  } else if (BIG5_CODES.includes(buyerLg)) {
+    const gap = buyerRep - myRep;
+    if (gap >= 4 || buyer.euro_comp === 'UCL') {
+      score = 88;
+      stance = '渴望加盟更高平台争夺冠军荣誉';
+    } else if (gap >= -4) {
+      score = 74;
+      stance = '认同对方竞技水平与薪资待遇';
+    } else {
+      score = 44;
+      stance = '认为对方平台低于现东家，不太情愿离开';
+    }
+  } else if (['PO1', 'NL1', 'TR1', 'SC1', 'BE1', 'RU1'].includes(buyerLg)) {
+    if (buyerRep >= myRep - 5 || age >= 29 || p.ovr <= 77) {
+      score = 74;
+      stance = '对方能提供稳定出场与欧战机会，愿意考虑';
+    } else {
+      score = 42;
+      stance = '更希望留在五大联赛效力';
+    }
+  } else {
+    score = p.ovr <= 75 ? 70 : 34;
+    stance = p.ovr <= 75 ? '愿意离队争取更多比赛时间' : '不愿加盟级别较低的俱乐部';
+  }
+
+  // Modifiers: wage, transfer listed, benched, low morale
+  if (wageRatio >= 2.0) score += 14;
+  else if (wageRatio >= 1.2) score += 7;
+  else if (wageRatio < 0.9) score -= 12;
+
+  if (p.transfer_listed) {
+    score += 24;
+    if (score >= 65) stance = '已被球队挂牌，愿意接受转会寻找新起点';
+  }
+  if ((p.missed_matches || 0) >= 2) {
+    score += 18;
+    if (score >= 68) stance = '在队内缺少出场机会，渴望离队踢主力';
+  }
+  if ((p.morale ?? 75) < 55) score += 12;
+  else if ((p.morale ?? 75) >= 86 && !p.transfer_listed && (p.missed_matches || 0) === 0 && buyerRep < myRep) {
+    score -= 16;
+    if (score < 55) stance = '在球队过得很开心且是绝对主力，不愿离队';
+  }
+
+  const pct = Math.max(8, Math.min(98, Math.round(score)));
+  const label = pct >= 80 ? '非常愿意' : pct >= 58 ? '基本同意' : pct >= 40 ? '有些犹豫' : '大概率拒绝';
+  return { willingness_pct: pct, willingness_label: label, player_stance: stance };
+}
 const CUP_NAMES: Record<string, string> = {
   GB1: '英格兰足总杯',
   GB2: '英格兰足总杯',
@@ -397,18 +676,39 @@ function ensureSecondaryCupIfNeeded(save: any): boolean {
   return true;
 }
 
+async function enrichGlobalLeaguesIfNeeded(save: any): Promise<boolean> {
+  if (save.global_leagues_v1) return false;
+  try {
+    const meta = await fetchGzipJson('meta.json.gz');
+    const season = Number(save.meta.current_season);
+    for (const [cidStr, c] of Object.entries(save.clubs) as [string, any][]) {
+      if (BIG5_CODES.includes(c.league_code) || Object.values(SECOND_TIER_MAP).includes(c.league_code) || c.club_id === 0) continue;
+      const mi = meta.clubs[cidStr];
+      applyGlobalClubProfile(c, mi ? mi[3] : 'OTHER', season);
+    }
+    save.global_leagues_v1 = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
-    if (ensureSecondaryCupIfNeeded(cached)) await persistSave(cached);
+    const b1 = ensureSecondaryCupIfNeeded(cached);
+    const b2 = await enrichGlobalLeaguesIfNeeded(cached);
+    if (b1 || b2) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
   if (!s) throw new Error(`Save ${saveId} not found`);
   saveCache.set(saveId, s);
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
-  if (ensureSecondaryCupIfNeeded(s)) await persistSave(s);
+  const b1 = ensureSecondaryCupIfNeeded(s);
+  const b2 = await enrichGlobalLeaguesIfNeeded(s);
+  if (b1 || b2) await persistSave(s);
   return s;
 }
 
@@ -934,23 +1234,49 @@ function applyWeeklyTraining(save: any, curDate: string) {
 
 function maybeGenerateAiOffer(save: any, curDate: string) {
   const m = Number(curDate.slice(5, 7));
-  if (![7, 8, 1].includes(m) || Math.random() > 0.22) return;
+  if (![7, 8, 1].includes(m) || Math.random() > 0.24) return;
   const myCid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const myClub = save.clubs[String(myCid)];
   const pending = save.transfer_offers.filter((o: any) => o.status === 'PENDING');
   if (pending.length >= 3) return;
   const cands = save.players
-    .filter((p: any) => p.club_id === myCid && !p.retired && !p.is_youth)
+    .filter((p: any) => p.club_id === myCid && !p.retired && !p.is_youth && (!p.loan_parent_club_id || p.loan_parent_club_id === 0))
     .sort((a: any, b: any) => (b.transfer_listed - a.transfer_listed) || (b.ovr - a.ovr))
     .slice(0, 6);
   if (!cands.length) return;
   const target = cands[Math.floor(Math.random() * Math.min(4, cands.length))];
+  const age = season - target.birth_year;
+
+  // Global buyer pool: Big 5 + Saudi (2023+) + CSL (2014-2019) + MLS + Portugal/Netherlands/Turkey/Brazil/Argentina
+  const allowedLeagues = new Set([...BIG5_CODES, 'PO1', 'NL1', 'TR1', 'MLS1', 'BRA1', 'ARG1', 'SC1', 'BE1']);
+  if (season >= 2023) allowedLeagues.add('SA1');
+  if (season >= 2014 && season <= 2019) allowedLeagues.add('CSL');
+
   const buyers = (Object.values(save.clubs) as any[]).filter(
-    (c) => c.club_id !== myCid && BIG5_CODES.includes(c.league_code) && c.transfer_budget >= target.market_value * 0.75
+    (c) => c.club_id !== myCid && allowedLeagues.has(c.league_code) && c.transfer_budget >= target.market_value * 0.72
   );
   if (!buyers.length) return;
-  const buyer = buyers[Math.floor(Math.random() * buyers.length)];
-  const fee = Math.min(Math.round(buyer.transfer_budget * 0.9), Math.round(target.market_value * (0.92 + Math.random() * 0.36)));
+  // Slightly boost Saudi (2023+) or CSL (2014-19) probability for famous/26+ players
+  let buyer = buyers[Math.floor(Math.random() * buyers.length)];
+  if (season >= 2023 && target.ovr >= 78 && age >= 25 && Math.random() < 0.25) {
+    const saList = buyers.filter((b) => b.league_code === 'SA1');
+    if (saList.length) buyer = saList[Math.floor(Math.random() * saList.length)];
+  } else if (season >= 2014 && season <= 2019 && target.ovr >= 76 && Math.random() < 0.2) {
+    const cslList = buyers.filter((b) => b.league_code === 'CSL');
+    if (cslList.length) buyer = cslList[Math.floor(Math.random() * cslList.length)];
+  }
+
+  let feeMult = 0.94 + Math.random() * 0.30;
+  let wageMult = 1.15;
+  if (buyer.league_code === 'SA1' && season >= 2023) { feeMult = 1.25 + Math.random() * 0.35; wageMult = 2.8; }
+  else if (buyer.league_code === 'CSL' && season >= 2014 && season <= 2019) { feeMult = 1.18 + Math.random() * 0.28; wageMult = 2.3; }
+  else if (buyer.league_code === 'GB1') { feeMult = 1.02 + Math.random() * 0.24; wageMult = 1.25; }
+
+  const fee = Math.min(Math.round(buyer.transfer_budget * 0.92), Math.round(target.market_value * feeMult));
   if (fee < 500_000) return;
+  const offeredWage = Math.round(target.wage * wageMult);
+  const consent = evaluateOutgoingConsent(save, target, myClub, buyer, offeredWage);
 
   save.next_offer_id = (save.next_offer_id || 0) + 1;
   save.transfer_offers.unshift({
@@ -960,14 +1286,19 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
     player_name: target.name,
     from_club_id: buyer.club_id,
     from_club_name: buyer.name,
+    from_league_code: buyer.league_code,
     to_club_id: myCid,
     fee,
+    offered_wage: offeredWage,
+    willingness_pct: consent.willingness_pct,
+    willingness_label: consent.willingness_label,
+    player_stance: consent.player_stance,
     status: 'PENDING',
   });
   addInbox(
     save, curDate, 'transfer',
     `转会报价：${buyer.name} 报价求购 ${target.name}`,
-    `${buyer.name} 正式提交了一份 ${fmtEurLocal(fee)} 的报价求购 ${target.name}（当前身价 ${fmtEurLocal(target.market_value)}）。请前往「转会市场」处理。`
+    `${buyer.name} 提交了 ${fmtEurLocal(fee)} 报价（开出周薪 ${fmtEurLocal(offeredWage)}）求购 ${target.name}。球员态度：${consent.willingness_label}（${consent.player_stance}）。`
   );
 }
 
@@ -1091,18 +1422,20 @@ export const localApi = {
       };
     }
 
-    // Add all other global clubs from meta.clubs
+    // Add all other global clubs from meta.clubs with real league codes & era-accurate budgets (Saudi, MLS, CSL, Portugal, Netherlands, Turkey, Brazil, Argentina, etc.)
     for (const [cidStr, ci] of Object.entries(meta.clubs) as [string, any[]][]) {
       if (!clubs[cidStr]) {
         const cid = Number(cidStr);
-        clubs[cidStr] = {
-          club_id: cid, name: ci[0], country: ci[1] || 'Other', logo_url: ci[2] || '', league_code: 'OTHER',
-          reputation: 62, transfer_budget: 12_000_000, wage_budget_weekly: 120_000, balance: 18_000_000,
+        const obj: any = {
+          club_id: cid, name: ci[0], country: ci[1] || '其他', logo_url: ci[2] || '', league_code: 'OTHER',
+          reputation: 64, transfer_budget: 12_000_000, wage_budget_weekly: 120_000, balance: 18_000_000,
           tv_revenue: 8_000_000, commercial_revenue: 5_000_000, matchday_revenue: 3_000_000, hist_base_budget: 12_000_000,
           season_transfer_spend: 0, season_transfer_income: 0, season_prize_money: 0,
           formation: '4-3-3', tactics: { mentality: 0, pressing: 1, tempo: 1, width: 1 }, lineup: { starters: [], bench: [] },
           ucl_status: 'NONE', titles_league: 0, titles_ucl: 0, titles_cup: 0,
         };
+        applyGlobalClubProfile(obj, ci[3] || 'OTHER', season);
+        clubs[cidStr] = obj;
       }
     }
     clubs['0'] = {
@@ -1238,6 +1571,7 @@ export const localApi = {
     const save: any = {
       save_id: saveId,
       zh_localized_v1: true,
+      global_leagues_v1: true,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
       next_match_id: mid,
@@ -1542,12 +1876,15 @@ export const localApi = {
     else if (sortBy === 'age_asc') filtered.sort((a, b) => b.birth_year - a.birth_year || b.potential - a.potential);
     else filtered.sort((a, b) => b.ovr - a.ovr || b.market_value - a.market_value);
 
+    const myClub = save.clubs[String(cid)];
     const slice = filtered.slice((page - 1) * pageSize, page * pageSize).map((p) => {
       const cl = save.clubs[String(p.club_id)];
       const age = season - p.birth_year;
       const potPrem = age <= 21 && p.potential >= 85 ? 1.25 : 1.0;
       const remYrs = Math.max(1, p.contract_until - season);
       const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
+      const defRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
+      const initConsent = evaluateIncomingConsent(save, p, myClub, Math.round(p.wage * 1.15), defRole, false);
       return {
         ...p,
         age,
@@ -1556,11 +1893,13 @@ export const localApi = {
         asking_price: p.club_id === 0 ? 0 : Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12)),
         loan_fee_est: p.club_id === 0 ? 0 : Math.max(50_000, Math.round(p.market_value * (age <= 22 ? 0.06 : 0.1))),
         buy_option_est: p.club_id === 0 ? 0 : Math.max(200_000, Math.round(p.market_value * potPrem * 1.15)),
+        expected_wage: initConsent.expected_wage,
+        default_role: defRole,
+        willingness_preview: initConsent,
         is_already_loaned: Boolean(p.loan_parent_club_id && p.loan_parent_club_id > 0),
       };
     });
 
-    const myClub = save.clubs[String(cid)];
     return {
       total: filtered.length,
       page,
@@ -1569,7 +1908,16 @@ export const localApi = {
     };
   },
 
-  async submitBid(saveId: string, playerId: number, fee: number) {
+  async previewPlayerConsent(saveId: string, playerId: number, offeredWage: number, rolePromise: RolePromise, isLoan = false) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
+    if (!p) throw new Error('球员不存在');
+    return evaluateIncomingConsent(save, p, myClub, offeredWage, rolePromise, isLoan);
+  },
+
+  async submitBid(saveId: string, playerId: number, fee: number, offeredWage?: number, rolePromise: RolePromise = 'starter') {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
@@ -1584,14 +1932,8 @@ export const localApi = {
 
     const seller = p.club_id > 0 ? save.clubs[String(p.club_id)] : null;
     const sellerName = seller?.name || '自由球员';
-    const minRep = Math.max(52, p.ovr - 5);
-    if (p.ovr >= 86 && myClub.reputation < minRep - 4) {
-      return {
-        accepted: false,
-        reason: `${p.name}（能力 ${p.ovr}）认为 ${myClub.name} 当前声望（${myClub.reputation}）尚不足以匹配其抱负（需声望 ≥ ${minRep - 4}）。打进欧冠或夺冠可大幅提升俱乐部声望！`,
-      };
-    }
 
+    // Step 1: Selling club fee negotiation
     if (seller) {
       const age = season - p.birth_year;
       const potPrem = age <= 21 && p.potential >= 85 ? 1.25 : 1.0;
@@ -1600,16 +1942,31 @@ export const localApi = {
       const sameLg = seller.league_code === myClub.league_code ? 1.12 : 1.0;
       const minAcc = Math.max(100_000, Math.round(p.market_value * potPrem * cMult * sameLg * 1.05));
       if (fee < minAcc) {
-        return { accepted: false, counter_price: minAcc, reason: `${sellerName} 拒绝了 ${fmtEurLocal(fee)} 的报价，对方的心理底价约为 ${fmtEurLocal(minAcc)}。` };
+        return { accepted: false, stage: 'club', counter_price: minAcc, reason: `${sellerName} 拒绝了 ${fmtEurLocal(fee)} 的转会费报价，对方俱乐部心理底价约 ${fmtEurLocal(minAcc)}。` };
       }
+    }
+
+    // Step 2: Player personal terms & consent!
+    const finalWage = Math.max(1500, Math.round(offeredWage ?? p.wage * 1.15));
+    const consent = evaluateIncomingConsent(save, p, myClub, finalWage, rolePromise, false);
+    if (!consent.accepted) {
+      return {
+        accepted: false,
+        stage: 'player',
+        expected_wage: consent.expected_wage,
+        min_role: consent.min_role,
+        reason: `${seller ? `${sellerName} 已同意转会费，但` : ''}${p.name} 拒绝了个人条款（加盟意愿 ${consent.score}%）：${consent.reason}。可尝试提高周薪或调整定位承诺。`,
+      };
     }
 
     p.club_id = cid;
     p.is_youth = 0;
-    p.wage = Math.round(p.wage * 1.12);
+    p.wage = finalWage;
     p.contract_until = season + 4;
     p.transfer_listed = 0;
-    p.morale = 84;
+    p.missed_matches = 0;
+    p.morale = Math.min(96, Math.max(80, Math.round(74 + consent.score * 0.2)));
+    p.morale_reason = '认同球队规划加盟新东家，干劲十足';
 
     myClub.transfer_budget -= fee;
     myClub.balance -= fee;
@@ -1626,12 +1983,12 @@ export const localApi = {
       from_club_id: seller?.club_id || 0, from_club_name: sellerName,
       to_club_id: cid, to_club_name: myClub.name, fee,
     });
-    addInbox(save, curDate, 'transfer', `官宣加盟：${p.name} 加盟 ${myClub.name}`, `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）！`);
+    addInbox(save, curDate, 'transfer', `官宣加盟：${p.name} 加盟 ${myClub.name}`, `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}（周薪 ${fmtEurLocal(finalWage)}，定位「${ROLE_LABELS[rolePromise]}」）。`);
     await persistSave(save);
-    return { accepted: true, message: `签约成功！${p.name} 以 ${fmtEurLocal(fee)} 正式加盟！` };
+    return { accepted: true, message: `签约成功！${p.name} 同意个人条款（周薪 ${fmtEurLocal(finalWage)}），以 ${fmtEurLocal(fee)} 正式加盟！` };
   },
 
-  async submitLoanBid(saveId: string, playerId: number, loanFee: number, wageShare: number, buyOption: number) {
+  async submitLoanBid(saveId: string, playerId: number, loanFee: number, wageShare: number, buyOption: number, rolePromise: RolePromise = 'starter') {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
@@ -1685,6 +2042,16 @@ export const localApi = {
       return {
         accepted: false,
         reason: `${seller.name} 拒绝了过低的可选买断条款（买断费不得低于 ${fmtEurLocal(Math.round(p.market_value * 0.95))}）。`,
+      };
+    }
+
+    // Player consent check for loan move
+    const loanConsent = evaluateIncomingConsent(save, p, myClub, p.wage, rolePromise, true);
+    if (!loanConsent.accepted) {
+      return {
+        accepted: false,
+        stage: 'player',
+        reason: `${seller.name} 已放行租借，但 ${p.name} 拒绝了租借加盟（意愿 ${loanConsent.score}%）：${loanConsent.reason}。`,
       };
     }
 
@@ -1879,11 +2246,29 @@ export const localApi = {
     const offer = save.transfer_offers.find((o: any) => o.offer_id === offerId && o.status === 'PENDING');
     if (!offer) throw new Error('报价不存在');
     if (action === 'accept') {
-      offer.status = 'ACCEPTED';
       const p = save.players.find((x: any) => x.player_id === offer.player_id);
       const myClub = save.clubs[String(cid)];
       const buyer = save.clubs[String(offer.from_club_id)];
-      if (p) { p.club_id = offer.from_club_id; p.transfer_listed = 0; }
+      if (p && buyer) {
+        const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15));
+        const agrees = consent.willingness_pct >= 75 || Math.random() * 100 < consent.willingness_pct;
+        if (!agrees) {
+          offer.status = 'COLLAPSED';
+          addInbox(
+            save, save.meta.current_date, 'transfer',
+            `转会告吹：${p.name} 拒绝加盟 ${buyer.name}`,
+            `我方已接受 ${buyer.name} 的 ${fmtEurLocal(offer.fee)} 报价，但 ${p.name} 拒绝了个人条款（${consent.player_stance}），转会未能成行。`
+          );
+          await persistSave(save);
+          return { ok: false, collapsed: true, message: `${p.name} 拒绝了 ${buyer.name} 的个人条款（${consent.player_stance}），转会告吹！` };
+        }
+      }
+      offer.status = 'ACCEPTED';
+      if (p) {
+        p.club_id = offer.from_club_id;
+        p.transfer_listed = 0;
+        if (offer.offered_wage) p.wage = offer.offered_wage;
+      }
       myClub.transfer_budget += Math.round(offer.fee * 0.85);
       myClub.balance += offer.fee;
       myClub.season_transfer_income += offer.fee;
@@ -1898,37 +2283,188 @@ export const localApi = {
         from_club_id: cid, from_club_name: myClub.name, to_club_id: offer.from_club_id, to_club_name: offer.from_club_name, fee: offer.fee,
       });
       ensureClubLineup(save, cid);
+      await persistSave(save);
+      return { ok: true, message: `转会达成！${offer.player_name} 同意个人条款，以 ${fmtEurLocal(offer.fee)} 转会 ${offer.from_club_name}！` };
     } else {
       offer.status = 'REJECTED';
+      await persistSave(save);
+      return { ok: true };
     }
-    await persistSave(save);
-    return { ok: true };
   },
 
-  async quickSell(saveId: string, playerId: number) {
+  async getSellOffers(saveId: string, playerId: number) {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const myClub = save.clubs[String(cid)];
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
     if (p.loan_parent_club_id && p.loan_parent_club_id > 0) throw new Error('租入球员所有权归原俱乐部，无法出售');
-    const buyers = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0 && BIG5_CODES.includes(c.league_code));
-    const buyer = buyers[Math.floor(Math.random() * buyers.length)];
-    const fee = Math.max(50_000, Math.round(p.market_value * (0.88 + Math.random() * 0.17)));
+
+    const age = season - p.birth_year;
+    const mv = Math.max(200_000, p.market_value);
+    const allClubs = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0);
+    const usedIds = new Set<number>();
+    const offers: any[] = [];
+
+    const pushOffer = (buyer: any, feeMult: number, wageMult: number, tag: string) => {
+      if (!buyer || usedIds.has(buyer.club_id)) return;
+      usedIds.add(buyer.club_id);
+      const jitter = 0.95 + Math.random() * 0.1;
+      const rawFee = Math.round((mv * feeMult * jitter) / 50_000) * 50_000;
+      const fee = Math.max(100_000, Math.min(Math.round((buyer.transfer_budget || 30_000_000) * 1.15), rawFee));
+      const offeredWage = Math.max(2000, Math.round((p.wage * wageMult * (0.95 + Math.random() * 0.12)) / 500) * 500);
+      const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offeredWage);
+      offers.push({
+        club_id: buyer.club_id,
+        club_name: buyer.name,
+        league_code: buyer.league_code,
+        reputation: buyer.reputation,
+        fee,
+        offered_wage: offeredWage,
+        tag,
+        is_rival: buyer.league_code === myClub.league_code,
+        ...consent,
+      });
+    };
+
+    // 1. Saudi Pro League high-money bid (2023+ boom for stars/known players; or smaller Saudi bid earlier)
+    if (season >= 2023 && (p.ovr >= 75 || age >= 25)) {
+      const saPool = shuffle(allClubs.filter((c) => c.league_code === 'SA1' && c.transfer_budget >= mv * 0.7));
+      if (saPool.length) {
+        pushOffer(saPool[0], age >= 26 ? 1.38 : 1.28, 3.1, '沙特金元高价');
+      }
+    }
+
+    // 2. Chinese Super League golden-era bid (2014-2019)
+    if (season >= 2014 && season <= 2019 && p.ovr >= 74) {
+      const cslPool = shuffle(allClubs.filter((c) => c.league_code === 'CSL' && c.transfer_budget >= mv * 0.65));
+      if (cslPool.length) {
+        pushOffer(cslPool[0], 1.28, 2.5, '中超金元报价');
+      }
+    }
+
+    // 3. Big 5 Foreign League Club (realistic budget & reputation match)
+    const foreignBig5 = shuffle(
+      allClubs.filter(
+        (c) => BIG5_CODES.includes(c.league_code) && c.league_code !== myClub.league_code && c.transfer_budget >= mv * 0.75 && Math.abs(c.reputation - p.ovr) <= 14
+      )
+    );
+    if (foreignBig5.length) {
+      const b = foreignBig5[0];
+      const isEpl = b.league_code === 'GB1';
+      pushOffer(b, isEpl ? 1.12 : 1.0, isEpl ? 1.3 : 1.12, isEpl ? '英超豪购' : '五大联赛');
+    }
+
+    // 4. Same-league club (rival or mid-table domestic buyer)
+    const domesticBig5 = shuffle(
+      allClubs.filter((c) => c.league_code === myClub.league_code && c.transfer_budget >= mv * 0.75)
+    );
+    if (domesticBig5.length) {
+      pushOffer(domesticBig5[0], 1.08, 1.18, '同联赛对手');
+    }
+
+    // 5. MLS (veterans 28+ or stars) / Portugal / Netherlands / Turkey / South America / Tier-2
+    if (age >= 28) {
+      const mlsPool = shuffle(allClubs.filter((c) => c.league_code === 'MLS1' && c.transfer_budget >= mv * 0.55));
+      if (mlsPool.length) pushOffer(mlsPool[0], 0.96, 1.45, '美职联邀约');
+    }
+
+    const otherLeagues =
+      ['巴西', '阿根廷'].includes(p.nationality)
+        ? ['BRA1', 'ARG1', 'PO1', 'TR1', 'NL1']
+        : age <= 24
+        ? ['PO1', 'NL1', 'BE1', 'SC1', 'GB2']
+        : ['TR1', 'PO1', 'NL1', 'MLS1', 'RU1', 'GB2', 'ES2', 'IT2', 'L2', 'FR2'];
+    const globalPool = shuffle(
+      allClubs.filter((c) => otherLeagues.includes(c.league_code) && !usedIds.has(c.club_id) && c.transfer_budget >= mv * 0.55)
+    );
+    for (const gb of globalPool) {
+      if (offers.length >= 5) break;
+      const tag = gb.league_code === 'TR1' ? '土超豪门' : gb.league_code === 'PO1' ? '葡超劲旅' : gb.league_code === 'NL1' ? '荷甲劲旅' : ['BRA1', 'ARG1'].includes(gb.league_code) ? '南美豪门' : '海外报价';
+      pushOffer(gb, 0.94, 1.08, tag);
+    }
+
+    // Ensure at least 3 offers even for ultra-expensive €150M+ superstars
+    if (offers.length < 3) {
+      const richest = allClubs
+        .filter((c) => !usedIds.has(c.club_id) && (BIG5_CODES.includes(c.league_code) || c.league_code === 'SA1'))
+        .sort((a, b) => b.transfer_budget - a.transfer_budget);
+      for (const rc of richest) {
+        if (offers.length >= 3) break;
+        const isSa = rc.league_code === 'SA1' && season >= 2023;
+        pushOffer(rc, isSa ? 1.35 : 1.04, isSa ? 3.0 : 1.25, isSa ? '沙特金元高价' : '豪门求购');
+      }
+    }
+
+    offers.sort((a, b) => b.fee - a.fee);
+    return {
+      player: { ...p, age },
+      offers,
+    };
+  },
+
+  async acceptSellOffer(saveId: string, playerId: number, offer: any) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
     const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    const buyer = save.clubs[String(offer.club_id)];
+    if (!buyer) throw new Error('买家俱乐部不存在');
+
+    // Player personal terms agreement check!
+    const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15));
+    const agrees = consent.willingness_pct >= 76 || Math.random() * 100 < consent.willingness_pct;
+    if (!agrees) {
+      return {
+        accepted: false,
+        reason: `${p.name} 拒绝了 ${buyer.name} 的个人条款（同意意愿 ${consent.willingness_pct}%）：${consent.player_stance}。你可以选择其他俱乐部报价，或先将其挂牌促使离队。`,
+      };
+    }
+
+    const fee = Math.round(offer.fee);
     p.club_id = buyer.club_id;
     p.transfer_listed = 0;
+    p.missed_matches = 0;
+    if (offer.offered_wage) p.wage = offer.offered_wage;
+    p.morale = Math.min(92, Math.max(72, Math.round(68 + consent.willingness_pct * 0.24)));
+
     myClub.transfer_budget += Math.round(fee * 0.85);
     myClub.balance += fee;
     myClub.season_transfer_income += fee;
+    buyer.transfer_budget = Math.max(0, (buyer.transfer_budget || 0) - fee);
+    buyer.balance = (buyer.balance || 0) - fee;
+
     save.next_transfer_id = (save.next_transfer_id || 0) + 1;
     save.transfers.unshift({
-      transfer_id: save.next_transfer_id, season: Number(save.meta.current_season), transfer_date: save.meta.current_date,
-      player_id: p.player_id, player_name: p.name, from_club_id: cid, from_club_name: myClub.name,
-      to_club_id: buyer.club_id, to_club_name: buyer.name, fee,
+      transfer_id: save.next_transfer_id, season, transfer_date: curDate,
+      player_id: p.player_id, player_name: p.name,
+      from_club_id: cid, from_club_name: myClub.name,
+      to_club_id: buyer.club_id, to_club_name: buyer.name,
+      fee, transfer_type: '出售',
     });
+    addInbox(
+      save, curDate, 'transfer',
+      `官宣离队：${p.name} 转会 ${buyer.name}`,
+      `${p.name} 与 ${buyer.name} 达成个人条款（周薪 ${fmtEurLocal(offer.offered_wage || p.wage)}），以 ${fmtEurLocal(fee)} 正式离队。`
+    );
     ensureClubLineup(save, cid);
     await persistSave(save);
-    return { ok: true, buyer: buyer.name, fee, message: `${p.name} 已以 ${fmtEurLocal(fee)} 售予 ${buyer.name}！` };
+    return {
+      accepted: true,
+      buyer: buyer.name,
+      fee,
+      message: `成交！${p.name} 同意加盟 ${buyer.name}，俱乐部进账 ${fmtEurLocal(fee)}！`,
+    };
+  },
+
+  async quickSell(saveId: string, playerId: number) {
+    const res = await this.getSellOffers(saveId, playerId);
+    const best = res.offers.sort((a: any, b: any) => b.willingness_pct - a.willingness_pct)[0];
+    return this.acceptSellOffer(saveId, playerId, best);
   },
 
   async getCompetitions(saveId: string, league?: string) {
