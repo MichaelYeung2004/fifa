@@ -73,26 +73,26 @@ interface TeamMatchState {
 function effOvr(p: PitchPlayer): number {
   if (p.red > 0) return 0;
   const fit = posFit(p.pos, p.slot_pos);
-  // Non-linear realistic fatigue curve: 80-100% minimal drop, <65% noticeable drop, <45% sharp drop
+  // Non-linear realistic fatigue curve: 75-100% crisp, <65% noticeable drop, <48% heavy fatigue
   const st = Math.max(20, Math.min(100, p.stamina));
-  const stamF = st >= 75 ? 0.96 + (st - 75) * 0.0016 : st >= 55 ? 0.85 + (st - 55) * 0.0055 : 0.68 + (st - 20) * 0.0048;
-  // Realistic morale impact: 90+ hot streak (+6%), 75 baseline (1.0), 45 anxious (-7%), 25 rock bottom (-13%)
+  const stamF = st >= 75 ? 0.965 + (st - 75) * 0.0014 : st >= 55 ? 0.86 + (st - 55) * 0.0052 : 0.70 + (st - 20) * 0.0045;
+  // Realistic morale impact capped at +-4.5% so 99 morale doesn't break league parity
   const mor = Math.max(15, Math.min(99, p.morale));
-  const morF = 1 + ((mor - 72) / 100) * 0.25;
+  const morF = 1 + ((mor - 72) / 100) * 0.14;
   return p.ovr * fit * stamF * morF;
 }
 
 const POS_DRAIN_RATE: Record<string, number> = {
-  GK: 0.065,
-  CB: 0.23,
-  ST: 0.29,
-  AM: 0.33,
-  LW: 0.34,
-  RW: 0.34,
-  DM: 0.35,
-  CM: 0.38,
-  LB: 0.36,
-  RB: 0.36,
+  GK: 0.08,
+  CB: 0.30,
+  ST: 0.37,
+  AM: 0.42,
+  LW: 0.44,
+  RW: 0.44,
+  DM: 0.45,
+  CM: 0.48,
+  LB: 0.46,
+  RB: 0.46,
 };
 
 function strengthProfile(team: TeamMatchState, minute: number): [number, number, number, number] {
@@ -461,17 +461,19 @@ export class LiveMatchSession {
           const drain = basePosDrain * pressMult * tempoMult * mentMult * phySave * ageFatigue;
           p.stamina = Math.max(18, p.stamina - drain * randRange(0.85, 1.15));
 
-          // Realistic fatigue-induced muscle injury risk when pushing exhausted players (<44% stamina)
-          if (p.stamina < 44 && p.injured_days_added === 0 && this.minute >= 35) {
-            const exhaustRisk = (44 - p.stamina) * 0.00035 * (p.injury_proneness / 7);
-            if (Math.random() < exhaustRisk) {
-              p.injured_days_added = 7 + Math.floor(Math.random() * 14);
+          // Realistic matchday injury: small contact risk + sharp fatigue-strain risk below 54% stamina
+          if (p.injured_days_added === 0 && this.minute >= 25) {
+            const fatigueRisk = p.stamina < 56 ? (56 - p.stamina) * 0.00028 * (p.injury_proneness / 6.5) : 0;
+            const contactRisk = 0.000035 * (p.injury_proneness / 6.5);
+            if (Math.random() < fatigueRisk + contactRisk) {
+              p.injured_days_added = 7 + Math.floor(Math.random() * 18);
               p.morale = Math.max(25, p.morale - 6);
+              const reasonTxt = p.stamina < 56 ? '体能透支导致肌肉拉伤' : '拼抢中意外受伤';
               this.events.push({
                 minute: this.minute,
                 type: 'injury',
                 side,
-                text: `【伤病】${team.club_name} 的 ${p.name} 体能透支导致肌肉拉伤，预计缺阵 ${p.injured_days_added} 天。`,
+                text: `【伤病】${team.club_name} 的 ${p.name} ${reasonTxt}，预计缺阵 ${p.injured_days_added} 天。`,
               });
               // Auto-replace injured player if bench & subs available
               if (team.subs_used < team.max_subs && team.bench.length > 0) {
@@ -547,9 +549,9 @@ export class LiveMatchSession {
     const attPlayers = attTeam.starters.filter((p) => p.red === 0);
     const defPlayers = defTeam.starters.filter((p) => p.red === 0);
 
-    const tempoBoost = 1 + (attTeam.tempo - 1) * 0.06 + attTeam.mentality * 0.04;
+    const tempoBoost = 1 + (attTeam.tempo - 1) * 0.05 + attTeam.mentality * 0.035;
     const edge = Math.max(-14, Math.min(14, attStr - defStr));
-    const chanceProb = Math.max(0.15, Math.min(0.35, (0.245 + edge * 0.0042) * tempoBoost));
+    const chanceProb = Math.max(0.14, Math.min(0.32, (0.228 + edge * 0.0038) * tempoBoost));
     const foulProb = 0.042 + defTeam.pressing * 0.011;
 
     const roll = Math.random();
@@ -557,14 +559,15 @@ export class LiveMatchSession {
     let eventText = '';
 
     if (roll < chanceProb && attPlayers.length) {
+      // Balanced realistic goal distribution across front 3, midfielders & set-piece defenders
       const shooter = this.pickPlayer(
         attPlayers,
-        { ST: 4.2, LW: 2.8, RW: 2.8, AM: 2.5, CM: 1.4, DM: 0.6, LB: 0.5, RB: 0.5, CB: 0.4, GK: 0 },
+        { ST: 2.7, LW: 2.2, RW: 2.2, AM: 2.0, CM: 1.5, DM: 0.8, LB: 0.7, RB: 0.7, CB: 0.65, GK: 0 },
         'sho'
       );
       const assCands = attPlayers.filter((p) => p.player_id !== shooter.player_id && p.slot_pos !== 'GK');
       const assister = assCands.length
-        ? this.pickPlayer(assCands, { AM: 3.2, CM: 2.8, LW: 2.6, RW: 2.6, LB: 1.8, RB: 1.8, DM: 1.5, ST: 1.3, CB: 0.6 }, 'pas')
+        ? this.pickPlayer(assCands, { AM: 3.0, CM: 2.8, LW: 2.6, RW: 2.6, LB: 2.0, RB: 2.0, DM: 1.5, ST: 1.4, CB: 0.6 }, 'pas')
         : shooter;
 
       this.ball_carrier_id = shooter.player_id;
@@ -573,15 +576,15 @@ export class LiveMatchSession {
 
       attTeam.shots += 1;
       const shotQ = Math.max(
-        0.06,
-        Math.min(0.38, 0.132 + (shooter.sho - gkStr) * 0.0022 + edge * 0.002 + ((shooter.morale - 72) * 0.0006) + randRange(-0.03, 0.05))
+        0.05,
+        Math.min(0.34, 0.12 + (shooter.sho - gkStr) * 0.002 + edge * 0.002 + ((shooter.morale - 72) * 0.0005) + randRange(-0.025, 0.045))
       );
       attTeam.xg += shotQ;
 
-      const onTargetProb = Math.max(0.34, Math.min(0.58, 0.43 + (shooter.sho - 78) * 0.003));
+      const onTargetProb = Math.max(0.32, Math.min(0.55, 0.41 + (shooter.sho - 78) * 0.0028));
       if (Math.random() < onTargetProb) {
         attTeam.sot += 1;
-        const goalProb = Math.max(0.15, Math.min(0.44, shotQ * 1.9 * (1 - (gkStr - 78) * 0.004)));
+        const goalProb = Math.max(0.14, Math.min(0.40, shotQ * 1.72 * (1 - (gkStr - 78) * 0.004)));
         if (Math.random() < goalProb) {
           attTeam.goals += 1;
           shooter.goals += 1;

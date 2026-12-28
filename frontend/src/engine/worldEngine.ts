@@ -33,17 +33,24 @@ const CSL_BIG_IDS = new Set(['10948', '27190', '3183', '3176', '3182']);
 const EURO_NON_BIG5_GIANTS = new Set(['294', '720', '336', '1075', '610', '383', '234', '141', '36', '114', '371', '124', '58', '964']);
 const KNOWN_WORLD_LEAGUES = new Set(['SA1', 'PO1', 'NL1', 'TR1', 'BE1', 'SC1', 'RU1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'JAP1']);
 
+const MODERN_CLUB_MIN_SEASON: Record<string, number> = {
+  '69261': 2020, // 迈阿密国际 Inter Miami
+  '51828': 2018, // 洛杉矶FC LAFC
+  '51663': 2017, // 亚特兰大联 Atlanta United
+};
+
 function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
   const idStr = String(c.club_id);
+  const eraM = Math.min(1.08, 0.36 + Math.max(0, season - 2010) * 0.048);
   const sa = SAUDI_CLUBS[idStr];
   if (sa) {
     c.name = sa.name;
     c.country = '沙特阿拉伯';
     c.league_code = 'SA1';
     const boom = season >= 2023;
-    c.reputation = boom ? (sa.big4 ? 78 : 71) : (sa.big4 ? 69 : 64);
-    c.transfer_budget = boom ? (sa.big4 ? 190_000_000 : 85_000_000) : (sa.big4 ? 22_000_000 : 12_000_000);
-    c.wage_budget_weekly = boom ? (sa.big4 ? 3_500_000 : 1_200_000) : 260_000;
+    c.reputation = boom ? (sa.big4 ? 78 : 71) : (sa.big4 ? 68 : 63);
+    c.transfer_budget = boom ? (sa.big4 ? 190_000_000 : 85_000_000) : Math.round((sa.big4 ? 20_000_000 : 10_000_000) * eraM);
+    c.wage_budget_weekly = boom ? (sa.big4 ? 3_500_000 : 1_200_000) : Math.round(240_000 * eraM);
     c.balance = Math.round(c.transfer_budget * 1.4);
     return;
   }
@@ -57,32 +64,32 @@ function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
   if (lg === 'CSL') {
     const boom = season >= 2014 && season <= 2019;
     const isBig = CSL_BIG_IDS.has(idStr);
-    c.reputation = boom ? (isBig ? 71 : 65) : 61;
-    c.transfer_budget = boom ? (isBig ? 95_000_000 : 35_000_000) : 10_000_000;
-    c.wage_budget_weekly = boom ? (isBig ? 1_400_000 : 450_000) : 140_000;
+    c.reputation = boom ? (isBig ? 71 : 65) : 60;
+    c.transfer_budget = boom ? (isBig ? 88_000_000 : 32_000_000) : Math.round(10_000_000 * eraM);
+    c.wage_budget_weekly = boom ? (isBig ? 1_400_000 : 450_000) : Math.round(140_000 * eraM);
   } else if (lg === 'MLS1') {
     const isGlamour = ['69261', '1061', '51828', '623'].includes(idStr);
-    c.reputation = isGlamour && season >= 2020 ? 73 : 68;
-    c.transfer_budget = isGlamour ? 45_000_000 : 22_000_000;
-    c.wage_budget_weekly = isGlamour ? 650_000 : 260_000;
+    c.reputation = isGlamour && season >= 2020 ? 73 : 67;
+    c.transfer_budget = Math.round((isGlamour ? 42_000_000 : 20_000_000) * eraM);
+    c.wage_budget_weekly = Math.round((isGlamour ? 600_000 : 240_000) * eraM);
   } else if (lg === 'PO1' || lg === 'NL1') {
     const isGiant = EURO_NON_BIG5_GIANTS.has(idStr);
-    c.reputation = isGiant ? 81 : 70;
-    c.transfer_budget = isGiant ? 62_000_000 : 16_000_000;
-    c.wage_budget_weekly = isGiant ? 620_000 : 160_000;
+    c.reputation = isGiant ? 81 : 69;
+    c.transfer_budget = Math.round((isGiant ? 56_000_000 : 14_000_000) * eraM);
+    c.wage_budget_weekly = Math.round((isGiant ? 560_000 : 140_000) * eraM);
   } else if (lg === 'TR1') {
     const isGiant = EURO_NON_BIG5_GIANTS.has(idStr);
-    c.reputation = isGiant ? 77 : 67;
-    c.transfer_budget = isGiant ? 48_000_000 : 12_000_000;
-    c.wage_budget_weekly = isGiant ? 580_000 : 140_000;
+    c.reputation = isGiant ? 76 : 66;
+    c.transfer_budget = Math.round((isGiant ? 42_000_000 : 11_000_000) * eraM);
+    c.wage_budget_weekly = Math.round((isGiant ? 520_000 : 130_000) * eraM);
   } else if (lg === 'BRA1' || lg === 'ARG1') {
     const isGiant = ['614', '1023', '221', '585', '199', '537', '189', '209'].includes(idStr);
-    c.reputation = isGiant ? 76 : 68;
-    c.transfer_budget = isGiant ? 38_000_000 : 14_000_000;
+    c.reputation = isGiant ? 76 : 67;
+    c.transfer_budget = Math.round((isGiant ? 34_000_000 : 12_000_000) * eraM);
   } else if (lg === 'SC1' || lg === 'BE1' || lg === 'RU1' || lg === 'JAP1') {
     const isGiant = EURO_NON_BIG5_GIANTS.has(idStr) || idStr === '3958';
-    c.reputation = isGiant ? 75 : 66;
-    c.transfer_budget = isGiant ? 34_000_000 : 12_000_000;
+    c.reputation = isGiant ? 75 : 65;
+    c.transfer_budget = Math.round((isGiant ? 30_000_000 : 10_000_000) * eraM);
   }
 }
 
@@ -204,27 +211,27 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
   // Destination league & era psychology
   if (buyerLg === 'SA1' && season >= 2023) {
     if (age >= 29) {
-      score = 90;
-      stance = '沙特开出天价免税大合同，老将非常愿意养老淘金';
-    } else if (age <= 23 && p.potential >= 84) {
+      score = 86;
+      stance = '沙特开出天价免税大合同，老将非常愿意前往淘金';
+    } else if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
       score = 22;
       stance = '年纪尚轻，不愿过早离开欧洲主流联赛';
     } else if (p.ovr >= 86) {
-      score = 46;
+      score = 44;
       stance = '天价薪水诱人，但仍渴望留在欧洲冲击欧冠与金球';
     } else {
-      score = 78;
+      score = 68;
       stance = '沙特高额年薪极具诱惑力，愿意前往效力';
     }
   } else if (buyerLg === 'CSL' && season >= 2014 && season <= 2019) {
     if (age >= 27 || ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality)) {
-      score = 84;
+      score = 80;
       stance = '中超金元时代高薪诚意十足，球员愿意加盟';
-    } else if (age <= 22 && p.potential >= 84) {
-      score = 24;
+    } else if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
+      score = 22;
       stance = '希望继续在欧洲顶级赛场成长';
     } else {
-      score = 68;
+      score = 64;
       stance = '薪资涨幅可观，可以考虑前往中超';
     }
   } else if (buyerLg === 'MLS1') {
@@ -252,11 +259,11 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
     }
   } else if (BIG5_CODES.includes(buyerLg)) {
     const gap = buyerRep - myRep;
-    if (gap >= 4 || buyer.euro_comp === 'UCL') {
-      score = 88;
-      stance = '渴望加盟更高平台争夺冠军荣誉';
-    } else if (gap >= -4) {
-      score = 74;
+    if (gap >= 3 || buyer.euro_comp === 'UCL' || buyerRep >= 86) {
+      score = 84;
+      stance = '渴望加盟欧洲顶级豪门开启新挑战';
+    } else if (gap >= -6 || buyerRep >= 82) {
+      score = 72;
       stance = '认同对方竞技水平与薪资待遇';
     } else {
       score = 44;
@@ -1120,11 +1127,11 @@ function applyDailyRecovery(save: any, curDate: string) {
     }
 
     const age = season - p.birth_year;
-    const ageMult = age <= 23 ? 1.15 : age <= 29 ? 1.0 : age <= 33 ? 0.82 : 0.68;
-    const phyMult = 0.86 + ((p.phy ?? 70) / 100) * 0.28;
-    const baseGain = 9.5 * ageMult * phyMult;
-    const mod = p.club_id === myCid ? focusMod + intMod : 0;
-    const dailyGain = Math.max(3.5, baseGain + mod);
+    const ageMult = age <= 23 ? 1.12 : age <= 29 ? 1.0 : age <= 33 ? 0.80 : 0.66;
+    const phyMult = 0.88 + ((p.phy ?? 70) / 100) * 0.24;
+    const baseGain = 6.2 * ageMult * phyMult;
+    const mod = p.club_id === myCid ? (focusMod * 0.55 + intMod * 0.65) : 0;
+    const dailyGain = Math.max(2.5, baseGain + mod);
     p.fitness = Math.min(100, Math.round(((p.fitness ?? 95) + dailyGain) * 10) / 10);
   }
 }
@@ -1186,31 +1193,32 @@ function applyWeeklyTraining(save: any, curDate: string) {
     const headroom = Math.max(0, p.potential - p.ovr);
     const avgRat = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.6;
     const ind = p.individual_focus || '';
+    const maxDelta = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
     let wDelta = 0;
     if (p.injured_days === 0) {
-      let ageF = age <= 21 ? 1.45 : age <= 26 ? 1.0 : age <= 30 ? 0.45 : -0.15;
-      if (plan.team_focus === 'youth' && age <= 21) ageF *= 1.4;
-      const perfF = (avgRat - 6.5) * 0.14;
-      const morF = ((p.morale ?? 75) - 70) / 140;
-      const ptB = p.season_apps >= 5 ? 0.05 : age <= 23 && !p.is_youth && month >= 11 ? -0.03 : 0;
-      let raw = 0.045 * ageF * focus.growth * intMult + perfF * 0.25 + morF * 0.07 + ptB + (ind ? 0.06 : 0);
-      if (p.dynamic_delta >= 6.5 && raw > 0) raw *= 0.2;
-      else if (headroom <= 0 && raw > 0) raw *= 0.35;
-      wDelta = Math.max(-0.18, Math.min(0.24, raw));
+      let ageF = age <= 21 ? 1.35 : age <= 25 ? 0.9 : age <= 29 ? 0.35 : -0.18;
+      if (plan.team_focus === 'youth' && age <= 21) ageF *= 1.3;
+      const perfF = (avgRat - 6.6) * 0.05;
+      const morF = ((p.morale ?? 75) - 70) / 260;
+      const ptB = p.season_apps >= 5 ? 0.015 : age <= 23 && !p.is_youth && month >= 11 ? -0.02 : 0;
+      let raw = 0.016 * ageF * focus.growth * intMult + perfF + morF * 0.04 + ptB + (ind ? 0.018 : 0);
+      if (p.dynamic_delta >= maxDelta - 0.8 && raw > 0) raw *= 0.15;
+      else if (headroom <= 0 && raw > 0) raw *= 0.15;
+      wDelta = Math.max(-0.08, Math.min(0.08, raw));
     } else {
-      wDelta = -0.05;
+      wDelta = -0.03;
     }
 
-    p.dynamic_delta = Math.max(-8, Math.min(9, (p.dynamic_delta || 0) + wDelta));
-    p.ovr = Math.max(45, Math.min(99, Math.round(p.base_ovr + p.dynamic_delta)));
+    p.dynamic_delta = Math.max(-5, Math.min(maxDelta, (p.dynamic_delta || 0) + wDelta));
+    p.ovr = Math.max(45, Math.min(96, Math.round(p.base_ovr + p.dynamic_delta)));
     const targets = new Set(focus.attrs);
     if (ind) targets.add(ind);
     for (const a of targets) {
       const dk = `d_${a}`;
       const oldD = p[dk] || 0;
-      const newD = Math.max(-8, Math.min(10, oldD + wDelta * (a === ind ? 1.35 : 0.85)));
+      const newD = Math.max(-5, Math.min(maxDelta + 1, oldD + wDelta * (a === ind ? 1.25 : 0.8)));
       p[dk] = newD;
-      p[a] = Math.max(25, Math.min(99, Math.round(p[a] + (Math.round(newD) - Math.round(oldD)))));
+      p[a] = Math.max(25, Math.min(97, Math.round(p[a] + (Math.round(newD) - Math.round(oldD)))));
     }
   }
 
@@ -2303,7 +2311,12 @@ export const localApi = {
 
     const age = season - p.birth_year;
     const mv = Math.max(200_000, p.market_value);
-    const allClubs = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0);
+    const allClubs = (Object.values(save.clubs) as any[]).filter((c) => {
+      if (c.club_id === cid || c.club_id <= 0) return false;
+      const minYr = MODERN_CLUB_MIN_SEASON[String(c.club_id)];
+      if (minYr && season < minYr) return false;
+      return true;
+    });
     const usedIds = new Set<number>();
     const offers: any[] = [];
 
@@ -2830,27 +2843,38 @@ export const localApi = {
         dbp.season_rating_sum += sp.rating;
         dbp.season_rating_cnt += 1;
         if (team.club_id === cid) {
-          const pd = sp.rating >= 8.0 ? 0.22 : sp.rating >= 7.2 ? 0.1 : sp.rating <= 5.7 ? -0.1 : 0;
-          dbp.dynamic_delta = Math.min(9, Math.max(-8, dbp.dynamic_delta + pd));
-          dbp.ovr = Math.min(99, Math.max(45, Math.round(dbp.base_ovr + dbp.dynamic_delta)));
+          const pAge = season - dbp.birth_year;
+          const maxD = pAge <= 23 ? 5.0 : pAge <= 27 ? 3.5 : 2.0;
+          const pd = sp.rating >= 8.2 ? 0.045 : sp.rating >= 7.4 ? 0.016 : sp.rating <= 5.5 ? -0.025 : 0;
+          dbp.dynamic_delta = Math.min(maxD, Math.max(-5, dbp.dynamic_delta + pd));
+          dbp.ovr = Math.min(96, Math.max(45, Math.round(dbp.base_ovr + dbp.dynamic_delta)));
         }
       }
     }
 
-    // Playing-time psychology for unused healthy first-team players in user's squad
+    // Playing-time & dressing-room psychology for unused healthy first-team players in user's squad
     const myFirstHealthy = save.players
       .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth && p.injured_days === 0)
       .sort((a: any, b: any) => b.ovr - a.ovr);
+    const myResForClub = sess.player_side === 'home' ? hRes : -hRes;
+    const squadAvgOvr = myFirstHealthy.length
+      ? myFirstHealthy.reduce((s: number, x: any) => s + x.ovr, 0) / myFirstHealthy.length
+      : 75;
     myFirstHealthy.forEach((p: any, rankIdx: number) => {
       if (playedMyIds.has(p.player_id)) return;
       p.missed_matches = (p.missed_matches || 0) + 1;
-      // Core players (top 13 by OVR) get frustrated if repeatedly benched
-      if (rankIdx < 13 && p.missed_matches >= 2) {
-        p.morale = Math.max(22, (p.morale ?? 75) - 3);
+      // Dressing-room win/loss aura for bench & reserves
+      const aura = myResForClub > 0 ? 1.5 : myResForClub < 0 ? -1.5 : 0;
+      if (rankIdx < 11 && p.ovr >= squadAvgOvr && p.missed_matches >= 3) {
+        // Key star frustrated by repeated benching (floored realistically at 44 unless transfer-listed)
+        const floor = p.transfer_listed ? 28 : 44;
+        p.morale = Math.max(floor, Math.round((p.morale ?? 75) - 2.5 + aura * 0.5));
         p.morale_reason = `已连续 ${p.missed_matches} 场未获出场机会，渴望首发`;
-      } else if (p.missed_matches >= 4) {
-        p.morale = Math.max(25, (p.morale ?? 75) - 2);
-        p.morale_reason = '长期缺少比赛机会，情绪低落';
+      } else {
+        // Normal squad/rotation member shares team spirit
+        const nextM = (p.morale ?? 74) + aura + (p.missed_matches >= 6 ? -1 : 0);
+        p.morale = Math.max(54, Math.min(92, Math.round(nextM)));
+        if (myResForClub > 0) p.morale_reason = '球队战绩出色，更衣室氛围融洽';
       }
     });
 
@@ -2871,7 +2895,6 @@ export const localApi = {
     );
 
     save.meta.current_date = addDays(sess.match_date, 1);
-    applyDailyRecovery(save, save.meta.current_date);
     const remMine = save.fixtures.some((f: any) => f.season === season && !f.played && (f.home_club_id === cid || f.away_club_id === cid));
     if (!remMine) {
       const ovrC = new Map<number, number>();
@@ -2976,63 +2999,77 @@ export const localApi = {
 
     let playerFinReport: any = {};
     for (const c of Object.values(save.clubs) as any[]) {
-      if (c.league_code === 'OTHER' || c.league_code === 'FREE') continue;
+      if (c.club_id === 0) continue;
+      if (!BIG5_CODES.includes(c.league_code) && !Object.values(SECOND_TIER_MAP).includes(c.league_code)) {
+        // Keep global world clubs (Saudi 2023+ boom, CSL 2014-19 golden era, MLS, Portugal, Netherlands) era-synced!
+        applyGlobalClubProfile(c, c.league_code, newSeason);
+        continue;
+      }
       const [oldLg, oldRank, nTeams] = leagueRanks.get(c.club_id) || [c.league_code, 10, 20];
       const newLg = c.league_code;
       const eComp = c.euro_comp || (c.ucl_status && c.ucl_status !== 'NONE' ? 'UCL' : 'NONE');
       const eStage = c.euro_stage || c.ucl_status || 'NONE';
       const oldRep = c.reputation;
+      const hInfo = histMap.get(c.club_id);
+      const histBaseBud = hInfo ? hInfo[5] : c.hist_base_budget;
+      const histRep = hInfo ? hInfo[9] : oldRep;
+
       let repDelta = 0;
       if (BIG5_CODES.includes(oldLg)) {
-        if (oldRank === 1) repDelta += 5;
-        else if (oldRank <= 4) repDelta += 2;
-        else if (oldRank > nTeams - 3) repDelta -= 12;
+        if (oldRank === 1) repDelta += oldRep >= 90 ? 2 : 4;
+        else if (oldRank <= 4) repDelta += oldRep >= 86 ? 1 : 2;
+        else if (oldRank > nTeams - 3) repDelta -= 10;
+        else if (oldRank > nTeams - 6) repDelta -= 2;
       } else if (BIG5_CODES.includes(newLg)) {
-        repDelta += 9;
+        repDelta += 7;
       }
 
+      const eraM = Math.min(1.08, 0.42 + Math.max(0, newSeason - 2010) * 0.045);
       const em = EURO_META[eComp];
-      const euroPrize = em ? (em.prizes[eStage] || 0) : 0;
-      if (em) repDelta += em.repDelta[eStage] || 0;
+      const euroPrize = em ? Math.round((em.prizes[eStage] || 0) * eraM) : 0;
+      if (em) {
+        const rawRd = em.repDelta[eStage] || 0;
+        repDelta += oldRep >= 90 ? Math.min(3, Math.ceil(rawRd * 0.35)) : Math.min(9, Math.ceil(rawRd * 0.7));
+      }
 
-      const newRep = Math.max(48, Math.min(99, oldRep + repDelta));
+      // Gentle mean-reversion toward historical reputation for AI clubs without extreme trophies
+      const revPull = c.club_id === myCid ? 0 : Math.round((histRep - oldRep) * 0.25);
+      const newRep = Math.max(48, Math.min(98, oldRep + repDelta + revPull));
       const tier1 = BIG5_CODES.includes(newLg);
-      const eraM = Math.min(1.08, 0.42 + Math.max(0, newSeason - 2010) * 0.042);
-      const lgPrize = BIG5_CODES.includes(oldLg) ? Math.round(Math.max(1, 21 - oldRank) * 2_600_000 * eraM) : Math.round(3_000_000 * eraM);
+      const lgPrize = BIG5_CODES.includes(oldLg) ? Math.round(Math.max(1, 21 - oldRank) * 2_200_000 * eraM) : Math.round(2_500_000 * eraM);
 
       let newTv = 0;
       let newComm = 0;
       if (tier1) {
         const baseTv: Record<string, number> = { GB1: 130e6, ES1: 90e6, IT1: 78e6, L1: 82e6, FR1: 56e6 };
-        newTv = Math.round((baseTv[newLg] || 70e6) * eraM * (1.26 - 0.022 * Math.min(oldRank, 18)));
-        const repSurge = 1 + Math.max(0, newRep - 78) * 0.075;
-        newComm = Math.max(8_000_000, Math.round(newTv * 0.5 * repSurge));
+        newTv = Math.round((baseTv[newLg] || 70e6) * eraM * (1.24 - 0.02 * Math.min(oldRank, 18)));
+        const repSurge = 1 + Math.max(0, newRep - 78) * 0.055;
+        newComm = Math.max(8_000_000, Math.round(newTv * 0.48 * repSurge));
         const spMult = em?.sponsorMult[eStage] || 1.0;
         newComm = Math.round(newComm * spMult);
       } else {
-        newTv = Math.round(18_000_000 * eraM);
+        newTv = Math.round(16_000_000 * eraM);
         newComm = Math.max(4_000_000, Math.round(c.commercial_revenue * 0.52));
       }
 
-      const hInfo = histMap.get(c.club_id);
-      const histBaseBud = hInfo ? hInfo[5] : c.hist_base_budget;
-      const histRep = hInfo ? hInfo[9] : oldRep;
-
+      // Anchor dynamically to histBaseBud without double-counting standard league prizes!
       let perfMult = 1.0;
-      if (!tier1) perfMult = histBaseBud > 80_000_000 ? 0.16 : 0.45;
+      if (!tier1) perfMult = histBaseBud > 70_000_000 ? 0.18 : 0.45;
       else {
-        perfMult = Math.max(0.55, Math.min(3.4, 1 + (newRep - histRep) * 0.075));
-        if (eComp === 'UCL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 2.2);
-        else if (eComp === 'UEL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.55);
-        else if (eComp === 'UECL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.3);
+        perfMult = Math.max(0.62, Math.min(2.2, 1 + (newRep - histRep) * 0.045));
+        if (eComp === 'UCL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.48);
+        else if (eComp === 'UEL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.25);
+        else if (eComp === 'UECL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.12);
       }
 
       const netTr = c.season_transfer_income - c.season_transfer_spend;
-      const totalPrize = euroPrize + lgPrize + (c.season_prize_money || 0);
-      const newBal = Math.max(5_000_000, Math.round(c.balance + (newTv + newComm + totalPrize) * 0.35 + netTr * 0.3));
-      let newBud = Math.round(histBaseBud * perfMult + euroPrize * 0.72 + lgPrize * 0.45 + Math.max(0, netTr) * 0.65);
-      if (!tier1) newBud = Math.min(newBud, Math.round(35_000_000 * eraM));
-      newBud = Math.max(Math.round(3_000_000 * eraM), Math.min(380_000_000, newBud));
+      const totalPrize = euroPrize + lgPrize + Math.round((c.season_prize_money || 0) * eraM);
+      const euroSurplus = eStage === 'WINNER' || eStage === 'RUNNER_UP' || eStage === 'SF' ? Math.round(euroPrize * 0.42) : 0;
+      const newBal = Math.max(5_000_000, Math.round(c.balance + (newTv + newComm + totalPrize) * 0.3 + netTr * 0.25));
+      const eraCap = Math.round(280_000_000 * eraM);
+      let newBud = Math.round(histBaseBud * perfMult + euroSurplus + Math.max(0, netTr) * 0.55);
+      if (!tier1) newBud = Math.min(newBud, Math.round(30_000_000 * eraM));
+      newBud = Math.max(Math.round(3_000_000 * eraM), Math.min(eraCap, newBud));
 
       c.reputation = newRep;
       c.transfer_budget = newBud;
@@ -3112,12 +3149,15 @@ export const localApi = {
 
       if (p.club_id === myCid) {
         const avgR = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.5;
-        if (p.season_apps >= 20 && avgR >= 7.1) p.dynamic_delta = Math.min(9, p.dynamic_delta + 1);
-        else if (age <= 22 && !p.is_youth && p.season_apps < 5) p.dynamic_delta = Math.max(-8, p.dynamic_delta - 1.5);
+        const maxD = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
+        p.dynamic_delta = p.dynamic_delta * 0.8;
+        if (p.season_apps >= 20 && avgR >= 7.2) p.dynamic_delta = Math.min(maxD, p.dynamic_delta + 0.6);
+        else if (age <= 22 && !p.is_youth && p.season_apps < 5) p.dynamic_delta = Math.max(-5, p.dynamic_delta - 1.0);
       }
       p.base_ovr = newBase;
-      p.ovr = Math.max(45, Math.min(99, Math.round(newBase + p.dynamic_delta)));
-      p.market_value = Math.max(50_000, Math.min(260_000_000, Math.round(histMv * Math.pow(1.16, p.ovr - newBase))));
+      p.ovr = Math.max(45, Math.min(96, Math.round(newBase + p.dynamic_delta)));
+      const mvMult = Math.max(0.55, Math.min(1.65, Math.pow(1.11, p.ovr - newBase)));
+      p.market_value = Math.max(50_000, Math.min(220_000_000, Math.round(histMv * mvMult)));
       if (p.is_youth && age >= 20) p.is_youth = 0;
       p.contract_until = Math.max(newSeason + 1, p.contract_until);
       p.fitness = 96;
