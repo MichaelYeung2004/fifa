@@ -1,10 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical
+} from 'lucide-react';
 import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
   onRefreshGlobal: () => void;
+}
+
+interface DragState {
+  pid: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  isTouch: boolean;
+  active: boolean;
+}
+
+interface DropTarget {
+  kind: 'slot' | 'bench' | 'player';
+  slotIdx?: number;
+  pid?: number;
 }
 
 const MENTALITIES = [
@@ -29,6 +47,23 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
   const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
   const [toast, setToast] = useState('');
 
+  // Pointer-based drag & drop (works seamlessly on desktop mouse & mobile touch)
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<DropTarget | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const hoverTargetRef = useRef<DropTarget | null>(null);
+  const justDraggedAtRef = useRef<number>(0);
+
+  // Latest lineup refs for window pointerup handler
+  const starterIdsRef = useRef<number[]>(starterIds);
+  const benchIdsRef = useRef<number[]>(benchIds);
+  const formationRef = useRef<string>(formation);
+  const tacticsRef = useRef(tactics);
+  starterIdsRef.current = starterIds;
+  benchIdsRef.current = benchIds;
+  formationRef.current = formation;
+  tacticsRef.current = tactics;
+
   const load = async () => {
     const r = await api.getSquad(saveId);
     setData(r);
@@ -44,7 +79,169 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 2800);
+    setTimeout(() => setToast(''), 2600);
+  };
+
+  const persistLineup = async (nextStarters: number[], nextBench: number[], msg?: string) => {
+    setStarterIds(nextStarters);
+    setBenchIds(nextBench);
+    try {
+      const res = await api.saveTactics(saveId, {
+        formation: formationRef.current,
+        ...tacticsRef.current,
+        starters: nextStarters,
+        bench: nextBench,
+        auto_pick: false,
+      });
+      setStarterIds(res.starter_ids);
+      setBenchIds(res.bench_ids);
+      if (msg) showToast(msg);
+      onRefreshGlobal();
+    } catch {
+      // keep local state even if save fails
+    }
+  };
+
+  const performSwap = (sourcePid: number, target: DropTarget) => {
+    const s = [...starterIdsRef.current];
+    const b = [...benchIdsRef.current];
+
+    // Dropping onto a specific pitch slot index (handles empty slots too)
+    if (target.kind === 'slot' && typeof target.slotIdx === 'number') {
+      const targetSlotIdx = target.slotIdx;
+      const targetPid = s[targetSlotIdx];
+      if (targetPid === sourcePid) return;
+
+      const srcStarterIdx = s.indexOf(sourcePid);
+      const srcBenchIdx = b.indexOf(sourcePid);
+
+      if (srcStarterIdx !== -1) {
+        s[srcStarterIdx] = targetPid;
+        s[targetSlotIdx] = sourcePid;
+      } else if (srcBenchIdx !== -1) {
+        s[targetSlotIdx] = sourcePid;
+        if (targetPid !== undefined) {
+          b[srcBenchIdx] = targetPid;
+        } else {
+          b.splice(srcBenchIdx, 1);
+        }
+      } else {
+        s[targetSlotIdx] = sourcePid;
+      }
+      persistLineup(s.filter((id) => id !== undefined), b, '已完成换人并自动保存');
+      return;
+    }
+
+    const targetPid = target.pid;
+    if (!targetPid || targetPid === sourcePid) return;
+
+    const i1s = s.indexOf(sourcePid);
+    const i2s = s.indexOf(targetPid);
+    const i1b = b.indexOf(sourcePid);
+    const i2b = b.indexOf(targetPid);
+
+    if (i1s !== -1 && i2s !== -1) {
+      [s[i1s], s[i2s]] = [s[i2s], s[i1s]];
+    } else if (i1s !== -1 && i2b !== -1) {
+      s[i1s] = targetPid;
+      b[i2b] = sourcePid;
+    } else if (i1b !== -1 && i2s !== -1) {
+      s[i2s] = sourcePid;
+      b[i1b] = targetPid;
+    } else if (i1b !== -1 && i2b !== -1) {
+      [b[i1b], b[i2b]] = [b[i2b], b[i1b]];
+    } else if (i1s !== -1 && i2s === -1 && i2b === -1) {
+      s[i1s] = targetPid;
+    } else if (i2s !== -1 && i1s === -1 && i1b === -1) {
+      s[i2s] = sourcePid;
+    } else if (i1b !== -1 && i2s === -1 && i2b === -1) {
+      b[i1b] = targetPid;
+    } else if (i2b !== -1 && i1s === -1 && i1b === -1) {
+      b[i2b] = sourcePid;
+    } else {
+      return;
+    }
+
+    persistLineup(s, b, '已完成换人并自动保存');
+  };
+
+  const hitTestDropTarget = (x: number, y: number): DropTarget | null => {
+    const els = document.elementsFromPoint(x, y);
+    for (const el of els) {
+      const node = (el as HTMLElement).closest?.('[data-drop-kind]') as HTMLElement | null;
+      if (!node) continue;
+      const kind = node.dataset.dropKind as DropTarget['kind'] | undefined;
+      if (!kind) continue;
+      const slotIdx = node.dataset.dropSlot !== undefined ? Number(node.dataset.dropSlot) : undefined;
+      const pid = node.dataset.dropPid !== undefined ? Number(node.dataset.dropPid) : undefined;
+      return { kind, slotIdx, pid };
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      const dist = Math.hypot(dx, dy);
+      if (!cur.active && dist < 6) return;
+
+      if (!cur.active) {
+        setSwapPid(null);
+      }
+      e.preventDefault();
+      const next: DragState = { ...cur, x: e.clientX, y: e.clientY, active: true };
+      dragRef.current = next;
+      setDrag(next);
+
+      const hit = cur.isTouch
+        ? hitTestDropTarget(e.clientX, e.clientY - 32) || hitTestDropTarget(e.clientX, e.clientY)
+        : hitTestDropTarget(e.clientX, e.clientY);
+      hoverTargetRef.current = hit;
+      setHoverTarget(hit);
+    };
+
+    const onPointerUp = () => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      const hit = hoverTargetRef.current;
+      dragRef.current = null;
+      hoverTargetRef.current = null;
+      setDrag(null);
+      setHoverTarget(null);
+
+      if (cur.active) {
+        justDraggedAtRef.current = Date.now();
+        if (hit) {
+          performSwap(cur.pid, hit);
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [saveId]);
+
+  const startPointerDrag = (e: React.PointerEvent, pid: number) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const state: DragState = {
+      pid,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      isTouch: e.pointerType === 'touch',
+      active: false,
+    };
+    dragRef.current = state;
   };
 
   if (!data) return <div className="py-16 text-center text-xs text-slate-400">正在加载阵容...</div>;
@@ -55,6 +252,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
   const slots = data.formations_map[formation] || data.formations_map['4-3-3'];
 
   const handlePlayerClick = (pid: number) => {
+    if (Date.now() - justDraggedAtRef.current < 240) return;
     if (swapPid === null) {
       setSwapPid(pid);
       return;
@@ -63,32 +261,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
       setSwapPid(null);
       return;
     }
-    const s = [...starterIds];
-    const b = [...benchIds];
-    const i1s = s.indexOf(swapPid);
-    const i2s = s.indexOf(pid);
-    const i1b = b.indexOf(swapPid);
-    const i2b = b.indexOf(pid);
-
-    if (i1s !== -1 && i2s !== -1) {
-      [s[i1s], s[i2s]] = [s[i2s], s[i1s]];
-    } else if (i1s !== -1 && i2b !== -1) {
-      s[i1s] = pid;
-      b[i2b] = swapPid;
-    } else if (i1b !== -1 && i2s !== -1) {
-      s[i2s] = swapPid;
-      b[i1b] = pid;
-    } else if (i1s !== -1 && i2s === -1 && i2b === -1) {
-      s[i1s] = pid;
-    } else if (i2s !== -1 && i1s === -1 && i1b === -1) {
-      s[i2s] = swapPid;
-    } else if (i1b !== -1 && i2s === -1 && i2b === -1) {
-      b[i1b] = pid;
-    } else if (i2b !== -1 && i1s === -1 && i1b === -1) {
-      b[i2b] = swapPid;
-    }
-    setStarterIds(s);
-    setBenchIds(b);
+    performSwap(swapPid, { kind: 'player', pid });
     setSwapPid(null);
   };
 
@@ -169,6 +342,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
 
   const loanedOutList: any[] = data.loaned_out || [];
   const activeList = squadTab === 'first' ? data.first_team : squadTab === 'youth' ? data.youth_team : loanedOutList;
+  const draggedPlayer = drag?.active ? byId[drag.pid] : null;
 
   const renderActions = (p: any) => (
     <div className="flex items-center justify-end gap-1.5 flex-wrap" onClick={(e) => e.stopPropagation()}>
@@ -236,23 +410,27 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
     <div className="space-y-4">
       {toast && (
         <div className="bg-green-50 border border-green-200 text-green-800 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5">
-          <Check className="w-4 h-4" />
+          <Check className="w-4 h-4 shrink-0" />
           {toast}
         </div>
       )}
 
       {/* Top Section: VERTICAL Portrait Tactical Pitch + Tactics Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Vertical Portrait Pitch (GK at bottom, Attacking upward!) */}
+        {/* Vertical Portrait Pitch (GK at bottom, Attacking upward) */}
         <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-4 flex flex-col items-center">
           <div className="w-full flex items-center justify-between gap-2 mb-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900">首发阵容 · {formation}</h2>
-              <p className="text-[11px] text-slate-500">
-                {swapPid ? `已选中 ${shortPlayerName(byId[swapPid]?.name)}，点击另一名球员互换` : '点击任意两名球员调整首发位置'}
+              <p className="text-[11px] text-slate-500 truncate">
+                {drag?.active
+                  ? `拖拽 ${shortPlayerName(draggedPlayer?.name)} 到目标位置松手即可互换`
+                  : swapPid
+                  ? `已选中 ${shortPlayerName(byId[swapPid]?.name)}，点击另一名球员互换`
+                  : '长按/拖拽场上或替补球员直接换位'}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => handleSave(true)}
                 className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
@@ -279,14 +457,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
             {/* Vertical Pitch SVG Markings */}
             <svg viewBox="0 0 75 100" className="absolute inset-0 w-full h-full pointer-events-none opacity-70">
               <rect x="3" y="3" width="69" height="94" fill="none" stroke="white" strokeWidth="0.45" />
-              {/* Halfway line & center circle */}
               <line x1="3" y1="50" x2="72" y2="50" stroke="white" strokeWidth="0.45" />
               <circle cx="37.5" cy="50" r="8.5" fill="none" stroke="white" strokeWidth="0.45" />
               <circle cx="37.5" cy="50" r="0.8" fill="white" />
-              {/* Top penalty area (Opponent Goal) */}
               <rect x="17" y="3" width="41" height="14" fill="none" stroke="white" strokeWidth="0.45" />
               <rect x="27" y="3" width="21" height="5.5" fill="none" stroke="white" strokeWidth="0.45" />
-              {/* Bottom penalty area (Own Goal) */}
               <rect x="17" y="83" width="41" height="14" fill="none" stroke="white" strokeWidth="0.45" />
               <rect x="27" y="91.5" width="21" height="5.5" fill="none" stroke="white" strokeWidth="0.45" />
             </svg>
@@ -294,28 +469,48 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
             {slots.map((sl: any, idx: number) => {
               const pid = starterIds[idx];
               const p = byId[pid];
-              const isSelected = pid && swapPid === pid;
-              // Map horizontal (x=depth, y=lateral) -> vertical (left=lateral, top=91 - depth*0.92)
+              const isSelected = Boolean(pid && swapPid === pid);
+              const isDraggingThis = Boolean(drag?.active && pid && drag.pid === pid);
+              const isDropHover = Boolean(
+                drag?.active &&
+                hoverTarget?.kind === 'slot' &&
+                hoverTarget.slotIdx === idx &&
+                drag.pid !== pid
+              );
               const leftPct = Math.max(11, Math.min(89, sl.y));
               const topPct = Math.max(12, Math.min(90, 95 - sl.x * 0.96));
               return (
                 <div
                   key={idx}
+                  data-drop-kind="slot"
+                  data-drop-slot={idx}
+                  data-drop-pid={pid ?? ''}
+                  onPointerDown={(e) => pid && startPointerDrag(e, pid)}
                   onClick={() => pid && handlePlayerClick(pid)}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group"
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1.5 rounded-xl touch-none select-none transition ${
+                    pid ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                  } ${isDraggingThis ? 'opacity-30 scale-90' : ''} ${isDropHover ? 'scale-110 z-20' : 'z-10'}`}
                 >
                   <div
                     className={`w-10 h-10 rounded-full flex flex-col items-center justify-center shadow border-2 transition ${
-                      isSelected
+                      isDropHover
+                        ? 'bg-amber-400 border-white text-slate-900 ring-4 ring-amber-300/80'
+                        : isSelected
                         ? 'bg-amber-400 border-white text-slate-900 scale-110 ring-4 ring-amber-300/60'
-                        : 'bg-white border-green-950 text-slate-900 group-hover:scale-105'
+                        : drag?.active && drag.pid !== pid
+                        ? 'bg-white border-amber-300 text-slate-900 ring-2 ring-white/50'
+                        : 'bg-white border-green-950 text-slate-900 hover:scale-105'
                     }`}
                   >
                     <span className="text-[11px] font-extrabold leading-none tabular-nums">{p ? p.ovr : '--'}</span>
                     <span className="text-[8px] font-bold text-green-800 leading-none mt-0.5">{sl.label}</span>
                   </div>
-                  <div className="mt-1 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-medium max-w-[74px] truncate">
+                  <div
+                    className={`mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[74px] truncate ${
+                      isDropHover ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-900/80 text-white'
+                    }`}
+                  >
                     {p ? shortPlayerName(p.name) : '空缺'}
                   </div>
                 </div>
@@ -323,28 +518,48 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
             })}
           </div>
 
-          {/* Bench Strip */}
+          {/* Draggable Bench Strip */}
           <div className="w-full mt-3 pt-3 border-t border-slate-100">
-            <div className="text-[11px] font-semibold text-slate-500 mb-2">替补席</div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-semibold text-slate-600">替补席（可直接拖入球场换人）</span>
+              <span className="text-[10px] text-slate-400">{benchIds.length} 人</span>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {benchIds.map((pid) => {
                 const p = byId[pid];
                 if (!p) return null;
                 const isSelected = swapPid === pid;
+                const isDraggingThis = Boolean(drag?.active && drag.pid === pid);
+                const isDropHover = Boolean(
+                  drag?.active &&
+                  hoverTarget?.kind === 'bench' &&
+                  hoverTarget.pid === pid &&
+                  drag.pid !== pid
+                );
                 return (
-                  <button
+                  <div
                     key={pid}
+                    data-drop-kind="bench"
+                    data-drop-pid={pid}
+                    onPointerDown={(e) => startPointerDrag(e, pid)}
                     onClick={() => handlePlayerClick(pid)}
-                    className={`px-2 py-1 rounded-md border text-xs flex items-center gap-1.5 cursor-pointer transition ${
-                      isSelected
+                    className={`px-2 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 touch-none select-none cursor-grab active:cursor-grabbing transition ${
+                      isDraggingThis
+                        ? 'opacity-30 scale-95 bg-slate-100 border-slate-300'
+                        : isDropHover
+                        ? 'bg-amber-100 border-amber-500 text-amber-950 ring-2 ring-amber-300 scale-105'
+                        : isSelected
                         ? 'bg-amber-50 border-amber-400 text-amber-950'
+                        : drag?.active && drag.pid !== pid
+                        ? 'bg-slate-50 border-dashed border-slate-400 text-slate-700'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-700'
                     }`}
                   >
+                    <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />
                     <span className="font-mono text-[10px] text-slate-400">{p.pos}</span>
                     <span className="font-semibold">{shortPlayerName(p.name)}</span>
                     <span className="font-bold text-green-700 tabular-nums">{p.ovr}</span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -447,7 +662,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
               外租 ({loanedOutList.length})
             </button>
           </div>
-          <span className="text-[11px] text-slate-400 hidden sm:inline">点击一线队球员可与首发互换</span>
+          <span className="text-[11px] text-slate-400 hidden sm:inline">按住左侧手柄可直接拖入球场或替补席</span>
         </div>
 
         {/* Mobile Card List (md:hidden) */}
@@ -456,25 +671,50 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
             const isStarter = starterIds.includes(p.player_id);
             const isBench = benchIds.includes(p.player_id);
             const isSwapping = swapPid === p.player_id;
+            const isDropHover = Boolean(
+              drag?.active &&
+              squadTab === 'first' &&
+              hoverTarget?.kind === 'player' &&
+              hoverTarget.pid === p.player_id &&
+              drag.pid !== p.player_id
+            );
             const dd = Number(p.dynamic_delta || 0);
             return (
               <div
                 key={p.player_id}
+                data-drop-kind={squadTab === 'first' ? 'player' : undefined}
+                data-drop-pid={squadTab === 'first' ? p.player_id : undefined}
                 onClick={() => squadTab === 'first' && handlePlayerClick(p.player_id)}
-                className={`p-3.5 space-y-2 ${isSwapping ? 'bg-amber-50' : isStarter ? 'bg-green-50/30' : ''}`}
+                className={`p-3.5 space-y-2 transition ${
+                  isDropHover ? 'bg-amber-100' : isSwapping ? 'bg-amber-50' : isStarter ? 'bg-green-50/30' : ''
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
-                      <span className="font-bold text-sm text-slate-900">{p.name}</span>
-                      {isStarter && <span className="px-1.5 py-0.2 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
-                      {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
-                      {p.is_loaned_in && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">租入·{p.loan_parent_name}</span>}
-                      {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                      {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)} · 体能 {Math.round(p.fitness)}%
+                  <div className="flex items-start gap-2 min-w-0">
+                    {squadTab === 'first' && (
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          startPointerDrag(e, p.player_id);
+                        }}
+                        className="mt-0.5 p-1 -ml-1 rounded text-slate-400 hover:text-slate-700 touch-none cursor-grab active:cursor-grabbing shrink-0"
+                        title="拖拽换人"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                        <span className="font-bold text-sm text-slate-900">{p.name}</span>
+                        {isStarter && <span className="px-1.5 py-0.2 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
+                        {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
+                        {p.is_loaned_in && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">租入·{p.loan_parent_name}</span>}
+                        {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                        {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)} · 体能 {Math.round(p.fitness)}%
+                      </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
@@ -523,17 +763,44 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                 const isStarter = starterIds.includes(p.player_id);
                 const isBench = benchIds.includes(p.player_id);
                 const isSwapping = swapPid === p.player_id;
+                const isDropHover = Boolean(
+                  drag?.active &&
+                  squadTab === 'first' &&
+                  hoverTarget?.kind === 'player' &&
+                  hoverTarget.pid === p.player_id &&
+                  drag.pid !== p.player_id
+                );
                 const dd = Number(p.dynamic_delta || 0);
                 return (
                   <tr
                     key={p.player_id}
+                    data-drop-kind={squadTab === 'first' ? 'player' : undefined}
+                    data-drop-pid={squadTab === 'first' ? p.player_id : undefined}
                     onClick={() => squadTab === 'first' && handlePlayerClick(p.player_id)}
                     className={`transition ${
-                      isSwapping ? 'bg-amber-50' : isStarter ? 'bg-green-50/30 hover:bg-green-50/60' : 'hover:bg-slate-50'
+                      isDropHover
+                        ? 'bg-amber-100'
+                        : isSwapping
+                        ? 'bg-amber-50'
+                        : isStarter
+                        ? 'bg-green-50/30 hover:bg-green-50/60'
+                        : 'hover:bg-slate-50'
                     } ${squadTab === 'first' ? 'cursor-pointer' : ''}`}
                   >
                     <td className="py-2.5 px-4">
                       <div className="flex items-center gap-2">
+                        {squadTab === 'first' && (
+                          <div
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              startPointerDrag(e, p.player_id);
+                            }}
+                            className="p-0.5 -ml-1 text-slate-300 hover:text-slate-600 touch-none cursor-grab active:cursor-grabbing shrink-0"
+                            title="拖拽换人"
+                          >
+                            <GripVertical className="w-3.5 h-3.5" />
+                          </div>
+                        )}
                         {isStarter && <span className="px-1.5 py-0.5 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
                         {isBench && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
                         {p.injured_days > 0 && (
@@ -596,6 +863,25 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
           </table>
         </div>
       </div>
+
+      {/* Floating Drag Ghost Badge (Desktop Mouse + Mobile Touch) */}
+      {drag?.active && draggedPlayer && (
+        <div
+          style={{
+            left: drag.x,
+            top: drag.isTouch ? drag.y - 36 : drag.y - 8,
+          }}
+          className="fixed -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none flex flex-col items-center"
+        >
+          <div className="w-11 h-11 rounded-full bg-amber-400 border-2 border-white shadow-xl flex flex-col items-center justify-center text-slate-950">
+            <span className="text-xs font-black leading-none tabular-nums">{draggedPlayer.ovr}</span>
+            <span className="text-[8px] font-bold leading-none mt-0.5">{draggedPlayer.pos}</span>
+          </div>
+          <div className="mt-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold shadow-md whitespace-nowrap">
+            {shortPlayerName(draggedPlayer.name)}
+          </div>
+        </div>
+      )}
 
       {/* Loan Out Destination Picker Modal */}
       {loanModal && (
