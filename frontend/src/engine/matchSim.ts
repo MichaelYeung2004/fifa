@@ -1,0 +1,704 @@
+import { FORMATIONS, posFit } from './formations';
+
+export const MENTALITY_LABELS: Record<number, string> = {
+  [-2]: '铁桶阵',
+  [-1]: '稳守反击',
+  0: '攻守平衡',
+  1: '积极进攻',
+  2: '全力压上',
+};
+
+export const SHOUT_EFFECTS: Record<string, [string, number, number, string]> = {
+  encourage: ['鼓励士气', 0.04, 0.02, '教练在场边鼓掌激励，球员们士气提升！'],
+  focus: ['要求专注', 0.01, 0.06, '教练大喊要求保持专注，防线站位立刻紧凑起来。'],
+  attack: ['全军压上', 0.07, -0.04, '教练挥手示意前压，球队开始疯狂冲击对手防线！'],
+  tighten: ['收缩防线', -0.04, 0.07, '教练示意回收阵型，全队加强中后场保护。'],
+  berate: ['严厉训斥', 0.05, 0.03, '教练对松懈的表现大发雷霆，球员们立刻加快了逼抢节奏！'],
+};
+
+interface PitchPlayer {
+  player_id: number;
+  name: string;
+  pos: string;
+  slot_pos: string;
+  slot_label: string;
+  base_x: number;
+  base_y: number;
+  ovr: number;
+  pac: number;
+  sho: number;
+  pas: number;
+  dri: number;
+  dfn: number;
+  phy: number;
+  stamina: number;
+  morale: number;
+  rating: number;
+  goals: number;
+  assists: number;
+  yellow: number;
+  red: number;
+  shirt_num: number;
+}
+
+interface TeamMatchState {
+  club_id: number;
+  club_name: string;
+  formation: string;
+  mentality: number;
+  pressing: number;
+  tempo: number;
+  width: number;
+  starters: PitchPlayer[];
+  bench: any[];
+  subs_used: number;
+  max_subs: number;
+  shout_att: number;
+  shout_def: number;
+  shout_until_min: number;
+  goals: number;
+  shots: number;
+  sot: number;
+  xg: number;
+  corners: number;
+  fouls: number;
+  poss_ticks: number;
+}
+
+function effOvr(p: PitchPlayer): number {
+  if (p.red > 0) return 0;
+  const fit = posFit(p.pos, p.slot_pos);
+  const stamF = 0.68 + 0.32 * Math.min(1, Math.max(0.25, p.stamina / 82));
+  const morF = 0.94 + 0.12 * (p.morale / 100);
+  return p.ovr * fit * stamF * morF;
+}
+
+function strengthProfile(team: TeamMatchState, minute: number): [number, number, number, number] {
+  const act = team.starters.filter((p) => p.red === 0);
+  if (!act.length) return [50, 50, 50, 50];
+  const attP: number[] = [];
+  const midP: number[] = [];
+  const defP: number[] = [];
+  const gkP: number[] = [];
+  let sumAll = 0;
+  for (const p of act) {
+    const e = effOvr(p);
+    sumAll += e;
+    if (p.slot_pos === 'GK') gkP.push(e);
+    else if (['CB', 'LB', 'RB'].includes(p.slot_pos)) defP.push(e);
+    else if (['DM', 'CM', 'AM'].includes(p.slot_pos)) midP.push(e);
+    else attP.push(e);
+  }
+  const avgAll = sumAll / act.length;
+  let att = attP.length ? attP.reduce((a, b) => a + b, 0) / attP.length : avgAll * 0.9;
+  let mid = midP.length ? midP.reduce((a, b) => a + b, 0) / midP.length : avgAll;
+  let dfn = defP.length ? defP.reduce((a, b) => a + b, 0) / defP.length : avgAll * 0.9;
+  const gk = gkP.length ? gkP[0] : avgAll * 0.6;
+
+  const reds = 11 - act.length;
+  if (reds > 0) {
+    const pen = Math.max(0.55, 1 - reds * 0.13);
+    att *= pen;
+    mid *= pen;
+    dfn *= pen;
+  }
+
+  att *= 1 + team.mentality * 0.045 + (team.tempo - 1) * 0.015 + (team.pressing - 1) * 0.02;
+  dfn *= 1 - team.mentality * 0.04 + (team.pressing - 1) * 0.015;
+  mid *= 1 + (team.pressing - 1) * 0.025;
+
+  if (minute <= team.shout_until_min) {
+    att *= 1 + team.shout_att;
+    dfn *= 1 + team.shout_def;
+  }
+  return [att, mid, dfn, gk];
+}
+
+export function buildTeamMatchState(
+  club_id: number,
+  club_name: string,
+  formation: string,
+  tactics: any,
+  startersRaw: any[],
+  benchRaw: any[],
+  isAway: boolean
+): TeamMatchState {
+  const slots = FORMATIONS[formation] || FORMATIONS['4-3-3'];
+  const starters: PitchPlayer[] = startersRaw.slice(0, 11).map((p, idx) => {
+    const sl = slots[idx] || { label: 'SUB', pos: p.pos, x: 50, y: 50 };
+    return {
+      player_id: p.player_id,
+      name: p.name,
+      pos: p.pos,
+      slot_pos: sl.pos,
+      slot_label: sl.label,
+      base_x: isAway ? 100 - sl.x : sl.x,
+      base_y: isAway ? 100 - sl.y : sl.y,
+      ovr: Math.round(p.ovr),
+      pac: Math.round(p.pac ?? p.ovr),
+      sho: Math.round(p.sho ?? p.ovr),
+      pas: Math.round(p.pas ?? p.ovr),
+      dri: Math.round(p.dri ?? p.ovr),
+      dfn: Math.round(p.def ?? p.ovr),
+      phy: Math.round(p.phy ?? p.ovr),
+      stamina: Number(p.fitness ?? 95),
+      morale: Number(p.morale ?? 75),
+      rating: 6.5,
+      goals: 0,
+      assists: 0,
+      yellow: 0,
+      red: 0,
+      shirt_num: idx + 1,
+    };
+  });
+  return {
+    club_id,
+    club_name,
+    formation,
+    mentality: Number(tactics?.mentality ?? 0),
+    pressing: Number(tactics?.pressing ?? 1),
+    tempo: Number(tactics?.tempo ?? 1),
+    width: Number(tactics?.width ?? 1),
+    starters,
+    bench: [...benchRaw],
+    subs_used: 0,
+    max_subs: 5,
+    shout_att: 0,
+    shout_def: 0,
+    shout_until_min: 0,
+    goals: 0,
+    shots: 0,
+    sot: 0,
+    xg: 0,
+    corners: 0,
+    fouls: 0,
+    poss_ticks: 0,
+  };
+}
+
+function randRange(a: number, b: number) {
+  return a + Math.random() * (b - a);
+}
+
+function pickWeighted<T>(items: T[], weights: number[]): T {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  let r = Math.random() * sum;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+export class LiveMatchSession {
+  match_id: number;
+  save_id: string;
+  competition: string;
+  match_date: string;
+  home: TeamMatchState;
+  away: TeamMatchState;
+  player_side: 'home' | 'away';
+  is_knockout: boolean;
+  minute = 0;
+  finished = false;
+  halftime_paused = false;
+  committed = false;
+  ball_x = 50;
+  ball_y = 50;
+  poss_side: 'home' | 'away' = 'home';
+  momentum = 0;
+  ball_carrier_id: number | null = null;
+  events: any[] = [];
+  goal_scorers: any[] = [];
+  last_event_text = '';
+  last_event_type = 'kickoff';
+
+  constructor(
+    match_id: number,
+    save_id: string,
+    competition: string,
+    match_date: string,
+    home: TeamMatchState,
+    away: TeamMatchState,
+    player_side: 'home' | 'away',
+    is_knockout: boolean
+  ) {
+    this.match_id = match_id;
+    this.save_id = save_id;
+    this.competition = competition;
+    this.match_date = match_date;
+    this.home = home;
+    this.away = away;
+    this.player_side = player_side;
+    this.is_knockout = is_knockout;
+    this.last_event_text = `主裁判吹响开场哨！${home.club_name} 主场迎战 ${away.club_name}！`;
+    this.events.push({ minute: 0, type: 'kickoff', side: 'home', text: this.last_event_text });
+  }
+
+  private pickPlayer(players: PitchPlayer[], roleW: Record<string, number>, stat: keyof PitchPlayer): PitchPlayer {
+    const ws = players.map((p) => (roleW[p.slot_pos] ?? 1.0) * Math.max(10, Number(p[stat] ?? p.ovr)));
+    return pickWeighted(players, ws);
+  }
+
+  private aiManage(team: TeamMatchState, opp: TeamMatchState) {
+    const side: 'home' | 'away' = team === this.home ? 'home' : 'away';
+    if (this.minute >= 58 && team.subs_used < 4 && team.bench.length > 0) {
+      const cands = team.starters.filter((p) => p.red === 0 && p.slot_pos !== 'GK');
+      cands.sort((a, b) => a.stamina + (a.rating - 6) * 18 - (b.stamina + (b.rating - 6) * 18));
+      const outP = cands[0];
+      if (outP && (outP.stamina < 66 || (this.minute >= 72 && outP.stamina < 75))) {
+        let bestB = team.bench[0];
+        let bestSc = -1;
+        for (const b of team.bench) {
+          const sc = posFit(b.pos, outP.slot_pos) * b.ovr;
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestB = b;
+          }
+        }
+        if (bestB && posFit(bestB.pos, outP.slot_pos) >= 0.72) {
+          this.makeSubstitution(side, outP.player_id, bestB.player_id);
+        }
+      }
+    }
+    if (this.minute >= 70) {
+      const diff = team.goals - opp.goals;
+      if (diff < 0) {
+        team.mentality = Math.min(2, Math.max(1, team.mentality + 1));
+        team.pressing = 2;
+      } else if (diff > 0 && this.minute >= 80) {
+        team.mentality = Math.max(-2, Math.min(-1, team.mentality - 1));
+      }
+    }
+  }
+
+  updateTactics(side: 'home' | 'away', formation: string | undefined, mentality: number, pressing: number, tempo: number, width: number) {
+    const team = side === 'home' ? this.home : this.away;
+    const isAway = side === 'away';
+    team.mentality = Math.max(-2, Math.min(2, Math.round(mentality)));
+    team.pressing = Math.max(0, Math.min(2, Math.round(pressing)));
+    team.tempo = Math.max(0, Math.min(2, Math.round(tempo)));
+    team.width = Math.max(0, Math.min(2, Math.round(width)));
+    if (formation && FORMATIONS[formation] && formation !== team.formation) {
+      team.formation = formation;
+      const slots = FORMATIONS[formation];
+      team.starters.slice(0, 11).forEach((p, idx) => {
+        const sl = slots[idx];
+        p.slot_label = sl.label;
+        p.slot_pos = sl.pos;
+        p.base_x = isAway ? 100 - sl.x : sl.x;
+        p.base_y = isAway ? 100 - sl.y : sl.y;
+      });
+      this.events.push({
+        minute: this.minute,
+        type: 'tactic',
+        side,
+        text: `${team.club_name} 临场变阵为 ${formation}（${MENTALITY_LABELS[team.mentality]}）！`,
+      });
+    }
+  }
+
+  applyShout(side: 'home' | 'away', key: string) {
+    const team = side === 'home' ? this.home : this.away;
+    const [label, attB, defB, msg] = SHOUT_EFFECTS[key] || SHOUT_EFFECTS.encourage;
+    team.shout_att = attB;
+    team.shout_def = defB;
+    team.shout_until_min = this.minute + 12;
+    team.starters.forEach((p) => {
+      if (p.red === 0) p.morale = Math.min(99, p.morale + 4);
+    });
+    this.events.push({ minute: this.minute, type: 'shout', side, text: `【场边喊话·${label}】${msg}` });
+  }
+
+  makeSubstitution(side: 'home' | 'away', outPid: number, inPid: number): boolean {
+    const team = side === 'home' ? this.home : this.away;
+    if (team.subs_used >= team.max_subs) return false;
+    const outIdx = team.starters.findIndex((p) => p.player_id === outPid && p.red === 0);
+    const inIdx = team.bench.findIndex((b) => b.player_id === inPid);
+    if (outIdx < 0 || inIdx < 0) return false;
+    const outP = team.starters[outIdx];
+    const inRaw = team.bench.splice(inIdx, 1)[0];
+    const newP: PitchPlayer = {
+      player_id: inRaw.player_id,
+      name: inRaw.name,
+      pos: inRaw.pos,
+      slot_pos: outP.slot_pos,
+      slot_label: outP.slot_label,
+      base_x: outP.base_x,
+      base_y: outP.base_y,
+      ovr: Math.round(inRaw.ovr),
+      pac: Math.round(inRaw.pac ?? inRaw.ovr),
+      sho: Math.round(inRaw.sho ?? inRaw.ovr),
+      pas: Math.round(inRaw.pas ?? inRaw.ovr),
+      dri: Math.round(inRaw.dri ?? inRaw.ovr),
+      dfn: Math.round(inRaw.def ?? inRaw.ovr),
+      phy: Math.round(inRaw.phy ?? inRaw.ovr),
+      stamina: Math.min(100, Number(inRaw.fitness ?? 96)),
+      morale: Number(inRaw.morale ?? 78),
+      rating: 6.5,
+      goals: 0,
+      assists: 0,
+      yellow: 0,
+      red: 0,
+      shirt_num: 12 + team.subs_used,
+    };
+    team.starters[outIdx] = newP;
+    team.subs_used += 1;
+    this.events.push({
+      minute: this.minute,
+      type: 'sub',
+      side,
+      text: `🔄 ${team.club_name} 换人调整：${newP.name} 替补登场，换下 ${outP.name}。`,
+    });
+    return true;
+  }
+
+  stepMinute(): any {
+    if (this.finished) return this.getState();
+    this.minute += 1;
+
+    if (this.player_side === 'home') this.aiManage(this.away, this.home);
+    else this.aiManage(this.home, this.away);
+
+    for (const team of [this.home, this.away]) {
+      const drain = 0.28 + team.pressing * 0.08 + Math.max(0, team.tempo) * 0.04;
+      for (const p of team.starters) {
+        if (p.red > 0) continue;
+        if (p.slot_pos === 'GK') p.stamina = Math.max(65, p.stamina - 0.08);
+        else {
+          const phySave = Math.max(0.7, 1.25 - p.phy / 160);
+          p.stamina = Math.max(22, p.stamina - drain * phySave * randRange(0.85, 1.15));
+        }
+      }
+    }
+
+    if (this.minute === 45 && !this.halftime_paused) {
+      this.halftime_paused = true;
+      this.ball_x = 50;
+      this.ball_y = 50;
+      this.last_event_type = 'halftime';
+      this.last_event_text = `半场结束！${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`;
+      this.events.push({ minute: 45, type: 'halftime', side: 'neutral', text: this.last_event_text });
+      for (const team of [this.home, this.away]) {
+        team.starters.forEach((p) => {
+          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 5.5);
+        });
+      }
+      return this.getState();
+    }
+
+    let [hAtt, hMid, hDef, hGk] = strengthProfile(this.home, this.minute);
+    const [aAtt, aMid, aDef, aGk] = strengthProfile(this.away, this.minute);
+    hAtt *= 1.025;
+    hMid *= 1.025;
+    hDef *= 1.02;
+
+    const homePossProb = Math.max(0.24, Math.min(0.76, 1 / (1 + Math.exp(-(hMid - aMid) / 8.5))));
+    let attTeam: TeamMatchState;
+    let defTeam: TeamMatchState;
+    let attStr: number;
+    let defStr: number;
+    let gkStr: number;
+    let attackDir: number;
+
+    if (Math.random() < homePossProb) {
+      this.poss_side = 'home';
+      attTeam = this.home;
+      defTeam = this.away;
+      attStr = hAtt;
+      defStr = aDef;
+      gkStr = aGk;
+      this.home.poss_ticks += 1;
+      this.momentum = Math.min(100, this.momentum * 0.85 + 8);
+      attackDir = 1;
+    } else {
+      this.poss_side = 'away';
+      attTeam = this.away;
+      defTeam = this.home;
+      attStr = aAtt;
+      defStr = hDef;
+      gkStr = hGk;
+      this.away.poss_ticks += 1;
+      this.momentum = Math.max(-100, this.momentum * 0.85 - 8);
+      attackDir = -1;
+    }
+
+    const attPlayers = attTeam.starters.filter((p) => p.red === 0);
+    const defPlayers = defTeam.starters.filter((p) => p.red === 0);
+
+    const tempoBoost = 1 + (attTeam.tempo - 1) * 0.08 + attTeam.mentality * 0.05;
+    const edge = (attStr - defStr) / 16;
+    const chanceProb = Math.max(0.06, Math.min(0.24, (0.125 + edge * 0.042) * tempoBoost));
+    const foulProb = 0.045 + defTeam.pressing * 0.012;
+
+    const roll = Math.random();
+    let eventType = 'buildup';
+    let eventText = '';
+
+    if (roll < chanceProb && attPlayers.length) {
+      const shooter = this.pickPlayer(
+        attPlayers,
+        { ST: 4.2, LW: 2.8, RW: 2.8, AM: 2.5, CM: 1.4, DM: 0.6, LB: 0.5, RB: 0.5, CB: 0.4, GK: 0 },
+        'sho'
+      );
+      const assCands = attPlayers.filter((p) => p.player_id !== shooter.player_id && p.slot_pos !== 'GK');
+      const assister = assCands.length
+        ? this.pickPlayer(assCands, { AM: 3.2, CM: 2.8, LW: 2.6, RW: 2.6, LB: 1.8, RB: 1.8, DM: 1.5, ST: 1.3, CB: 0.6 }, 'pas')
+        : shooter;
+
+      this.ball_carrier_id = shooter.player_id;
+      this.ball_x = attackDir > 0 ? 87 : 13;
+      this.ball_y = randRange(28, 72);
+
+      attTeam.shots += 1;
+      const shotQ = Math.max(0.04, Math.min(0.5, 0.12 + (shooter.sho - gkStr) * 0.0045 + (attStr - defStr) * 0.005 + randRange(-0.04, 0.08)));
+      attTeam.xg += shotQ;
+
+      const onTargetProb = Math.max(0.28, Math.min(0.66, 0.42 + (shooter.sho - 70) * 0.006));
+      if (Math.random() < onTargetProb) {
+        attTeam.sot += 1;
+        const goalProb = Math.max(0.07, Math.min(0.36, shotQ * 1.08 * (1 - (gkStr - 75) * 0.01)));
+        if (Math.random() < goalProb) {
+          attTeam.goals += 1;
+          shooter.goals += 1;
+          shooter.rating = Math.min(10, shooter.rating + 1.1);
+          if (assister && assister.player_id !== shooter.player_id) {
+            assister.assists += 1;
+            assister.rating = Math.min(10, assister.rating + 0.6);
+          }
+          defPlayers.forEach((dp) => {
+            if (dp.slot_pos === 'GK' || dp.slot_pos === 'CB') dp.rating = Math.max(4.2, dp.rating - 0.35);
+          });
+          this.ball_x = attackDir > 0 ? 97.5 : 2.5;
+          this.ball_y = randRange(44, 56);
+          eventType = 'goal';
+          const assistTxt = assister && assister.player_id !== shooter.player_id ? `（${assister.name} 送出精准助攻）` : '';
+          eventText = `⚽ 球进了！！第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}！比分 ${this.home.goals}-${this.away.goals}！`;
+          this.goal_scorers.push({
+            minute: this.minute,
+            side: this.poss_side,
+            club_id: attTeam.club_id,
+            player_id: shooter.player_id,
+            player_name: shooter.name,
+          });
+          this.momentum = this.poss_side === 'home' ? 70 : -70;
+        } else {
+          const gk = defPlayers.find((p) => p.slot_pos === 'GK') || defPlayers[0];
+          if (gk) gk.rating = Math.min(9.8, gk.rating + 0.35);
+          shooter.rating = Math.min(9.5, shooter.rating + 0.1);
+          if (Math.random() < 0.42) {
+            attTeam.corners += 1;
+            eventType = 'corner';
+            eventText = `🧤 ${shooter.name} 禁区内劲射，被 ${defTeam.club_name} 门将 ${gk?.name || '门将'} 飞身扑出底线，获得角球！`;
+          } else {
+            eventType = 'shot_saved';
+            eventText = `🧤 ${shooter.name} 尝试一脚射门，${gk?.name || '门将'} 反应神速将球稳稳没收。`;
+          }
+        }
+      } else {
+        eventType = 'shot_missed';
+        eventText = `💨 ${assister.name} 传球找到 ${shooter.name}，后者起脚打门稍稍偏出立柱！`;
+      }
+    } else if (roll < chanceProb + foulProb && defPlayers.length) {
+      const fouler = this.pickPlayer(defPlayers, { CB: 2.5, DM: 2.6, LB: 2.0, RB: 2.0, CM: 1.8, ST: 0.8 }, 'phy');
+      defTeam.fouls += 1;
+      this.ball_x = randRange(30, 70);
+      this.ball_y = randRange(18, 82);
+      this.ball_carrier_id = fouler.player_id;
+      const cr = Math.random();
+      if (cr < 0.24) {
+        fouler.yellow += 1;
+        fouler.rating = Math.max(4, fouler.rating - 0.35);
+        if (fouler.yellow >= 2) {
+          fouler.red = 1;
+          fouler.rating = Math.max(3.5, fouler.rating - 1.2);
+          eventType = 'red';
+          eventText = `🟥 两黄变一红！${defTeam.club_name} 的 ${fouler.name} 被罚出场！`;
+        } else {
+          eventType = 'yellow';
+          eventText = `🟨 ${defTeam.club_name} 的 ${fouler.name} 战术犯规拉人，吃到一张黄牌。`;
+        }
+      } else if (cr < 0.265) {
+        fouler.red = 1;
+        fouler.rating = Math.max(3.5, fouler.rating - 1.5);
+        eventType = 'red';
+        eventText = `🟥 严重犯规！主裁判直接向 ${defTeam.club_name} 的 ${fouler.name} 出示红牌！`;
+      } else {
+        eventType = 'foul';
+        eventText = `哨响，${fouler.name} 中场拼抢犯规，${attTeam.club_name} 获得任意球。`;
+      }
+    } else if (attPlayers.length) {
+      const carrier = this.pickPlayer(attPlayers, { CM: 3.0, DM: 2.5, AM: 2.4, LW: 2.0, RW: 2.0, LB: 1.6, RB: 1.6, CB: 1.5, ST: 1.2 }, 'pas');
+      this.ball_carrier_id = carrier.player_id;
+      this.ball_x = attackDir > 0 ? randRange(38, 76) : randRange(24, 62);
+      this.ball_y = randRange(15, 85);
+      carrier.rating = Math.min(9.2, carrier.rating + randRange(-0.02, 0.04));
+    }
+
+    if (eventText) {
+      this.last_event_text = eventText;
+      this.last_event_type = eventType;
+      this.events.push({ minute: this.minute, type: eventType, side: this.poss_side, text: eventText });
+    }
+
+    if (this.minute >= 90) {
+      if (this.is_knockout && this.home.goals === this.away.goals) {
+        let hp = 3 + Math.floor(Math.random() * 3);
+        let ap = 3 + Math.floor(Math.random() * 3);
+        while (hp === ap) {
+          hp += Math.random() < 0.5 ? 1 : 0;
+          ap += Math.random() < 0.5 ? 1 : 0;
+        }
+        if (hp > ap) this.home.goals += 1;
+        else this.away.goals += 1;
+        const wn = hp > ap ? this.home.club_name : this.away.club_name;
+        this.events.push({
+          minute: 90,
+          type: 'fulltime',
+          side: 'neutral',
+          text: `🎯 常规时间战平！点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 惊险晋级！`,
+        });
+      } else {
+        this.events.push({
+          minute: 90,
+          type: 'fulltime',
+          side: 'neutral',
+          text: `⏱️ 全场比赛结束！${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
+        });
+      }
+      this.finished = true;
+      this.last_event_type = 'fulltime';
+      this.last_event_text = this.events[this.events.length - 1].text;
+    }
+
+    return this.getState();
+  }
+
+  private coords(team: TeamMatchState, isAway: boolean, hasBall: boolean) {
+    const dir = isAway ? -1 : 1;
+    const mentShift = team.mentality * 4.2 * dir;
+    const pressShift = (team.pressing - 1) * 3.0 * dir * (hasBall ? 0.5 : 1);
+    const widthScale = team.width === 0 ? 0.88 : team.width === 2 ? 1.12 : 1.0;
+
+    return team.starters
+      .filter((p) => p.red === 0)
+      .map((p) => {
+        let px: number;
+        let py: number;
+        if (p.slot_pos === 'GK') {
+          px = p.base_x + (this.ball_x - 50) * 0.08;
+          py = 50 + (this.ball_y - 50) * 0.22;
+        } else {
+          const pullX = (this.ball_x - 50) * (hasBall ? 0.46 : 0.42);
+          const pullY = (this.ball_y - 50) * 0.3;
+          px = p.base_x + pullX + mentShift + pressShift + randRange(-1.4, 1.4);
+          py = 50 + (p.base_y - 50) * widthScale + pullY + randRange(-1.5, 1.5);
+          if (p.player_id === this.ball_carrier_id) {
+            px = this.ball_x;
+            py = this.ball_y;
+          }
+        }
+        px = Math.max(4, Math.min(96, px));
+        py = Math.max(5, Math.min(95, py));
+        return {
+          player_id: p.player_id,
+          name: p.name,
+          pos: p.pos,
+          slot_label: p.slot_label,
+          ovr: p.ovr,
+          stamina: Math.round(p.stamina * 10) / 10,
+          rating: Math.round(p.rating * 10) / 10,
+          goals: p.goals,
+          assists: p.assists,
+          yellow: p.yellow,
+          red: p.red,
+          shirt_num: p.shirt_num,
+          x: Math.round(px * 10) / 10,
+          y: Math.round(py * 10) / 10,
+        };
+      });
+  }
+
+  getState() {
+    const tot = Math.max(1, this.home.poss_ticks + this.away.poss_ticks);
+    const hPoss = Math.round((100 * this.home.poss_ticks) / tot);
+    return {
+      match_id: this.match_id,
+      competition: this.competition,
+      match_date: this.match_date,
+      minute: this.minute,
+      finished: this.finished,
+      halftime: this.minute === 45 && this.halftime_paused,
+      player_side: this.player_side,
+      ball: { x: Math.round(this.ball_x * 10) / 10, y: Math.round(this.ball_y * 10) / 10, poss: this.poss_side, carrier_id: this.ball_carrier_id },
+      momentum: Math.round(this.momentum * 10) / 10,
+      last_event_type: this.last_event_type,
+      last_event_text: this.last_event_text,
+      events: this.events.slice(-40),
+      goal_scorers: this.goal_scorers,
+      home: {
+        club_id: this.home.club_id,
+        club_name: this.home.club_name,
+        formation: this.home.formation,
+        mentality: this.home.mentality,
+        pressing: this.home.pressing,
+        tempo: this.home.tempo,
+        width: this.home.width,
+        goals: this.home.goals,
+        shots: this.home.shots,
+        sot: this.home.sot,
+        xg: Math.round(this.home.xg * 100) / 100,
+        corners: this.home.corners,
+        fouls: this.home.fouls,
+        possession: hPoss,
+        subs_used: this.home.subs_used,
+        max_subs: this.home.max_subs,
+        players: this.coords(this.home, false, this.poss_side === 'home'),
+        bench: this.home.bench,
+      },
+      away: {
+        club_id: this.away.club_id,
+        club_name: this.away.club_name,
+        formation: this.away.formation,
+        mentality: this.away.mentality,
+        pressing: this.away.pressing,
+        tempo: this.away.tempo,
+        width: this.away.width,
+        goals: this.away.goals,
+        shots: this.away.shots,
+        sot: this.away.sot,
+        xg: Math.round(this.away.xg * 100) / 100,
+        corners: this.away.corners,
+        fouls: this.away.fouls,
+        possession: 100 - hPoss,
+        subs_used: this.away.subs_used,
+        max_subs: this.away.max_subs,
+        players: this.coords(this.away, true, this.poss_side === 'away'),
+        bench: this.away.bench,
+      },
+    };
+  }
+}
+
+export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false): [number, number] {
+  const diff = homeOvr + 1.8 - awayOvr;
+  const lamH = Math.max(0.35, Math.min(3.6, 1.35 * Math.exp(diff * 0.055)));
+  const lamA = Math.max(0.28, Math.min(3.2, 1.1 * Math.exp(-diff * 0.055)));
+  const pois = (lam: number) => {
+    const L = Math.exp(-lam);
+    let k = 0;
+    let p = 1;
+    while (p > L) {
+      k += 1;
+      p *= Math.random();
+    }
+    return Math.min(7, k - 1);
+  };
+  let hg = pois(lamH);
+  let ag = pois(lamA);
+  if (isKnockout && hg === ag) {
+    if (Math.random() < 0.5 + diff * 0.015) hg += 1;
+    else ag += 1;
+  }
+  return [hg, ag];
+}

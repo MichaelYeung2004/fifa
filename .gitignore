@@ -1,0 +1,14 @@
+# Raw scraped datasets & large binary master SQLite (reproducible via scripts/)
+data_raw/
+data/master.db
+data/saves/
+
+# Node & Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+
+# Python cache
+**/__pycache__/
+*.pyc
+.venv/
+.DS_Store
