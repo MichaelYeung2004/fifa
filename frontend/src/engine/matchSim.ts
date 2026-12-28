@@ -33,6 +33,10 @@ interface PitchPlayer {
   phy: number;
   stamina: number;
   morale: number;
+  age: number;
+  injury_proneness: number;
+  injured_days_added: number;
+  minutes_played: number;
   rating: number;
   goals: number;
   assists: number;
@@ -50,6 +54,7 @@ interface TeamMatchState {
   tempo: number;
   width: number;
   starters: PitchPlayer[];
+  subbed_out: PitchPlayer[];
   bench: any[];
   subs_used: number;
   max_subs: number;
@@ -68,10 +73,27 @@ interface TeamMatchState {
 function effOvr(p: PitchPlayer): number {
   if (p.red > 0) return 0;
   const fit = posFit(p.pos, p.slot_pos);
-  const stamF = 0.68 + 0.32 * Math.min(1, Math.max(0.25, p.stamina / 82));
-  const morF = 0.94 + 0.12 * (p.morale / 100);
+  // Non-linear realistic fatigue curve: 80-100% minimal drop, <65% noticeable drop, <45% sharp drop
+  const st = Math.max(20, Math.min(100, p.stamina));
+  const stamF = st >= 75 ? 0.96 + (st - 75) * 0.0016 : st >= 55 ? 0.85 + (st - 55) * 0.0055 : 0.68 + (st - 20) * 0.0048;
+  // Realistic morale impact: 90+ hot streak (+6%), 75 baseline (1.0), 45 anxious (-7%), 25 rock bottom (-13%)
+  const mor = Math.max(15, Math.min(99, p.morale));
+  const morF = 1 + ((mor - 72) / 100) * 0.25;
   return p.ovr * fit * stamF * morF;
 }
+
+const POS_DRAIN_RATE: Record<string, number> = {
+  GK: 0.065,
+  CB: 0.23,
+  ST: 0.29,
+  AM: 0.33,
+  LW: 0.34,
+  RW: 0.34,
+  DM: 0.35,
+  CM: 0.38,
+  LB: 0.36,
+  RB: 0.36,
+};
 
 function strengthProfile(team: TeamMatchState, minute: number): [number, number, number, number] {
   const act = team.starters.filter((p) => p.red === 0);
@@ -143,6 +165,10 @@ export function buildTeamMatchState(
       phy: Math.round(p.phy ?? p.ovr),
       stamina: Number(p.fitness ?? 95),
       morale: Number(p.morale ?? 75),
+      age: Number(p.age ?? 25),
+      injury_proneness: Number(p.injury_proneness ?? 6),
+      injured_days_added: 0,
+      minutes_played: 0,
       rating: 6.5,
       goals: 0,
       assists: 0,
@@ -160,6 +186,7 @@ export function buildTeamMatchState(
     tempo: Number(tactics?.tempo ?? 1),
     width: Number(tactics?.width ?? 1),
     starters,
+    subbed_out: [],
     bench: [...benchRaw],
     subs_used: 0,
     max_subs: 5,
@@ -325,14 +352,35 @@ export class LiveMatchSession {
 
   applyShout(side: 'home' | 'away', key: string) {
     const team = side === 'home' ? this.home : this.away;
+    const opp = side === 'home' ? this.away : this.home;
+    const diff = team.goals - opp.goals;
     const [label, attB, defB, msg] = SHOUT_EFFECTS[key] || SHOUT_EFFECTS.encourage;
     team.shout_att = attB;
     team.shout_def = defB;
     team.shout_until_min = this.minute + 12;
+    let positiveNote = msg;
     team.starters.forEach((p) => {
-      if (p.red === 0) p.morale = Math.min(99, p.morale + 4);
+      if (p.red > 0) return;
+      let delta = 2;
+      if (key === 'encourage') {
+        delta = diff <= 0 ? 5 : diff >= 2 ? 1 : 3;
+      } else if (key === 'focus') {
+        delta = diff > 0 ? 4 : diff === 0 ? 2 : -1;
+      } else if (key === 'attack') {
+        delta = diff <= 0 ? 4 : 1;
+      } else if (key === 'tighten') {
+        delta = diff > 0 ? 4 : -1;
+      } else if (key === 'berate') {
+        // Berating fires up resilient players when trailing, but rattles already low-morale players!
+        if (diff > 0) delta = -3;
+        else delta = p.morale < 56 ? -4 : 6;
+      }
+      p.morale = Math.max(20, Math.min(99, p.morale + delta));
     });
-    this.events.push({ minute: this.minute, type: 'shout', side, text: `【场边喊话·${label}】${msg}` });
+    if (key === 'berate' && diff > 0) {
+      positiveNote = '球队领先时遭遇严厉训斥，部分球员显得有些困惑和不满。';
+    }
+    this.events.push({ minute: this.minute, type: 'shout', side, text: `【场边喊话·${label}】${positiveNote}` });
   }
 
   makeSubstitution(side: 'home' | 'away', outPid: number, inPid: number): boolean {
@@ -360,6 +408,10 @@ export class LiveMatchSession {
       phy: Math.round(inRaw.phy ?? inRaw.ovr),
       stamina: Math.min(100, Number(inRaw.fitness ?? 96)),
       morale: Number(inRaw.morale ?? 78),
+      age: Number(inRaw.age ?? 24),
+      injury_proneness: Number(inRaw.injury_proneness ?? 6),
+      injured_days_added: 0,
+      minutes_played: 0,
       rating: 6.5,
       goals: 0,
       assists: 0,
@@ -367,6 +419,7 @@ export class LiveMatchSession {
       red: 0,
       shirt_num: 12 + team.subs_used,
     };
+    team.subbed_out.push(outP);
     team.starters[outIdx] = newP;
     team.subs_used += 1;
     this.events.push({
@@ -392,13 +445,49 @@ export class LiveMatchSession {
     }
 
     for (const team of [this.home, this.away]) {
-      const drain = 0.28 + team.pressing * 0.08 + Math.max(0, team.tempo) * 0.04;
+      const side: 'home' | 'away' = team === this.home ? 'home' : 'away';
+      const pressMult = team.pressing === 0 ? 0.85 : team.pressing === 2 ? 1.24 : 1.0;
+      const tempoMult = team.tempo === 0 ? 0.92 : team.tempo === 2 ? 1.12 : 1.0;
+      const mentMult = 1 + Math.max(0, team.mentality) * 0.05;
       for (const p of team.starters) {
         if (p.red > 0) continue;
-        if (p.slot_pos === 'GK') p.stamina = Math.max(65, p.stamina - 0.08);
-        else {
-          const phySave = Math.max(0.7, 1.25 - p.phy / 160);
-          p.stamina = Math.max(22, p.stamina - drain * phySave * randRange(0.85, 1.15));
+        p.minutes_played += 1;
+        const basePosDrain = POS_DRAIN_RATE[p.slot_pos] ?? 0.31;
+        if (p.slot_pos === 'GK') {
+          p.stamina = Math.max(70, p.stamina - basePosDrain * randRange(0.85, 1.15));
+        } else {
+          const phySave = Math.max(0.72, 1.28 - p.phy / 155);
+          const ageFatigue = p.age >= 32 && this.minute > 62 ? 1.18 : p.age <= 22 ? 0.94 : 1.0;
+          const drain = basePosDrain * pressMult * tempoMult * mentMult * phySave * ageFatigue;
+          p.stamina = Math.max(18, p.stamina - drain * randRange(0.85, 1.15));
+
+          // Realistic fatigue-induced muscle injury risk when pushing exhausted players (<44% stamina)
+          if (p.stamina < 44 && p.injured_days_added === 0 && this.minute >= 35) {
+            const exhaustRisk = (44 - p.stamina) * 0.00035 * (p.injury_proneness / 7);
+            if (Math.random() < exhaustRisk) {
+              p.injured_days_added = 7 + Math.floor(Math.random() * 14);
+              p.morale = Math.max(25, p.morale - 6);
+              this.events.push({
+                minute: this.minute,
+                type: 'injury',
+                side,
+                text: `【伤病】${team.club_name} 的 ${p.name} 体能透支导致肌肉拉伤，预计缺阵 ${p.injured_days_added} 天。`,
+              });
+              // Auto-replace injured player if bench & subs available
+              if (team.subs_used < team.max_subs && team.bench.length > 0) {
+                let bestB = team.bench[0];
+                let bestSc = -1;
+                for (const b of team.bench) {
+                  const sc = posFit(b.pos, p.slot_pos) * b.ovr;
+                  if (sc > bestSc) {
+                    bestSc = sc;
+                    bestB = b;
+                  }
+                }
+                if (bestB) this.makeSubstitution(side, p.player_id, bestB.player_id);
+              }
+            }
+          }
         }
       }
     }
@@ -482,7 +571,7 @@ export class LiveMatchSession {
       this.ball_y = randRange(28, 72);
 
       attTeam.shots += 1;
-      const shotQ = Math.max(0.04, Math.min(0.5, 0.12 + (shooter.sho - gkStr) * 0.0045 + (attStr - defStr) * 0.005 + randRange(-0.04, 0.08)));
+      const shotQ = Math.max(0.04, Math.min(0.52, 0.12 + (shooter.sho - gkStr) * 0.0045 + (attStr - defStr) * 0.005 + ((shooter.morale - 72) * 0.0008) + randRange(-0.04, 0.08)));
       attTeam.xg += shotQ;
 
       const onTargetProb = Math.max(0.28, Math.min(0.66, 0.42 + (shooter.sho - 70) * 0.006));
@@ -638,6 +727,7 @@ export class LiveMatchSession {
           slot_label: p.slot_label,
           ovr: p.ovr,
           stamina: Math.round(p.stamina * 10) / 10,
+          morale: Math.round(p.morale),
           rating: Math.round(p.rating * 10) / 10,
           goals: p.goals,
           assists: p.assists,

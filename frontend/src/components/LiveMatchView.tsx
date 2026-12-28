@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy
 } from 'lucide-react';
-import { api, compLabel, shortPlayerName } from '../api';
+import { api, compLabel, fitnessStatus, moraleStatus, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
@@ -170,6 +170,15 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
               ctx.fillRect(px - tw / 2, labelY, tw, 12);
               ctx.fillStyle = '#FFFFFF';
               ctx.fillText(shortName, px, labelY + 6.5);
+
+              // Mini stamina bar under/over name pill
+              const stamPct = Math.max(0.08, Math.min(1, (p.stamina ?? 90) / 100));
+              const barW = 24;
+              const barY = isAwayTeam ? labelY - 3.5 : labelY + 13;
+              ctx.fillStyle = 'rgba(15,23,42,0.55)';
+              ctx.fillRect(px - barW / 2, barY, barW, 2.5);
+              ctx.fillStyle = stamPct >= 0.72 ? '#22C55E' : stamPct >= 0.55 ? '#F59E0B' : '#EF4444';
+              ctx.fillRect(px - barW / 2, barY, barW * stamPct, 2.5);
             }
           };
 
@@ -491,8 +500,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                           <span className="font-mono text-[10px] text-slate-400 mr-1.5">{p.slot_label}</span>
                           {p.name}
                         </span>
-                        <span className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className={`font-bold ${p.stamina < 60 ? 'text-rose-600' : 'text-emerald-700'}`}>{Math.round(p.stamina)}%</span>
+                        <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                          <span className={`font-bold ${fitnessStatus(p.stamina).textCls}`}>{Math.round(p.stamina)}%</span>
+                          <span className={`text-[10px] px-1 py-0.2 rounded border ${moraleStatus(p.morale ?? 75).badgeCls}`}>
+                            {moraleStatus(p.morale ?? 75).label}
+                          </span>
                           <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 font-bold">{p.rating}</span>
                         </span>
                       </button>
@@ -513,7 +525,12 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                           <span className="font-mono text-[10px] text-slate-400 mr-1.5">{b.pos}</span>
                           {b.name}
                         </span>
-                        <span className="font-bold text-emerald-700 tabular-nums">能力 {b.ovr}</span>
+                        <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                          <span className={`text-[10px] font-semibold ${fitnessStatus(b.fitness ?? 95).textCls}`}>
+                            体力 {Math.round(b.fitness ?? 95)}%
+                          </span>
+                          <span className="font-bold text-emerald-700">能力 {b.ovr}</span>
+                        </span>
                       </button>
                     ))}
                   </div>

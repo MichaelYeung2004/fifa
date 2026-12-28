@@ -449,11 +449,17 @@ function aiAutoManageLineup(save: any, clubId: number) {
   if (!club) return ensureClubLineup(save, clubId);
   const formation = club.formation || '4-3-3';
   const squad = save.players.filter((p: any) => p.club_id === clubId && !p.retired);
-  // Weight OVR slightly by current fitness so exhausted players rotate smartly
-  const weighted = squad.map((p: any) => ({
-    ...p,
-    ovr: p.injured_days > 0 ? 1 : Math.round(p.ovr * (p.fitness < 64 ? 0.88 : p.fitness < 75 ? 0.95 : 1.0)),
-  }));
+  // Realistic fatigue & morale rotation: rest exhausted players (<72% fitness) when close subs exist
+  const weighted = squad.map((p: any) => {
+    const f = p.fitness ?? 95;
+    const m = p.morale ?? 75;
+    const fitW = f < 60 ? 0.78 : f < 72 ? 0.89 : f < 80 ? 0.96 : 1.0;
+    const morW = m < 45 ? 0.94 : m >= 85 ? 1.02 : 1.0;
+    return {
+      ...p,
+      ovr: p.injured_days > 0 ? 1 : Math.round(p.ovr * fitW * morW),
+    };
+  });
   const picked = autoPickLineup(weighted, formation);
   club.lineup = { starters: picked.starters, bench: picked.bench };
   return ensureClubLineup(save, clubId);
@@ -774,6 +780,38 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
   if (EURO_META[m.competition] || m.competition === 'CUP' || m.competition === 'LCUP') recordFinalTrophy(save, m);
 }
 
+function applyDailyRecovery(save: any, curDate: string) {
+  const myCid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const plan = save.training_plan || { team_focus: 'balanced', intensity: 'normal', coach_level: 3 };
+  const focusMod = plan.team_focus === 'recovery' ? 3.2 : plan.team_focus === 'physical' ? -1.4 : 0;
+  const intMod = plan.intensity === 'light' ? 2.2 : plan.intensity === 'high' ? -2.2 : 0;
+
+  for (const p of save.players) {
+    if (p.retired) continue;
+    if (p.injured_days > 0) {
+      p.injured_days = Math.max(0, p.injured_days - 1);
+      if (p.injured_days === 0) {
+        p.fitness = Math.max(76, Math.min(86, p.fitness ?? 78));
+        p.morale = Math.min(99, (p.morale ?? 70) + 5);
+        if (p.club_id === myCid) {
+          p.morale_reason = '伤愈复出，重返训练场';
+          addInbox(save, curDate, 'medical', `伤愈复出：${p.name} 恢复合练`, `${p.name} 已完成康复训练，现可随时出场比赛（当前体能 ${Math.round(p.fitness)}%）。`);
+        }
+      }
+      continue;
+    }
+
+    const age = season - p.birth_year;
+    const ageMult = age <= 23 ? 1.15 : age <= 29 ? 1.0 : age <= 33 ? 0.82 : 0.68;
+    const phyMult = 0.86 + ((p.phy ?? 70) / 100) * 0.28;
+    const baseGain = 9.5 * ageMult * phyMult;
+    const mod = p.club_id === myCid ? focusMod + intMod : 0;
+    const dailyGain = Math.max(3.5, baseGain + mod);
+    p.fitness = Math.min(100, Math.round(((p.fitness ?? 95) + dailyGain) * 10) / 10);
+  }
+}
+
 function applyWeeklyTraining(save: any, curDate: string) {
   if ((save.meta.game_mode || 'pro') === 'beginner') {
     aiAutoManageTraining(save);
@@ -783,23 +821,49 @@ function applyWeeklyTraining(save: any, curDate: string) {
   const plan = save.training_plan || { team_focus: 'balanced', intensity: 'normal', coach_level: 3 };
   const focus = TRAINING_FOCUSES[plan.team_focus] || TRAINING_FOCUSES.balanced;
   const intMult = plan.intensity === 'light' ? 0.65 : plan.intensity === 'high' ? 1.42 : 1.0;
-  const fatMult = plan.intensity === 'light' ? 0.5 : plan.intensity === 'high' ? 1.55 : 1.0;
   const month = Number(curDate.slice(5, 7));
+
+  // Compute club standing baseline for realistic weekly morale drift
+  const myClub = save.clubs[String(myCid)];
+  const standings = myClub ? computeStandings(save, myClub.league_code, season) : [];
+  const myRow = standings.find((r) => r.club_id === myCid);
+  const totalT = Math.max(18, standings.length);
+  let clubBaseline = 74;
+  if (myRow && myRow.p >= 3) {
+    if (myRow.rank <= 2) clubBaseline = 82;
+    else if (myRow.rank <= 5) clubBaseline = 77;
+    else if (myRow.rank > totalT - 3) clubBaseline = 60;
+    else if (myRow.rank > totalT - 6) clubBaseline = 67;
+  }
 
   for (const p of save.players) {
     if (p.retired) continue;
-    if (p.injured_days > 0) p.injured_days = Math.max(0, p.injured_days - 7);
-    if (p.club_id !== myCid) {
-      p.fitness = Math.min(100, (p.fitness ?? 95) + 14);
-      continue;
-    }
+    if (p.club_id !== myCid) continue;
     const age = season - p.birth_year;
-    p.fitness = Math.max(55, Math.min(100, (p.fitness ?? 95) + (16 - 7.5 * focus.fatigue * fatMult)));
-    if (p.injured_days === 0 && plan.intensity === 'high' && p.fitness < 72) {
-      if (Math.random() < 0.015 * ((p.injury_proneness || 6) / 8)) {
-        p.injured_days = 10 + Math.floor(Math.random() * 18);
-        addInbox(save, curDate, 'medical', `训练伤病：${p.name} 肌肉拉伤`, `由于高强度训练负荷过大，${p.name} 拉伤预计缺阵 ${p.injured_days} 天。`);
+
+    // High-intensity training muscle strain risk if tired
+    if (p.injured_days === 0 && plan.intensity === 'high' && (p.fitness ?? 95) < 74) {
+      if (Math.random() < 0.022 * ((p.injury_proneness || 6) / 7)) {
+        p.injured_days = 10 + Math.floor(Math.random() * 16);
+        p.morale = Math.max(25, (p.morale ?? 75) - 6);
+        p.morale_reason = '高强度训练拉伤，正在恢复';
+        addInbox(save, curDate, 'medical', `训练伤病：${p.name} 肌肉拉伤`, `由于高强度训练负荷过大且体能未恢复，${p.name} 拉伤预计缺阵 ${p.injured_days} 天。`);
       }
+    }
+
+    // Gentle weekly morale mean reversion toward personal baseline
+    const targetMorale =
+      p.injured_days > 0
+        ? 58
+        : p.transfer_listed
+        ? 52
+        : (p.missed_matches || 0) >= 3
+        ? 55
+        : clubBaseline;
+    const curM = p.morale ?? 75;
+    p.morale = Math.max(20, Math.min(99, Math.round(curM + (targetMorale - curM) * 0.14)));
+    if (!p.morale_reason) {
+      p.morale_reason = p.morale >= 84 ? '球队战绩出色，士气高涨' : p.morale >= 68 ? '心态平稳，专注训练' : '期待用表现赢得更多信心';
     }
 
     const headroom = Math.max(0, p.potential - p.ovr);
@@ -810,9 +874,9 @@ function applyWeeklyTraining(save: any, curDate: string) {
       let ageF = age <= 21 ? 1.45 : age <= 26 ? 1.0 : age <= 30 ? 0.45 : -0.15;
       if (plan.team_focus === 'youth' && age <= 21) ageF *= 1.4;
       const perfF = (avgRat - 6.5) * 0.14;
-      const morF = ((p.morale ?? 75) - 70) / 180;
+      const morF = ((p.morale ?? 75) - 70) / 140;
       const ptB = p.season_apps >= 5 ? 0.05 : age <= 23 && !p.is_youth && month >= 11 ? -0.03 : 0;
-      let raw = 0.045 * ageF * focus.growth * intMult + perfF * 0.25 + morF * 0.05 + ptB + (ind ? 0.06 : 0);
+      let raw = 0.045 * ageF * focus.growth * intMult + perfF * 0.25 + morF * 0.07 + ptB + (ind ? 0.06 : 0);
       if (p.dynamic_delta >= 6.5 && raw > 0) raw *= 0.2;
       else if (headroom <= 0 && raw > 0) raw *= 0.35;
       wDelta = Math.max(-0.18, Math.min(0.24, raw));
@@ -1064,8 +1128,10 @@ export const localApi = {
         market_value: mv,
         wage: calcWage(mv, ovr),
         contract_until: season + 2 + (pid % 4),
-        fitness: 96,
-        morale: 76,
+        fitness: 93 + (pid % 7),
+        morale: Math.max(66, Math.min(84, 72 + (pid % 11) - 3 + (s[2] ? 3 : 0))),
+        morale_reason: s[2] ? '渴望证明自己，冲击一线队' : '赛季备战状态良好',
+        missed_matches: 0,
         injured_days: 0,
         transfer_listed: 0,
         loan_parent_club_id: 0,
@@ -1281,6 +1347,8 @@ export const localApi = {
         total: mySquad.length,
         youth_cnt: youthCnt,
         injured_cnt: mySquad.filter((p: any) => p.injured_days > 0).length,
+        tired_cnt: first.filter((p: any) => !p.injured_days && (p.fitness ?? 95) < 75).length,
+        unhappy_cnt: first.filter((p: any) => (p.morale ?? 75) < 55).length,
         weekly_wages: mySquad.reduce((s: number, p: any) => s + p.wage, 0),
         avg_ovr: first.length ? first.reduce((s: number, p: any) => s + p.ovr, 0) / first.length : 70,
         avg_morale: first.length ? first.reduce((s: number, p: any) => s + p.morale, 0) / first.length : 75,
@@ -1365,7 +1433,8 @@ export const localApi = {
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid);
     if (!p) throw new Error('球员不在本队');
     p.is_youth = 0;
-    p.morale = Math.min(99, p.morale + 8);
+    p.morale = Math.min(99, (p.morale ?? 75) + 8);
+    p.morale_reason = '刚获提拔升入一线队，斗志昂扬';
     addInbox(save, save.meta.current_date, 'youth', `青训提拔：${p.name} 进入一线队`, `${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）正式升入一线队！`);
     await persistSave(save);
     return { ok: true };
@@ -1377,6 +1446,13 @@ export const localApi = {
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid);
     if (!p) throw new Error('球员不在本队');
     p.transfer_listed = p.transfer_listed ? 0 : 1;
+    if (p.transfer_listed) {
+      p.morale = Math.max(25, (p.morale ?? 75) - 10);
+      p.morale_reason = '被俱乐部挂牌出售，情绪低落';
+    } else {
+      p.morale = Math.min(95, (p.morale ?? 65) + 6);
+      p.morale_reason = '俱乐部撤销挂牌，重获信任';
+    }
     await persistSave(save);
     return { transfer_listed: p.transfer_listed };
   },
@@ -1969,6 +2045,8 @@ export const localApi = {
         advanceAllCups(save, season);
       }
 
+      applyDailyRecovery(save, curDate);
+
       if (dayOfWeek(curDate) === 1) {
         applyWeeklyTraining(save, curDate);
         maybeGenerateAiOffer(save, curDate);
@@ -2007,8 +2085,10 @@ export const localApi = {
     const a = m.away_club_id === cid && (isBeginner || aiCoachBoth)
       ? aiAutoManageLineup(save, m.away_club_id)
       : ensureClubLineup(save, m.away_club_id);
-    const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, h.starters, h.bench, false);
-    const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, a.starters, a.bench, true);
+    const season = Number(save.meta.current_season);
+    const withAge = (arr: any[]) => arr.map((p: any) => ({ ...p, age: season - p.birth_year }));
+    const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, withAge(h.starters), withAge(h.bench), false);
+    const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, withAge(a.starters), withAge(a.bench), true);
     const sess = new LiveMatchSession(
       matchId, saveId, m.competition, m.match_date, hState, aState,
       m.home_club_id === cid ? 'home' : 'away',
@@ -2127,15 +2207,71 @@ export const localApi = {
 
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
     const hRes = sess.home.goals > sess.away.goals ? 1 : sess.home.goals < sess.away.goals ? -1 : 0;
-    for (const [team, res] of [[sess.home, hRes], [sess.away, -hRes]] as [any, number][]) {
-      const mDelta = res > 0 ? 5 : res < 0 ? -5 : 1;
-      for (const sp of team.starters) {
+    const goalDiff = Math.abs(sess.home.goals - sess.away.goals);
+    const hRep = save.clubs[String(sess.home.club_id)]?.reputation || 75;
+    const aRep = save.clubs[String(sess.away.club_id)]?.reputation || 75;
+    const playedMyIds = new Set<number>();
+
+    for (const [team, res, myRep, oppRep] of [
+      [sess.home, hRes, hRep, aRep],
+      [sess.away, -hRes, aRep, hRep],
+    ] as [any, number, number, number][]) {
+      // Strength-aware & margin-aware realistic morale delta
+      let baseMoraleDelta = 0;
+      if (res > 0) {
+        baseMoraleDelta = 4 + (oppRep >= myRep ? 2 : 0) + (goalDiff >= 3 ? 3 : 0) + (m.is_knockout ? 2 : 0);
+      } else if (res < 0) {
+        baseMoraleDelta = -4 - (myRep > oppRep + 4 ? 3 : 0) - (goalDiff >= 3 ? 3 : 0);
+      } else {
+        baseMoraleDelta = oppRep > myRep + 4 ? 2 : myRep > oppRep + 6 ? -2 : 0;
+      }
+
+      const allParticipants = [...team.starters, ...(team.subbed_out || [])];
+      for (const sp of allParticipants) {
         const dbp = pMap.get(sp.player_id);
         if (!dbp) continue;
-        dbp.fitness = Math.max(35, sp.stamina);
-        dbp.morale = Math.min(99, Math.max(25, dbp.morale + mDelta));
+        if (team.club_id === cid) playedMyIds.add(sp.player_id);
+
+        dbp.fitness = Math.max(20, Math.round(sp.stamina * 10) / 10);
+        dbp.missed_matches = 0;
+
+        // Combine in-match shout morale + match result + personal performance
+        let perfDelta = 0;
+        if (sp.goals > 0) perfDelta += Math.min(7, sp.goals * 3);
+        if (sp.assists > 0) perfDelta += Math.min(4, sp.assists * 2);
+        if (sp.rating >= 7.8) perfDelta += 3;
+        else if (sp.rating >= 7.2) perfDelta += 1;
+        else if (sp.rating <= 5.7) perfDelta -= 4;
+        if (sp.red > 0) perfDelta -= 8;
+        if (season - dbp.birth_year <= 22) perfDelta += 1;
+
+        const prevMorale = sp.morale ?? dbp.morale ?? 75;
+        dbp.morale = Math.min(99, Math.max(20, Math.round(prevMorale + baseMoraleDelta + perfDelta)));
+
+        if (team.club_id === cid) {
+          if (sp.injured_days_added > 0) {
+            dbp.injured_days = Math.max(dbp.injured_days || 0, sp.injured_days_added);
+            dbp.morale_reason = '比赛中体能透支拉伤，正在恢复';
+            addInbox(save, sess.match_date, 'medical', `比赛伤病：${dbp.name} 肌肉拉伤`, `${dbp.name} 在比赛中因体能过度消耗拉伤，预计缺阵 ${sp.injured_days_added} 天。`);
+          } else if (sp.red > 0) {
+            dbp.morale_reason = '染红离场，十分自责';
+          } else if (sp.goals > 0 && res > 0) {
+            dbp.morale_reason = '破门建功助队取胜，信心爆棚';
+          } else if (sp.rating >= 7.8) {
+            dbp.morale_reason = '近期发挥亮眼，状态火热';
+          } else if (res > 0) {
+            dbp.morale_reason = '球队赢球且获得信任，士气良好';
+          } else if (res < 0 && goalDiff >= 3) {
+            dbp.morale_reason = '遭遇大比分失利，心情沉重';
+          } else if (res < 0) {
+            dbp.morale_reason = '球队输球，渴望下一场反弹';
+          } else {
+            dbp.morale_reason = '保持稳定出场，心态平稳';
+          }
+        }
+
         dbp.season_apps += 1;
-        dbp.season_starts += 1;
+        if (sp.shirt_num <= 11) dbp.season_starts += 1;
         dbp.season_goals += sp.goals;
         dbp.season_assists += sp.assists;
         dbp.season_rating_sum += sp.rating;
@@ -2147,6 +2283,23 @@ export const localApi = {
         }
       }
     }
+
+    // Playing-time psychology for unused healthy first-team players in user's squad
+    const myFirstHealthy = save.players
+      .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth && p.injured_days === 0)
+      .sort((a: any, b: any) => b.ovr - a.ovr);
+    myFirstHealthy.forEach((p: any, rankIdx: number) => {
+      if (playedMyIds.has(p.player_id)) return;
+      p.missed_matches = (p.missed_matches || 0) + 1;
+      // Core players (top 13 by OVR) get frustrated if repeatedly benched
+      if (rankIdx < 13 && p.missed_matches >= 2) {
+        p.morale = Math.max(22, (p.morale ?? 75) - 3);
+        p.morale_reason = `已连续 ${p.missed_matches} 场未获出场机会，渴望首发`;
+      } else if (p.missed_matches >= 4) {
+        p.morale = Math.max(25, (p.morale ?? 75) - 2);
+        p.morale_reason = '长期缺少比赛机会，情绪低落';
+      }
+    });
 
     const hClub = save.clubs[String(sess.home.club_id)];
     if (hClub) hClub.balance += Math.round(hClub.matchday_revenue / 19);
@@ -2165,6 +2318,7 @@ export const localApi = {
     );
 
     save.meta.current_date = addDays(sess.match_date, 1);
+    applyDailyRecovery(save, save.meta.current_date);
     const remMine = save.fixtures.some((f: any) => f.season === season && !f.played && (f.home_club_id === cid || f.away_club_id === cid));
     if (!remMine) {
       const ovrC = new Map<number, number>();

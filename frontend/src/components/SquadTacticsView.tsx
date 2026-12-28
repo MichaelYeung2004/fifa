@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical
 } from 'lucide-react';
-import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
+import { api, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
@@ -520,7 +520,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   } ${isDraggingThis ? 'opacity-30 scale-90' : ''} ${isDropHover ? 'scale-110 z-20' : 'z-10'}`}
                 >
                   <div
-                    className={`w-10 h-10 rounded-full flex flex-col items-center justify-center shadow border-2 transition ${
+                    className={`relative w-10 h-10 rounded-full flex flex-col items-center justify-center shadow border-2 transition ${
                       isDropHover
                         ? 'bg-amber-400 border-white text-slate-900 ring-4 ring-amber-300/80'
                         : isSelected
@@ -532,6 +532,12 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   >
                     <span className="text-[11px] font-extrabold leading-none tabular-nums">{p ? p.ovr : '--'}</span>
                     <span className="text-[8px] font-bold text-green-800 leading-none mt-0.5">{sl.label}</span>
+                    {p && (
+                      <span
+                        title={`心态 ${Math.round(p.morale ?? 75)} · ${moraleStatus(p.morale).label}${p.morale_reason ? `（${p.morale_reason}）` : ''}`}
+                        className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-white ${moraleStatus(p.morale).dotCls}`}
+                      />
+                    )}
                   </div>
                   <div
                     className={`mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[74px] truncate ${
@@ -540,6 +546,17 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   >
                     {p ? shortPlayerName(p.name) : '空缺'}
                   </div>
+                  {p && (
+                    <div
+                      title={`体力 ${Math.round(p.fitness ?? 95)}%`}
+                      className="mt-0.5 w-10 h-1 rounded-full bg-slate-950/50 overflow-hidden"
+                    >
+                      <div
+                        className={`h-full ${fitnessStatus(p.fitness).barCls}`}
+                        style={{ width: `${Math.max(8, Math.min(100, Math.round(p.fitness ?? 95)))}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -590,6 +607,10 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     <span className="font-mono text-[10px] text-slate-400">{p.pos}</span>
                     <span className="font-semibold">{shortPlayerName(p.name)}</span>
                     <span className="font-bold text-green-700 tabular-nums">{p.ovr}</span>
+                    <span className={`text-[10px] font-semibold tabular-nums ${fitnessStatus(p.fitness).textCls}`}>
+                      {Math.round(p.fitness ?? 95)}%
+                    </span>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${moraleStatus(p.morale).dotCls}`} />
                   </div>
                 );
               })}
@@ -748,9 +769,18 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         {p.is_loaned_in && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">租入·{p.loan_parent_name}</span>}
                         {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                        {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)} · 体能 {Math.round(p.fitness)}%
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>{p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)}</span>
+                        <span className={`font-semibold ${fitnessStatus(p.fitness).textCls}`}>
+                          体力 {Math.round(p.fitness ?? 95)}%
+                        </span>
+                        <span className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${moraleStatus(p.morale).badgeCls}`}>
+                          心态 {Math.round(p.morale ?? 75)} · {moraleStatus(p.morale).label}
+                        </span>
                       </div>
+                      {p.morale_reason && (
+                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">{p.morale_reason}</div>
+                      )}
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
@@ -788,7 +818,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 <th className="py-2.5 px-2 text-center">成长</th>
                 <th className="py-2.5 px-2 text-center">潜力</th>
                 <th className="py-2.5 px-2 text-center">速/射/传/盘/防/体</th>
-                <th className="py-2.5 px-2 text-center">体能</th>
+                <th className="py-2.5 px-2 text-center">体力</th>
+                <th className="py-2.5 px-2 text-center">心态</th>
                 <th className="py-2.5 px-2 text-center">数据</th>
                 <th className="py-2.5 px-2 text-right">身价 / 周薪</th>
                 <th className="py-2.5 px-4 text-right">操作</th>
@@ -883,7 +914,25 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-500 tabular-nums">
                       {p.pac}/{p.sho}/{p.pas}/{p.dri}/{p.def}/{p.phy}
                     </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{Math.round(p.fitness)}%</td>
+                    <td className="py-2.5 px-2 text-center tabular-nums">
+                      <div className="inline-flex flex-col items-center gap-0.5">
+                        <span className={`text-[11px] font-bold ${fitnessStatus(p.fitness).textCls}`}>
+                          {Math.round(p.fitness ?? 95)}%
+                        </span>
+                        <div className="w-10 h-1 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className={`h-full ${fitnessStatus(p.fitness).barCls}`}
+                            style={{ width: `${Math.max(5, Math.min(100, Math.round(p.fitness ?? 95)))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-center" title={p.morale_reason || moraleStatus(p.morale).label}>
+                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold tabular-nums ${moraleStatus(p.morale).badgeCls}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${moraleStatus(p.morale).dotCls}`} />
+                        {Math.round(p.morale ?? 75)} {moraleStatus(p.morale).label}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-2 text-center text-slate-600 tabular-nums">
                       {p.season_apps}场 {p.season_goals}球 {p.season_assists}助
                     </td>

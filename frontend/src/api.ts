@@ -107,3 +107,20 @@ export function posBadgeClass(pos: string): string {
   if (['DM', 'CM', 'AM'].includes(pos)) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   return 'bg-rose-50 text-rose-700 border-rose-200';
 }
+
+export function fitnessStatus(fitness: number): { label: string; textCls: string; barCls: string } {
+  const f = Math.round(fitness ?? 95);
+  if (f >= 85) return { label: '充沛', textCls: 'text-emerald-700', barCls: 'bg-emerald-500' };
+  if (f >= 72) return { label: '良好', textCls: 'text-green-700', barCls: 'bg-green-500' };
+  if (f >= 58) return { label: '疲惫', textCls: 'text-amber-700', barCls: 'bg-amber-500' };
+  return { label: '透支', textCls: 'text-rose-700', barCls: 'bg-rose-500' };
+}
+
+export function moraleStatus(morale: number): { label: string; badgeCls: string; dotCls: string; textCls: string } {
+  const m = Math.round(morale ?? 75);
+  if (m >= 86) return { label: '斗志昂扬', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200', dotCls: 'bg-emerald-500', textCls: 'text-emerald-700' };
+  if (m >= 72) return { label: '心态良好', badgeCls: 'bg-green-50 text-green-800 border-green-200', dotCls: 'bg-green-500', textCls: 'text-green-700' };
+  if (m >= 58) return { label: '心态平稳', badgeCls: 'bg-slate-100 text-slate-700 border-slate-200', dotCls: 'bg-slate-400', textCls: 'text-slate-600' };
+  if (m >= 44) return { label: '略显焦虑', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', dotCls: 'bg-amber-500', textCls: 'text-amber-700' };
+  return { label: '情绪低迷', badgeCls: 'bg-rose-50 text-rose-700 border-rose-200', dotCls: 'bg-rose-500', textCls: 'text-rose-700' };
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Dumbbell, Flame, Save, Check, TrendingUp } from 'lucide-react';
-import { api, ovrBadgeClass, posBadgeClass } from '../api';
+import { api, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass } from '../api';
 
 interface Props {
   saveId: string;
@@ -163,7 +163,8 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                     <span className={`font-semibold ${dd > 0.05 ? 'text-emerald-700' : dd < -0.05 ? 'text-rose-600' : 'text-slate-400'}`}>
                       {dd > 0 ? '+' : ''}{dd.toFixed(1)}
                     </span>
-                    <span className="text-slate-400">体 {Math.round(p.fitness)}%</span>
+                    <span className={`font-semibold ${fitnessStatus(p.fitness).textCls}`}>体力 {Math.round(p.fitness)}%</span>
+                    <span className={`font-semibold ${moraleStatus(p.morale).textCls}`}>{moraleStatus(p.morale).label}</span>
                   </div>
                 </div>
                 <select
@@ -190,7 +191,8 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                 <th className="py-2.5 px-2 text-center">年龄</th>
                 <th className="py-2.5 px-2 text-center">当前 / 历史 / 潜力</th>
                 <th className="py-2.5 px-2 text-center">训练增减</th>
-                <th className="py-2.5 px-2 text-center">体能</th>
+                <th className="py-2.5 px-2 text-center">体力</th>
+                <th className="py-2.5 px-2 text-center">心态</th>
                 <th className="py-2.5 px-4 text-right">专项重点</th>
               </tr>
             </thead>
@@ -217,7 +219,14 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                         {dd > 0 ? '+' : ''}{dd.toFixed(2)}
                       </span>
                     </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{Math.round(p.fitness)}%</td>
+                    <td className="py-2.5 px-2 text-center tabular-nums">
+                      <span className={`font-bold ${fitnessStatus(p.fitness).textCls}`}>{Math.round(p.fitness)}%</span>
+                    </td>
+                    <td className="py-2.5 px-2 text-center" title={p.morale_reason || ''}>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold tabular-nums ${moraleStatus(p.morale).badgeCls}`}>
+                        {Math.round(p.morale ?? 75)} {moraleStatus(p.morale).label}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-4 text-right">
                       <select
                         value={indMap[String(p.player_id)] || ''}

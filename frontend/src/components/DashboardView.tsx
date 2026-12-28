@@ -1,6 +1,6 @@
 import React from 'react';
 import { Calendar, Play, FastForward, ArrowUpRight, ArrowDownRight, X } from 'lucide-react';
-import { compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
+import { compLabel, fitnessStatus, fmtEur, fmtSeason, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass } from '../api';
 
 interface Props {
   data: any;
@@ -258,13 +258,27 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div onClick={() => onNavigate(isBeginner ? 'finances' : 'training')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">士气 / 体能</div>
-          <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">
-            {Math.round(squad_summary.avg_morale || 75)} <span className="text-xs font-normal text-slate-400">/ {Math.round(squad_summary.avg_fitness || 95)}%</span>
+        <div onClick={() => onNavigate(isBeginner ? 'squad' : 'training')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
+          <div className="text-[11px] text-slate-500">全队体力 / 心态</div>
+          <div className="text-base sm:text-lg font-bold text-slate-900 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+            <span className={fitnessStatus(squad_summary.avg_fitness || 95).textCls}>
+              {Math.round(squad_summary.avg_fitness || 95)}%
+            </span>
+            <span className="text-slate-300 font-normal">/</span>
+            <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border ${moraleStatus(squad_summary.avg_morale || 75).badgeCls}`}>
+              {Math.round(squad_summary.avg_morale || 75)} {moraleStatus(squad_summary.avg_morale || 75).label}
+            </span>
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-            {isBeginner ? 'AI 智能托管训练' : `周薪 ${fmtEur(squad_summary.weekly_wages)}`}
+            {(squad_summary.tired_cnt > 0 || squad_summary.unhappy_cnt > 0) ? (
+              <span className="text-amber-700 font-medium">
+                {squad_summary.tired_cnt > 0 ? `${squad_summary.tired_cnt}人疲惫` : ''}
+                {squad_summary.tired_cnt > 0 && squad_summary.unhappy_cnt > 0 ? ' · ' : ''}
+                {squad_summary.unhappy_cnt > 0 ? `${squad_summary.unhappy_cnt}人心态偏低` : ''}
+              </span>
+            ) : (
+              isBeginner ? 'AI 智能托管训练' : `周薪 ${fmtEur(squad_summary.weekly_wages)}`
+            )}
           </div>
         </div>
       </div>
