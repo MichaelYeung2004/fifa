@@ -15,6 +15,20 @@ export function fmtSeason(y: number): string {
   return `${y}/${String(y + 1).slice(-2)}`;
 }
 
+export function shortPlayerName(name: string): string {
+  if (!name) return '';
+  if (name === '克里斯蒂亚诺·罗纳尔多') return 'C罗';
+  if (name.includes('·')) {
+    const parts = name.split('·');
+    return parts[parts.length - 1];
+  }
+  if (name.includes(' ')) {
+    const parts = name.split(' ');
+    return parts[parts.length - 1];
+  }
+  return name;
+}
+
 export const LEAGUE_ZH: Record<string, string> = {
   GB1: '英超联赛',
   ES1: '西甲联赛',

@@ -266,11 +266,62 @@ function generateCupR16(clubIds: number[], season: number, comp: string, label: 
   return out;
 }
 
+const ZH_SEARCH_ALIASES: Record<string, string[]> = {
+  'c罗': ['克里斯蒂亚诺·罗纳尔多', 'cristiano ronaldo'],
+  '总裁': ['克里斯蒂亚诺·罗纳尔多'],
+  '梅西': ['利昂内尔·梅西', 'lionel messi'],
+  '姆总': ['基利安·姆巴佩', 'mbappe'],
+  '魔人': ['埃尔林·哈兰德', 'haaland'],
+  '丁丁': ['凯文·德布劳内', 'de bruyne'],
+  '魔笛': ['卢卡·莫德里奇', 'modric'],
+  '法老': ['穆罕默德·萨拉赫', 'salah'],
+  '内少': ['内马尔', 'neymar'],
+  '贝林': ['裘德·贝林厄姆', 'bellingham'],
+  '小熊': ['维尼修斯', 'vinicius'],
+  '莱万': ['罗伯特·莱万多夫斯基', 'lewandowski'],
+};
+
+async function localizeSaveIfNeeded(save: any): Promise<void> {
+  if (save.zh_localized_v1) return;
+  try {
+    const [meta, core] = await Promise.all([
+      fetchGzipJson('meta.json.gz'),
+      fetchGzipJson('players_core.json.gz'),
+    ]);
+    for (const [cidStr, c] of Object.entries(save.clubs) as [string, any][]) {
+      const mi = meta.clubs[cidStr];
+      if (mi && mi[0]) {
+        c.name = mi[0];
+        if (mi[1]) c.country = mi[1];
+      }
+    }
+    const coreMap = new Map<number, any[]>();
+    for (const r of core.rows) coreMap.set(r[0], r);
+    for (const p of save.players) {
+      const cm = coreMap.get(p.player_id);
+      if (cm) {
+        p.name = cm[1];
+        p.en_name = cm[10] || p.en_name || '';
+        p.nationality = core.nats[cm[5]] || p.nationality;
+      }
+    }
+    save.zh_localized_v1 = true;
+    await persistSave(save);
+  } catch {
+    // ignore if offline
+  }
+}
+
 async function loadSave(saveId: string): Promise<any> {
-  if (saveCache.has(saveId)) return saveCache.get(saveId);
+  if (saveCache.has(saveId)) {
+    const cached = saveCache.get(saveId);
+    if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
+    return cached;
+  }
   const s = await idbGetSave(saveId);
   if (!s) throw new Error(`Save ${saveId} not found`);
   saveCache.set(saveId, s);
+  if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
   return s;
 }
 
@@ -503,13 +554,13 @@ function recordFinalTrophy(save: any, m: any) {
         : ' 下赛季商业赞助与转会预算将大幅飙升！';
     addInbox(
       save, m.match_date, 'trophy',
-      `🏆 ${meta.name}冠军诞生！${wClub.name} 强势登顶！`,
+      `${meta.name}冠军诞生：${wClub.name} 登顶`,
       `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
   } else if (m.competition === 'CUP') {
     wClub.titles_cup = (wClub.titles_cup || 0) + 1;
     wClub.season_prize_money = (wClub.season_prize_money || 0) + 12_000_000;
-    addInbox(save, m.match_date, 'trophy', `🏆 国内杯赛夺冠！${wClub.name} 问鼎冠军！`, `${wClub.name} 赢得国内杯赛冠军，斩获 €12M 冠军奖金！`);
+    addInbox(save, m.match_date, 'trophy', `国内杯赛夺冠：${wClub.name} 问鼎冠军`, `${wClub.name} 赢得国内杯赛冠军，斩获 €12M 冠军奖金！`);
   }
 }
 
@@ -579,7 +630,7 @@ function applyWeeklyTraining(save: any, curDate: string) {
     if (p.injured_days === 0 && plan.intensity === 'high' && p.fitness < 72) {
       if (Math.random() < 0.015 * ((p.injury_proneness || 6) / 8)) {
         p.injured_days = 10 + Math.floor(Math.random() * 18);
-        addInbox(save, curDate, 'medical', `🏥 训练伤病：${p.name} 肌肉拉伤`, `由于高强度训练负荷过大，${p.name} 拉伤预计缺阵 ${p.injured_days} 天。`);
+        addInbox(save, curDate, 'medical', `训练伤病：${p.name} 肌肉拉伤`, `由于高强度训练负荷过大，${p.name} 拉伤预计缺阵 ${p.injured_days} 天。`);
       }
     }
 
@@ -666,7 +717,7 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
   });
   addInbox(
     save, curDate, 'transfer',
-    `💰 转会报价：${buyer.name} 报价求购 ${target.name}`,
+    `转会报价：${buyer.name} 报价求购 ${target.name}`,
     `${buyer.name} 正式提交了一份 ${fmtEurLocal(fee)} 的报价求购 ${target.name}（当前身价 ${fmtEurLocal(target.market_value)}）。请前往「转会市场」处理。`
   );
 }
@@ -826,6 +877,7 @@ export const localApi = {
       players.push({
         player_id: pid,
         name: cm[1],
+        en_name: cm[10] || '',
         birth_year: cm[2],
         pos: core.pos[cm[3]] || 'ST',
         height: cm[4],
@@ -931,6 +983,7 @@ export const localApi = {
     const startDate = `${season}-07-01`;
     const save: any = {
       save_id: saveId,
+      zh_localized_v1: true,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
       next_match_id: mid,
@@ -1116,7 +1169,7 @@ export const localApi = {
     if (!p) throw new Error('球员不在本队');
     p.is_youth = 0;
     p.morale = Math.min(99, p.morale + 8);
-    addInbox(save, save.meta.current_date, 'youth', `⭐ 青训提拔：${p.name} 进入一线队！`, `${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）正式升入一线队！`);
+    addInbox(save, save.meta.current_date, 'youth', `青训提拔：${p.name} 进入一线队`, `${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）正式升入一线队！`);
     await persistSave(save);
     return { ok: true };
   },
@@ -1185,8 +1238,10 @@ export const localApi = {
       const cl = save.clubs[String(p.club_id)];
       if (league && cl?.league_code !== league) continue;
       if (q) {
-        const hay = `${p.name} ${cl?.name || ''} ${p.nationality}`.toLowerCase();
-        if (!hay.includes(q)) continue;
+        const hay = `${p.name} ${p.en_name || ''} ${cl?.name || ''} ${p.nationality}`.toLowerCase();
+        const aliasTerms = ZH_SEARCH_ALIASES[q];
+        const matched = hay.includes(q) || (aliasTerms ? aliasTerms.some((t) => hay.includes(t)) : false);
+        if (!matched) continue;
       }
       filtered.push(p);
     }
@@ -1281,7 +1336,7 @@ export const localApi = {
       from_club_id: seller?.club_id || 0, from_club_name: sellerName,
       to_club_id: cid, to_club_name: myClub.name, fee,
     });
-    addInbox(save, curDate, 'transfer', `✍️ 官宣加盟！${p.name} 加盟 ${myClub.name}！`, `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）！`);
+    addInbox(save, curDate, 'transfer', `官宣加盟：${p.name} 加盟 ${myClub.name}`, `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}（${p.pos}，能力 ${p.ovr}/潜力 ${p.potential}）！`);
     await persistSave(save);
     return { accepted: true, message: `签约成功！${p.name} 以 ${fmtEurLocal(fee)} 正式加盟！` };
   },
@@ -1376,7 +1431,7 @@ export const localApi = {
     });
     addInbox(
       save, curDate, 'transfer',
-      `📋 租借官宣！${p.name} 租借加盟 ${myClub.name}`,
+      `租借官宣：${p.name} 租借加盟 ${myClub.name}`,
       `${myClub.name} 从 ${seller.name} 租借签下 ${p.name} 至本赛季末（租借费 ${fmtEurLocal(fee)}，承担 ${Math.round(share * 100)}% 薪水${opt > 0 ? `，附带 ${fmtEurLocal(opt)} 可选买断条款` : ''}）！`
     );
     await persistSave(save);
@@ -1421,7 +1476,7 @@ export const localApi = {
       player_id: p.player_id, player_name: p.name, from_club_id: parentId, from_club_name: parentName,
       to_club_id: cid, to_club_name: myClub.name, fee, transfer_type: '激活买断',
     });
-    addInbox(save, curDate, 'transfer', `✍️ 激活买断！${p.name} 永久转会 ${myClub.name}`, `我方以事先约定的 ${fmtEurLocal(fee)} 买断费正式从 ${parentName} 买断 ${p.name}！`);
+    addInbox(save, curDate, 'transfer', `激活买断：${p.name} 永久转会 ${myClub.name}`, `我方以事先约定的 ${fmtEurLocal(fee)} 买断费正式从 ${parentName} 买断 ${p.name}！`);
     await persistSave(save);
     return { ok: true, message: `已以 ${fmtEurLocal(fee)} 正式买断 ${p.name}！` };
   },
@@ -1492,7 +1547,7 @@ export const localApi = {
     });
     addInbox(
       save, curDate, 'transfer',
-      `✈️ 外租锻炼：${p.name} 租借加盟 ${dest.name}`,
+      `外租锻炼：${p.name} 租借加盟 ${dest.name}`,
       `${p.name} 已外租至 ${dest.name} 至本赛季末（对方承担 ${Math.round(wageShare * 100)}% 薪水，租借费 ${fmtEurLocal(fee)}）。在外租期间将获得稳定出场机会并加速成长！`
     );
     ensureClubLineup(save, cid);
@@ -1511,7 +1566,7 @@ export const localApi = {
     p.loan_wage_share = 1.0;
     p.loan_buy_option = 0;
     p.loan_until_season = 0;
-    addInbox(save, save.meta.current_date, 'transfer', `🔙 提前召回：${p.name} 返回球队`, `已从 ${hostName} 提前召回 ${p.name}（当前能力 ${p.ovr}）归队支援！`);
+    addInbox(save, save.meta.current_date, 'transfer', `提前召回：${p.name} 返回球队`, `已从 ${hostName} 提前召回 ${p.name}（当前能力 ${p.ovr}）归队支援！`);
     await persistSave(save);
     return { ok: true, message: `${p.name} 已从 ${hostName} 提前召回归队！` };
   },
@@ -2111,7 +2166,7 @@ export const localApi = {
         const mv = Math.max(50_000, (s[10] || 100) * 1000);
         const posStr = core.pos[cm[3]] || 'ST';
         save.players.push({
-          player_id: cm[0], name: cm[1], birth_year: cm[2], pos: posStr, height: cm[4],
+          player_id: cm[0], name: cm[1], en_name: cm[10] || '', birth_year: cm[2], pos: posStr, height: cm[4],
           nationality: core.nats[cm[5]] || 'Other', injury_proneness: cm[6], youth_entry_season: cm[7], potential: cm[9],
           club_id: cid, is_youth: 1, base_ovr: s[3], dynamic_delta: 0, ovr: s[3],
           pac: s[4], sho: s[5], pas: s[6], dri: s[7], def: s[8], phy: s[9],
@@ -2177,13 +2232,13 @@ export const localApi = {
 
     addInbox(
       save, save.meta.current_date, 'board',
-      `📊 ${newSeason}/${String(newSeason + 1).slice(-2)} 赛季董事会财政通报`,
+      `${newSeason}/${String(newSeason + 1).slice(-2)} 赛季董事会财政通报`,
       `上赛季联赛第 ${playerFinReport.old_rank} 名 | 欧冠：${playerFinReport.ucl_result}\n本赛季动态转会预算：${fmtEurLocal(playerFinReport.new_budget)}（历史同年基准 ${fmtEurLocal(playerFinReport.hist_base_budget)}）！`
     );
     if (returnedToMe.length || departedLoans.length) {
       addInbox(
         save, save.meta.current_date, 'transfer',
-        `📋 ${oldSeason}/${String(newSeason).slice(-2)} 赛季租借到期汇总`,
+        `${oldSeason}/${String(newSeason).slice(-2)} 赛季租借到期汇总`,
         (returnedToMe.length ? `外租锻炼归队：${returnedToMe.join('、')}\n` : '') +
         (departedLoans.length ? `租入期满离队：${departedLoans.join('、')}` : '')
       );
@@ -2191,7 +2246,7 @@ export const localApi = {
     if (newYouthCnt > 0) {
       addInbox(
         save, save.meta.current_date, 'youth',
-        `🌱 ${newSeason} 届全球历史青训营开启（新增 ${newYouthCnt} 名新星）`,
+        `${newSeason} 届全球历史青训营开启（新增 ${newYouthCnt} 名新星）`,
         `本届最受瞩目超级新星：${notableWk.slice(0, 6).map((w) => `${w.name}(${w.pos},${w.club})`).join('、')}！`
       );
     }

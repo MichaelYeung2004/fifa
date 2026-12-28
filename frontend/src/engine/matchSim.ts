@@ -348,7 +348,7 @@ export class LiveMatchSession {
       minute: this.minute,
       type: 'sub',
       side,
-      text: `🔄 ${team.club_name} 换人调整：${newP.name} 替补登场，换下 ${outP.name}。`,
+      text: `【换人】${team.club_name}：${newP.name} 替补登场，换下 ${outP.name}。`,
     });
     return true;
   }
@@ -473,7 +473,7 @@ export class LiveMatchSession {
           this.ball_y = randRange(44, 56);
           eventType = 'goal';
           const assistTxt = assister && assister.player_id !== shooter.player_id ? `（${assister.name} 送出精准助攻）` : '';
-          eventText = `⚽ 球进了！！第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}！比分 ${this.home.goals}-${this.away.goals}！`;
+          eventText = `【进球】第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}，比分 ${this.home.goals}-${this.away.goals}！`;
           this.goal_scorers.push({
             minute: this.minute,
             side: this.poss_side,
@@ -489,15 +489,15 @@ export class LiveMatchSession {
           if (Math.random() < 0.42) {
             attTeam.corners += 1;
             eventType = 'corner';
-            eventText = `🧤 ${shooter.name} 禁区内劲射，被 ${defTeam.club_name} 门将 ${gk?.name || '门将'} 飞身扑出底线，获得角球！`;
+            eventText = `【扑救】${shooter.name} 禁区内劲射，被 ${defTeam.club_name} 门将 ${gk?.name || '门将'} 飞身扑出底线，获得角球。`;
           } else {
             eventType = 'shot_saved';
-            eventText = `🧤 ${shooter.name} 尝试一脚射门，${gk?.name || '门将'} 反应神速将球稳稳没收。`;
+            eventText = `【扑救】${shooter.name} 尝试起脚射门，${gk?.name || '门将'} 将球稳稳没收。`;
           }
         }
       } else {
         eventType = 'shot_missed';
-        eventText = `💨 ${assister.name} 传球找到 ${shooter.name}，后者起脚打门稍稍偏出立柱！`;
+        eventText = `${assister.name} 传球找到 ${shooter.name}，后者起脚打门稍稍偏出立柱。`;
       }
     } else if (roll < chanceProb + foulProb && defPlayers.length) {
       const fouler = this.pickPlayer(defPlayers, { CB: 2.5, DM: 2.6, LB: 2.0, RB: 2.0, CM: 1.8, ST: 0.8 }, 'phy');
@@ -513,16 +513,16 @@ export class LiveMatchSession {
           fouler.red = 1;
           fouler.rating = Math.max(3.5, fouler.rating - 1.2);
           eventType = 'red';
-          eventText = `🟥 两黄变一红！${defTeam.club_name} 的 ${fouler.name} 被罚出场！`;
+          eventText = `【红牌】两黄变一红，${defTeam.club_name} 的 ${fouler.name} 被罚出场。`;
         } else {
           eventType = 'yellow';
-          eventText = `🟨 ${defTeam.club_name} 的 ${fouler.name} 战术犯规拉人，吃到一张黄牌。`;
+          eventText = `【黄牌】${defTeam.club_name} 的 ${fouler.name} 战术犯规，吃到黄牌。`;
         }
       } else if (cr < 0.265) {
         fouler.red = 1;
         fouler.rating = Math.max(3.5, fouler.rating - 1.5);
         eventType = 'red';
-        eventText = `🟥 严重犯规！主裁判直接向 ${defTeam.club_name} 的 ${fouler.name} 出示红牌！`;
+        eventText = `【直红】严重犯规，主裁判直接向 ${defTeam.club_name} 的 ${fouler.name} 出示红牌。`;
       } else {
         eventType = 'foul';
         eventText = `哨响，${fouler.name} 中场拼抢犯规，${attTeam.club_name} 获得任意球。`;
@@ -556,14 +556,14 @@ export class LiveMatchSession {
           minute: 90,
           type: 'fulltime',
           side: 'neutral',
-          text: `🎯 常规时间战平！点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 惊险晋级！`,
+          text: `【点球大战】常规时间战平，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
         });
       } else {
         this.events.push({
           minute: 90,
           type: 'fulltime',
           side: 'neutral',
-          text: `⏱️ 全场比赛结束！${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
+          text: `【终场】全场比赛结束，${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
         });
       }
       this.finished = true;
