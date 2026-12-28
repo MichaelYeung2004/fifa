@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Wallet, TrendingUp, TrendingDown, Building2, Tv, Ticket, Users } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, Building2, Tv, Ticket, Users, Globe } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from '../api';
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
 
 export const FinancesView: React.FC<Props> = ({ saveId }) => {
   const [data, setData] = useState<any>(null);
+  const [lgFilter, setLgFilter] = useState<string>('ALL');
 
   useEffect(() => {
     api.getFinances(saveId).then(setData);
@@ -15,10 +16,13 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
 
   if (!data) return <div className="py-16 text-center text-sm text-slate-400">正在加载俱乐部财务报表...</div>;
 
-  const { club, weekly_wages, annual_wages, top_earners, history } = data;
+  const { club, weekly_wages, loan_wages_saved, annual_wages, top_earners, history, club_rankings } = data;
   const diff = club.transfer_budget - club.hist_base_budget;
   const diffPct = club.hist_base_budget > 0 ? Math.round((diff / club.hist_base_budget) * 100) : 0;
   const maxBar = Math.max(1, ...history.map((h: any) => Math.max(h.transfer_budget, h.hist_base_budget)));
+  const filteredClubs = (club_rankings || []).filter((c: any) =>
+    lgFilter === 'ALL' ? true : lgFilter === 'TIER2' ? ['GB2', 'ES2', 'IT2', 'L2', 'FR2'].includes(c.league_code) : c.league_code === lgFilter
+  );
 
   return (
     <div className="space-y-5">
@@ -31,7 +35,7 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
               动态俱乐部财政中心 · {club.name}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              初始预算严格锚定该俱乐部真实历史同年财力，但你的战绩会彻底改写财政走向（欧冠夺冠可让小球队预算翻倍飙升，降级则会引发转播与赞助暴跌）！
+              本规则对<strong>五大联赛及次级联赛全部 200+ 支俱乐部通用</strong>：每支球队开局锚定当年真实历史预算，此后完全随升级/降级、联赛名次、欧冠征程、商业声望与转会/租借收支动态演化！
             </p>
           </div>
           <div className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 tabular-nums ${
@@ -54,9 +58,12 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
             <div className="text-[11px] text-slate-500 mt-1 tabular-nums">本季净转会：{fmtEur(club.season_transfer_income - club.season_transfer_spend)}</div>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
-            <div className="text-xs text-slate-500 font-medium">周薪支出 / 预算上限</div>
+            <div className="text-xs text-slate-500 font-medium">实际周薪支出 / 预算上限</div>
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">{fmtEur(weekly_wages)}</div>
-            <div className="text-[11px] text-slate-500 mt-1 tabular-nums">预算 {fmtEur(club.wage_budget_weekly)}/周 · 年薪 {fmtEur(annual_wages)}</div>
+            <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+              预算 {fmtEur(club.wage_budget_weekly)}/周 · 年薪 {fmtEur(annual_wages)}
+              {loan_wages_saved > 0 ? ` · 外租省薪 ${fmtEur(loan_wages_saved)}/周` : ''}
+            </div>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
             <div className="text-xs text-slate-500 font-medium">俱乐部声望 / 赛事级别</div>
@@ -146,6 +153,84 @@ export const FinancesView: React.FC<Props> = ({ saveId }) => {
                   <td className="py-2.5 text-right font-bold text-emerald-700 tabular-nums">{fmtEur(p.wage)}/周</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Universal Global Dynamic Finance Table (ALL Big 5 + 2nd tier clubs!) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Globe className="w-4 h-4 text-emerald-600" />
+              欧洲全部俱乐部实时动态财政榜（{filteredClubs.length} 支球队）
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              任意球队夺冠/进欧冠/升级都会在此预算飙升，任意豪门降级都会预算暴跌，全部动态对比其真实历史同年基准
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'ALL', label: '全部联赛' },
+              { id: 'GB1', label: '英超' },
+              { id: 'ES1', label: '西甲' },
+              { id: 'IT1', label: '意甲' },
+              { id: 'L1', label: '德甲' },
+              { id: 'FR1', label: '法甲' },
+              { id: 'TIER2', label: '次级联赛' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setLgFilter(f.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  lgFilter === f.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-100 sticky top-0">
+              <tr>
+                <th className="py-2.5 px-4 text-center w-10">#</th>
+                <th className="py-2.5 px-3 text-left">俱乐部</th>
+                <th className="py-2.5 px-2 text-center">所在联赛</th>
+                <th className="py-2.5 px-2 text-center">声望</th>
+                <th className="py-2.5 px-2 text-right">当前动态预算</th>
+                <th className="py-2.5 px-2 text-right">历史同年基准</th>
+                <th className="py-2.5 px-4 text-right">动态偏离</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredClubs.slice(0, 60).map((c: any, idx: number) => {
+                const isMe = c.club_id === club.club_id;
+                return (
+                  <tr key={c.club_id} className={isMe ? 'bg-emerald-50/70 font-bold' : 'hover:bg-slate-50'}>
+                    <td className="py-2 px-4 text-center text-slate-400 tabular-nums">{idx + 1}</td>
+                    <td className={`py-2 px-3 ${isMe ? 'text-emerald-800' : 'text-slate-900 font-medium'}`}>
+                      {c.name}
+                      {c.titles_ucl > 0 && <span className="ml-1.5 text-[10px] text-indigo-600 font-bold">🏆×{c.titles_ucl}</span>}
+                    </td>
+                    <td className="py-2 px-2 text-center text-slate-500">{LEAGUE_ZH[c.league_code] || c.league_code}</td>
+                    <td className="py-2 px-2 text-center tabular-nums text-slate-700">{c.reputation}</td>
+                    <td className="py-2 px-2 text-right font-bold text-emerald-700 tabular-nums">{fmtEur(c.transfer_budget)}</td>
+                    <td className="py-2 px-2 text-right text-slate-400 tabular-nums">{fmtEur(c.hist_base_budget)}</td>
+                    <td className="py-2 px-4 text-right tabular-nums">
+                      {c.divergence_pct !== 0 ? (
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${c.divergence_pct > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                          {c.divergence_pct > 0 ? '+' : ''}{c.divergence_pct}%
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">0%</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

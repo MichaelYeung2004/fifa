@@ -128,6 +128,120 @@ function generateBerger(clubIds: number[], season: number, comp: string, nextMid
   return out;
 }
 
+const EURO_COMPS = ['UCL', 'UEL', 'UECL'] as const;
+const EURO_META: Record<string, {
+  name: string;
+  groupDates: (s: number) => string[];
+  koDates: (s: number) => Record<number, string>;
+  prizes: Record<string, number>;
+  repDelta: Record<string, number>;
+  sponsorMult: Record<string, number>;
+}> = {
+  UCL: {
+    name: '欧冠',
+    groupDates: (s) => [`${s}-09-17`, `${s}-10-01`, `${s}-10-22`, `${s}-11-05`, `${s}-11-26`, `${s}-12-10`],
+    koDates: (s) => ({ 7: `${s + 1}-03-04`, 8: `${s + 1}-04-15`, 9: `${s + 1}-05-28` }),
+    prizes: { GROUP: 18_000_000, QF: 34_000_000, SF: 52_000_000, RUNNER_UP: 75_000_000, WINNER: 115_000_000 },
+    repDelta: { GROUP: 1, QF: 3, SF: 5, RUNNER_UP: 8, WINNER: 14 },
+    sponsorMult: { WINNER: 1.65, RUNNER_UP: 1.32, SF: 1.22 },
+  },
+  UEL: {
+    name: '欧联杯',
+    groupDates: (s) => [`${s}-09-19`, `${s}-10-03`, `${s}-10-24`, `${s}-11-07`, `${s}-11-28`, `${s}-12-12`],
+    koDates: (s) => ({ 7: `${s + 1}-03-06`, 8: `${s + 1}-04-17`, 9: `${s + 1}-05-21` }),
+    prizes: { GROUP: 7_000_000, QF: 14_000_000, SF: 22_000_000, RUNNER_UP: 30_000_000, WINNER: 45_000_000 },
+    repDelta: { GROUP: 0, QF: 2, SF: 3, RUNNER_UP: 5, WINNER: 8 },
+    sponsorMult: { WINNER: 1.30, RUNNER_UP: 1.15, SF: 1.08 },
+  },
+  UECL: {
+    name: '欧协联',
+    groupDates: (s) => [`${s}-09-19`, `${s}-10-03`, `${s}-10-24`, `${s}-11-07`, `${s}-11-28`, `${s}-12-12`],
+    koDates: (s) => ({ 7: `${s + 1}-03-06`, 8: `${s + 1}-04-17`, 9: `${s + 1}-05-25` }),
+    prizes: { GROUP: 3_500_000, QF: 7_000_000, SF: 11_000_000, RUNNER_UP: 15_000_000, WINNER: 22_000_000 },
+    repDelta: { GROUP: 0, QF: 1, SF: 2, RUNNER_UP: 3, WINNER: 5 },
+    sponsorMult: { WINNER: 1.18, RUNNER_UP: 1.08, SF: 1.04 },
+  },
+};
+
+function generateEuroGroups(clubIds: number[], season: number, comp: string, nextMid: () => number): any[] {
+  const pool = shuffle(Array.from(new Set(clubIds))).slice(0, 16);
+  if (pool.length < 16) return [];
+  const meta = EURO_META[comp];
+  const dates = meta.groupDates(season);
+  const groupNames = ['A', 'B', 'C', 'D'];
+  // 4-team double round-robin pairings for 6 matchdays
+  const pairSchedule: [number, number][][] = [
+    [[0, 1], [2, 3]],
+    [[0, 2], [1, 3]],
+    [[0, 3], [1, 2]],
+    [[1, 0], [3, 2]],
+    [[2, 0], [3, 1]],
+    [[3, 0], [2, 1]],
+  ];
+  const out: any[] = [];
+  for (let g = 0; g < 4; g++) {
+    const gTeams = pool.slice(g * 4, g * 4 + 4);
+    const gName = groupNames[g];
+    pairSchedule.forEach((pairs, mdIdx) => {
+      for (const [hi, ai] of pairs) {
+        out.push({
+          match_id: nextMid(),
+          season,
+          competition: comp,
+          group_name: gName,
+          round_label: `${gName}组 第${mdIdx + 1}轮`,
+          round_num: mdIdx + 1,
+          match_date: dates[mdIdx],
+          home_club_id: gTeams[hi],
+          away_club_id: gTeams[ai],
+          is_knockout: 0,
+          played: 0,
+          home_goals: 0,
+          away_goals: 0,
+          scorers: [],
+        });
+      }
+    });
+  }
+  return out;
+}
+
+function computeEuroGroups(save: any, comp: string, season: number): Record<string, any[]> {
+  const gMap: Record<string, Map<number, any>> = { A: new Map(), B: new Map(), C: new Map(), D: new Map() };
+  const matches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp && f.group_name);
+  for (const m of matches) {
+    const gn = m.group_name;
+    if (!gMap[gn]) continue;
+    for (const cid of [m.home_club_id, m.away_club_id]) {
+      if (!gMap[gn].has(cid)) {
+        const c = save.clubs[String(cid)];
+        gMap[gn].set(cid, {
+          club_id: cid, name: c?.name || `Club ${cid}`, league_code: c?.league_code || '',
+          reputation: c?.reputation || 70, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0,
+        });
+      }
+    }
+    if (!m.played) continue;
+    const th = gMap[gn].get(m.home_club_id);
+    const ta = gMap[gn].get(m.away_club_id);
+    th.p++; ta.p++;
+    th.gf += m.home_goals; th.ga += m.away_goals;
+    ta.gf += m.away_goals; ta.ga += m.home_goals;
+    if (m.home_goals > m.away_goals) { th.w++; th.pts += 3; ta.l++; }
+    else if (m.home_goals < m.away_goals) { ta.w++; ta.pts += 3; th.l++; }
+    else { th.d++; th.pts += 1; ta.d++; ta.pts += 1; }
+  }
+  const out: Record<string, any[]> = {};
+  for (const gn of ['A', 'B', 'C', 'D']) {
+    const arr = Array.from(gMap[gn].values());
+    arr.forEach((r) => { r.gd = r.gf - r.ga; });
+    arr.sort((a, b) => (b.pts - a.pts) || (b.gd - a.gd) || (b.gf - a.gf) || (b.reputation - a.reputation));
+    arr.forEach((r, idx) => { r.rank = idx + 1; });
+    out[gn] = arr;
+  }
+  return out;
+}
+
 function generateCupR16(clubIds: number[], season: number, comp: string, label: string, dateStr: string, nextMid: () => number): any[] {
   const pool = shuffle(clubIds).slice(0, 16);
   if (pool.length < 16) return [];
@@ -238,6 +352,80 @@ function computeStandings(save: any, leagueCode: string, season: number): any[] 
 function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   const compMatches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp);
   if (!compMatches.length) return;
+
+  // Full European Group Stage (rounds 1..6) -> Knockout (7=QF, 8=SF, 9=Final)
+  if (EURO_META[comp]) {
+    const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
+    if (maxR >= 9) return;
+    const meta = EURO_META[comp];
+    const koDates = meta.koDates(season);
+
+    if (maxR <= 6) {
+      // Check if ALL group stage matches are complete
+      const groupPending = compMatches.some((f: any) => f.round_num <= 6 && !f.played);
+      if (groupPending) return;
+      const groups = computeEuroGroups(save, comp, season);
+      const pairs: [number, number][] = [];
+      if (groups.A?.length >= 2 && groups.B?.length >= 2) {
+        pairs.push([groups.A[0].club_id, groups.B[1].club_id]);
+        pairs.push([groups.B[0].club_id, groups.A[1].club_id]);
+      }
+      if (groups.C?.length >= 2 && groups.D?.length >= 2) {
+        pairs.push([groups.C[0].club_id, groups.D[1].club_id]);
+        pairs.push([groups.D[0].club_id, groups.C[1].club_id]);
+      }
+      let rdate = koDates[7];
+      if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
+      for (const [h, a] of pairs) {
+        for (const id of [h, a]) {
+          const cl = save.clubs[String(id)];
+          if (cl) {
+            cl.euro_comp = comp;
+            cl.euro_stage = 'QF';
+            if (comp === 'UCL') cl.ucl_status = 'QF';
+          }
+        }
+        save.next_match_id += 1;
+        save.fixtures.push({
+          match_id: save.next_match_id, season, competition: comp, round_label: `${meta.name} 1/4决赛`,
+          round_num: 7, match_date: rdate, home_club_id: h, away_club_id: a,
+          is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+        });
+      }
+      return;
+    }
+
+    // Knockout rounds 7 (QF) -> 8 (SF) -> 9 (Final)
+    const curRound = compMatches.filter((f: any) => f.round_num === maxR);
+    if (curRound.some((f: any) => !f.played)) return;
+    const winners = curRound.map((m: any) => (m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id));
+    if (winners.length < 2) return;
+    const nextR = maxR + 1;
+    const stageLabel = nextR === 8 ? '半决赛' : '决赛';
+    const stageCode = nextR === 8 ? 'SF' : 'FINAL';
+    let rdate = koDates[nextR] || `${season + 1}-05-26`;
+    if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
+
+    for (const wid of winners) {
+      const cl = save.clubs[String(wid)];
+      if (cl) {
+        cl.euro_comp = comp;
+        cl.euro_stage = stageCode;
+        if (comp === 'UCL') cl.ucl_status = stageCode;
+      }
+    }
+    for (let i = 0; i < winners.length - 1; i += 2) {
+      save.next_match_id += 1;
+      save.fixtures.push({
+        match_id: save.next_match_id, season, competition: comp, round_label: `${meta.name} ${stageLabel}`,
+        round_num: nextR, match_date: rdate, home_club_id: winners[i], away_club_id: winners[i + 1],
+        is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+      });
+    }
+    return;
+  }
+
+  // Domestic Cup (R16=1 -> QF=2 -> SF=3 -> Final=4)
   const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
   if (maxR >= 4) return;
   const curRound = compMatches.filter((f: any) => f.round_num === maxR);
@@ -247,27 +435,17 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   if (winners.length < 2) return;
   const nextR = maxR + 1;
   const stageNames: Record<number, string> = { 2: '8强', 3: '半决赛', 4: '决赛' };
-  const uclStMap: Record<number, string> = { 2: 'QF', 3: 'SF', 4: 'FINAL' };
-  const dates: Record<number, string> =
-    comp === 'UCL'
-      ? { 2: `${season + 1}-02-18`, 3: `${season + 1}-04-15`, 4: `${season + 1}-05-28` }
-      : { 2: `${season + 1}-02-26`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
+  const dates: Record<number, string> = { 2: `${season + 1}-02-26`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
   let rdate = dates[nextR] || `${season + 1}-05-25`;
   if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
 
-  if (comp === 'UCL') {
-    for (const wid of winners) {
-      if (save.clubs[String(wid)]) save.clubs[String(wid)].ucl_status = uclStMap[nextR];
-    }
-  }
-  const prefix = comp === 'UCL' ? '欧冠' : '国内杯赛';
   for (let i = 0; i < winners.length - 1; i += 2) {
     save.next_match_id += 1;
     save.fixtures.push({
       match_id: save.next_match_id,
       season,
       competition: comp,
-      round_label: `${prefix} ${stageNames[nextR]}`,
+      round_label: `国内杯赛 ${stageNames[nextR]}`,
       round_num: nextR,
       match_date: rdate,
       home_club_id: winners[i],
@@ -281,26 +459,52 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   }
 }
 
+function advanceAllCups(save: any, season: number) {
+  advanceKnockoutIfReady(save, season, 'UCL');
+  advanceKnockoutIfReady(save, season, 'UEL');
+  advanceKnockoutIfReady(save, season, 'UECL');
+  advanceKnockoutIfReady(save, season, 'CUP');
+}
+
 function recordFinalTrophy(save: any, m: any) {
-  if (m.round_num !== 4) return;
+  const isEuro = Boolean(EURO_META[m.competition]);
+  const finalRound = isEuro ? 9 : 4;
+  if (m.round_num !== finalRound) return;
   const winnerId = m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id;
   const loserId = m.home_goals >= m.away_goals ? m.away_club_id : m.home_club_id;
   const wClub = save.clubs[String(winnerId)];
   const lClub = save.clubs[String(loserId)];
   if (!wClub) return;
 
-  if (m.competition === 'UCL') {
-    wClub.ucl_status = 'WINNER';
-    wClub.titles_ucl = (wClub.titles_ucl || 0) + 1;
-    wClub.season_prize_money = (wClub.season_prize_money || 0) + 115_000_000;
+  if (isEuro) {
+    const meta = EURO_META[m.competition];
+    wClub.euro_comp = m.competition;
+    wClub.euro_stage = 'WINNER';
+    wClub.season_prize_money = (wClub.season_prize_money || 0) + meta.prizes.WINNER;
     if (lClub) {
-      lClub.ucl_status = 'RUNNER_UP';
-      lClub.season_prize_money = (lClub.season_prize_money || 0) + 72_000_000;
+      lClub.euro_comp = m.competition;
+      lClub.euro_stage = 'RUNNER_UP';
+      lClub.season_prize_money = (lClub.season_prize_money || 0) + meta.prizes.RUNNER_UP;
     }
+    if (m.competition === 'UCL') {
+      wClub.ucl_status = 'WINNER';
+      wClub.titles_ucl = (wClub.titles_ucl || 0) + 1;
+      if (lClub) lClub.ucl_status = 'RUNNER_UP';
+    } else if (m.competition === 'UEL') {
+      wClub.titles_uel = (wClub.titles_uel || 0) + 1;
+    } else if (m.competition === 'UECL') {
+      wClub.titles_uecl = (wClub.titles_uecl || 0) + 1;
+    }
+    const qualNote =
+      m.competition === 'UEL'
+        ? ' 并自动获得下赛季欧冠正赛资格！'
+        : m.competition === 'UECL'
+        ? ' 并自动获得下赛季欧联杯正赛资格！'
+        : ' 下赛季商业赞助与转会预算将大幅飙升！';
     addInbox(
       save, m.match_date, 'trophy',
-      `🏆 欧冠冠军诞生！${wClub.name} 捧起大耳朵杯！`,
-      `${wClub.name} 在欧冠决赛中力克对手夺冠！冠军奖金 €115M 将计入俱乐部财政，并在下赛季大幅提升商业赞助与转会预算！`
+      `🏆 ${meta.name}冠军诞生！${wClub.name} 强势登顶！`,
+      `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
   } else if (m.competition === 'CUP') {
     wClub.titles_cup = (wClub.titles_cup || 0) + 1;
@@ -351,7 +555,7 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
       }
     }
   }
-  if (m.competition === 'UCL' || m.competition === 'CUP') recordFinalTrophy(save, m);
+  if (EURO_META[m.competition] || m.competition === 'CUP') recordFinalTrophy(save, m);
 }
 
 function applyWeeklyTraining(save: any, curDate: string) {
@@ -407,6 +611,23 @@ function applyWeeklyTraining(save: any, curDate: string) {
       const newD = Math.max(-8, Math.min(10, oldD + wDelta * (a === ind ? 1.35 : 0.85)));
       p[dk] = newD;
       p[a] = Math.max(25, Math.min(99, Math.round(p[a] + (Math.round(newD) - Math.round(oldD)))));
+    }
+  }
+
+  // Track loaned-out players' match development & growth every Monday (once per week!)
+  for (const lp of save.players) {
+    if (lp.retired || lp.loan_parent_club_id !== myCid || lp.club_id === myCid) continue;
+    const age = season - lp.birth_year;
+    const hostClub = save.clubs[String(lp.club_id)];
+    const leagueBonus = hostClub && BIG5_CODES.includes(hostClub.league_code) ? 1.25 : 1.0;
+    const ageF = age <= 21 ? 1.55 : age <= 24 ? 1.1 : 0.4;
+    const gain = Math.min(0.22, 0.058 * ageF * leagueBonus);
+    lp.dynamic_delta = Math.min(9, (lp.dynamic_delta || 0) + gain);
+    lp.ovr = Math.max(45, Math.min(99, Math.round(lp.base_ovr + lp.dynamic_delta)));
+    if (Math.random() < 0.8) {
+      lp.season_apps = (lp.season_apps || 0) + 1;
+      if (['ST', 'LW', 'RW', 'AM'].includes(lp.pos) && Math.random() < 0.28) lp.season_goals = (lp.season_goals || 0) + 1;
+      else if (['CM', 'DM', 'LB', 'RB'].includes(lp.pos) && Math.random() < 0.16) lp.season_assists = (lp.season_assists || 0) + 1;
     }
   }
 }
@@ -491,14 +712,19 @@ export const localApi = {
     return { season, league, clubs };
   },
 
-  async getSaves() {
+  async getSaves(ownerEmail?: string) {
     const all = await idbListSaves();
-    const saves = all
+    const normEmail = ownerEmail?.trim().toLowerCase() || '';
+    const filtered = normEmail
+      ? all.filter((s) => (s.owner_email || '').toLowerCase() === normEmail)
+      : all;
+    const saves = filtered
       .map((s) => {
         const cid = Number(s.meta.player_club_id);
         const club = s.clubs[String(cid)];
         return {
           save_id: s.save_id,
+          owner_email: s.owner_email || '',
           manager_name: s.meta.manager_name,
           club_id: cid,
           club_name: club?.name || 'Unknown',
@@ -515,7 +741,26 @@ export const localApi = {
     return { saves };
   },
 
-  async createSave(season: number, clubId: number, managerName: string) {
+  async exportSaveJson(saveId: string): Promise<string> {
+    const save = await loadSave(saveId);
+    return JSON.stringify(save);
+  },
+
+  async importSaveJson(jsonText: string, ownerEmail: string) {
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || !parsed.meta || !parsed.clubs || !Array.isArray(parsed.players)) {
+      throw new Error('存档文件格式无效');
+    }
+    const newId = `save_imp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    parsed.save_id = newId;
+    parsed.meta.save_id = newId;
+    parsed.owner_email = ownerEmail.trim().toLowerCase();
+    parsed.updated_at = Date.now();
+    await persistSave(parsed);
+    return { save_id: newId };
+  },
+
+  async createSave(season: number, clubId: number, managerName: string, ownerEmail = '') {
     const [meta, core, snap, fixAll] = await Promise.all([
       fetchGzipJson('meta.json.gz'),
       fetchGzipJson('players_core.json.gz'),
@@ -540,7 +785,8 @@ export const localApi = {
         tv_revenue: tv, commercial_revenue: comm, matchday_revenue: matchday, hist_base_budget: r[5],
         season_transfer_spend: 0, season_transfer_income: 0, season_prize_money: 0,
         formation: '4-3-3', tactics: { mentality: 0, pressing: 1, tempo: 1, width: 1 }, lineup: { starters: [], bench: [] },
-        ucl_status: 'NONE', titles_league: 0, titles_ucl: 0, titles_cup: 0,
+        ucl_status: 'NONE', euro_comp: 'NONE', euro_stage: 'NONE',
+        titles_league: 0, titles_ucl: 0, titles_uel: 0, titles_uecl: 0, titles_cup: 0,
       };
     }
 
@@ -601,6 +847,10 @@ export const localApi = {
         morale: 76,
         injured_days: 0,
         transfer_listed: 0,
+        loan_parent_club_id: 0,
+        loan_wage_share: 1.0,
+        loan_buy_option: 0,
+        loan_until_season: 0,
         individual_focus: '',
         season_apps: 0,
         season_starts: 0,
@@ -639,18 +889,33 @@ export const localApi = {
       if (secClubs.length >= 12) fixtures.push(...generateBerger(secClubs, season, sec, nextMid));
     }
 
-    // UCL Top 16
+    // Full 3-Tier European Competitions (UCL 16 + UEL 16 + UECL 16: Group Stage + Knockout!)
     const uclClubs: number[] = [];
-    for (const [lg, sp] of [['GB1', 4], ['ES1', 4], ['IT1', 3], ['L1', 3], ['FR1', 2]] as [string, number][]) {
-      const top = meta.club_seasons
+    const uelClubs: number[] = [];
+    const ueclClubs: number[] = [];
+    const usedEuro = new Set<number>();
+    const quotas: [string, number, number, number][] = [
+      ['GB1', 4, 3, 3],
+      ['ES1', 4, 3, 3],
+      ['IT1', 3, 3, 3],
+      ['L1', 3, 3, 3],
+      ['FR1', 2, 4, 4],
+    ];
+    for (const [lg, qUcl, qUel, qUecl] of quotas) {
+      const ranked = meta.club_seasons
         .filter((r: any[]) => r[1] === season && r[2] === lg)
         .sort((a: any[], b: any[]) => a[3] - b[3])
-        .slice(0, sp)
         .map((r: any[]) => r[0]);
-      uclClubs.push(...top);
+      for (const id of ranked.slice(0, qUcl)) { uclClubs.push(id); usedEuro.add(id); }
+      for (const id of ranked.slice(qUcl, qUcl + qUel)) { if (!usedEuro.has(id)) { uelClubs.push(id); usedEuro.add(id); } }
+      for (const id of ranked.slice(qUcl + qUel, qUcl + qUel + qUecl)) { if (!usedEuro.has(id)) { ueclClubs.push(id); usedEuro.add(id); } }
     }
-    uclClubs.forEach((id) => { if (clubs[String(id)]) clubs[String(id)].ucl_status = 'R16'; });
-    fixtures.push(...generateCupR16(uclClubs, season, 'UCL', '欧冠', `${season}-10-22`, nextMid));
+    uclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].ucl_status = 'GROUP'; clubs[String(id)].euro_comp = 'UCL'; clubs[String(id)].euro_stage = 'GROUP'; } });
+    uelClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UEL'; clubs[String(id)].euro_stage = 'GROUP'; } });
+    ueclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UECL'; clubs[String(id)].euro_stage = 'GROUP'; } });
+    fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid));
+    fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid));
+    fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid));
 
     // Domestic Cup
     const myClub = clubs[String(clubId)];
@@ -666,6 +931,7 @@ export const localApi = {
     const startDate = `${season}-07-01`;
     const save: any = {
       save_id: saveId,
+      owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
       next_match_id: mid,
       next_msg_id: 0,
@@ -791,8 +1057,22 @@ export const localApi = {
     const { formation, tactics, starters, bench } = ensureClubLineup(save, cid);
     const allP = save.players
       .filter((p: any) => p.club_id === cid && !p.retired)
-      .map((p: any) => ({ ...p, age: season - p.birth_year }))
+      .map((p: any) => ({
+        ...p,
+        age: season - p.birth_year,
+        is_loaned_in: Boolean(p.loan_parent_club_id && p.loan_parent_club_id !== cid),
+        loan_parent_name: p.loan_parent_club_id ? save.clubs[String(p.loan_parent_club_id)]?.name || '' : '',
+      }))
       .sort((a: any, b: any) => a.is_youth - b.is_youth || b.ovr - a.ovr);
+    const loanedOut = save.players
+      .filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid)
+      .map((p: any) => ({
+        ...p,
+        age: season - p.birth_year,
+        host_club_name: save.clubs[String(p.club_id)]?.name || '',
+        host_league_code: save.clubs[String(p.club_id)]?.league_code || 'OTHER',
+      }))
+      .sort((a: any, b: any) => b.ovr - a.ovr);
     return {
       season,
       formation,
@@ -801,6 +1081,7 @@ export const localApi = {
       bench_ids: bench.map((p: any) => p.player_id),
       first_team: allP.filter((p: any) => !p.is_youth),
       youth_team: allP.filter((p: any) => p.is_youth),
+      loaned_out: loanedOut,
       formations_map: FORMATIONS,
       mentality_labels: MENTALITY_LABELS,
     };
@@ -928,6 +1209,9 @@ export const localApi = {
         club_name: cl?.name || '自由球员',
         club_league: cl?.league_code || 'FREE',
         asking_price: p.club_id === 0 ? 0 : Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12)),
+        loan_fee_est: p.club_id === 0 ? 0 : Math.max(50_000, Math.round(p.market_value * (age <= 22 ? 0.06 : 0.1))),
+        buy_option_est: p.club_id === 0 ? 0 : Math.max(200_000, Math.round(p.market_value * potPrem * 1.15)),
+        is_already_loaned: Boolean(p.loan_parent_club_id && p.loan_parent_club_id > 0),
       };
     });
 
@@ -1002,6 +1286,236 @@ export const localApi = {
     return { accepted: true, message: `签约成功！${p.name} 以 ${fmtEurLocal(fee)} 正式加盟！` };
   },
 
+  async submitLoanBid(saveId: string, playerId: number, loanFee: number, wageShare: number, buyOption: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
+    if (!p) throw new Error('球员不存在');
+    if (p.club_id === cid) return { accepted: false, reason: '该球员已经在本队阵中。' };
+    if (p.club_id === 0) return { accepted: false, reason: '自由球员无需租借，请直接使用永久免签。' };
+    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) {
+      return { accepted: false, reason: '该球员目前正处于外租状态，本赛季无法再次转租。' };
+    }
+
+    const fee = Math.max(0, Math.round(loanFee));
+    const share = Math.max(0.3, Math.min(1.0, Number(wageShare)));
+    const opt = Math.max(0, Math.round(buyOption));
+    if (fee > myClub.transfer_budget) {
+      return { accepted: false, reason: `转会预算不足以支付 ${fmtEurLocal(fee)} 租借费！` };
+    }
+
+    const seller = save.clubs[String(p.club_id)];
+    const sellerSquad = save.players
+      .filter((x: any) => x.club_id === p.club_id && !x.retired && !x.is_youth)
+      .sort((a: any, b: any) => b.ovr - a.ovr);
+    const rankInClub = sellerSquad.findIndex((x: any) => x.player_id === p.player_id);
+    const isCoreStar = rankInClub >= 0 && rankInClub < 4 && p.ovr >= 80;
+    const age = season - p.birth_year;
+
+    // Parent club loan logic: readily loans out U23 / rotation players; resists loaning core stars unless massive fee
+    if (isCoreStar && (fee < p.market_value * 0.16 || share < 0.95)) {
+      return {
+        accepted: false,
+        counter_price: Math.round(p.market_value * 0.18),
+        reason: `${seller.name} 将 ${p.name} 视为一线队核心主力，通常不愿外租（除非支付至少 ${fmtEurLocal(Math.round(p.market_value * 0.18))} 租借费并承担 100% 薪水）。`,
+      };
+    }
+
+    const minFee = age <= 22 ? Math.round(p.market_value * 0.045) : Math.round(p.market_value * 0.085);
+    const minShare = age <= 22 ? 0.5 : 0.7;
+    if (share < minShare) {
+      return { accepted: false, reason: `${seller.name} 要求租借方至少承担 ${Math.round(minShare * 100)}% 的球员周薪。` };
+    }
+    if (fee < minFee) {
+      return {
+        accepted: false,
+        counter_price: minFee,
+        reason: `${seller.name} 认为 ${fmtEurLocal(fee)} 租借费偏低，希望获得至少 ${fmtEurLocal(minFee)} 租借费。`,
+      };
+    }
+    if (opt > 0 && opt < Math.round(p.market_value * 0.95)) {
+      return {
+        accepted: false,
+        reason: `${seller.name} 拒绝了过低的可选买断条款（买断费不得低于 ${fmtEurLocal(Math.round(p.market_value * 0.95))}）。`,
+      };
+    }
+
+    // Execute Loan In!
+    const parentId = p.club_id;
+    p.loan_parent_club_id = parentId;
+    p.loan_wage_share = share;
+    p.loan_buy_option = opt;
+    p.loan_until_season = season;
+    p.club_id = cid;
+    p.is_youth = 0;
+    p.morale = 82;
+
+    myClub.transfer_budget -= fee;
+    myClub.balance -= fee;
+    myClub.season_transfer_spend += fee;
+    seller.transfer_budget += Math.round(fee * 0.85);
+    seller.balance += fee;
+    seller.season_transfer_income += fee;
+
+    save.next_transfer_id = (save.next_transfer_id || 0) + 1;
+    save.transfers.unshift({
+      transfer_id: save.next_transfer_id,
+      season,
+      transfer_date: curDate,
+      player_id: p.player_id,
+      player_name: p.name,
+      from_club_id: parentId,
+      from_club_name: seller.name,
+      to_club_id: cid,
+      to_club_name: myClub.name,
+      fee,
+      transfer_type: opt > 0 ? `租借(含${fmtEurLocal(opt)}买断)` : '租借',
+    });
+    addInbox(
+      save, curDate, 'transfer',
+      `📋 租借官宣！${p.name} 租借加盟 ${myClub.name}`,
+      `${myClub.name} 从 ${seller.name} 租借签下 ${p.name} 至本赛季末（租借费 ${fmtEurLocal(fee)}，承担 ${Math.round(share * 100)}% 薪水${opt > 0 ? `，附带 ${fmtEurLocal(opt)} 可选买断条款` : ''}）！`
+    );
+    await persistSave(save);
+    return { accepted: true, message: `租借成功！${p.name} 已租借加盟至赛季末！` };
+  },
+
+  async triggerBuyOption(saveId: string, playerId: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p || !p.loan_parent_club_id || !p.loan_buy_option) {
+      throw new Error('该球员没有可激活的买断条款');
+    }
+    const fee = p.loan_buy_option;
+    if (fee > myClub.transfer_budget) {
+      throw new Error(`转会预算不足！激活买断条款需要 ${fmtEurLocal(fee)}，当前预算 ${fmtEurLocal(myClub.transfer_budget)}。`);
+    }
+    const parent = save.clubs[String(p.loan_parent_club_id)];
+    myClub.transfer_budget -= fee;
+    myClub.balance -= fee;
+    myClub.season_transfer_spend += fee;
+    if (parent) {
+      parent.transfer_budget += Math.round(fee * 0.85);
+      parent.balance += fee;
+      parent.season_transfer_income += fee;
+    }
+    const parentName = parent?.name || '原俱乐部';
+    const parentId = p.loan_parent_club_id;
+    p.loan_parent_club_id = 0;
+    p.loan_wage_share = 1.0;
+    p.loan_buy_option = 0;
+    p.loan_until_season = 0;
+    p.contract_until = season + 4;
+    p.morale = Math.min(99, p.morale + 8);
+
+    save.next_transfer_id = (save.next_transfer_id || 0) + 1;
+    save.transfers.unshift({
+      transfer_id: save.next_transfer_id, season, transfer_date: curDate,
+      player_id: p.player_id, player_name: p.name, from_club_id: parentId, from_club_name: parentName,
+      to_club_id: cid, to_club_name: myClub.name, fee, transfer_type: '激活买断',
+    });
+    addInbox(save, curDate, 'transfer', `✍️ 激活买断！${p.name} 永久转会 ${myClub.name}`, `我方以事先约定的 ${fmtEurLocal(fee)} 买断费正式从 ${parentName} 买断 ${p.name}！`);
+    await persistSave(save);
+    return { ok: true, message: `已以 ${fmtEurLocal(fee)} 正式买断 ${p.name}！` };
+  },
+
+  async getLoanDestinations(saveId: string, playerId: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) {
+      throw new Error('租入球员无法再次外租');
+    }
+    const targetMinRep = Math.max(48, p.ovr - 14);
+    const targetMaxRep = Math.min(92, p.ovr + 4);
+    let pool = (Object.values(save.clubs) as any[]).filter(
+      (c) => c.club_id !== cid && c.club_id > 0 && c.league_code !== 'FREE' && c.league_code !== 'OTHER' && c.reputation >= targetMinRep && c.reputation <= targetMaxRep
+    );
+    if (pool.length < 4) {
+      pool = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0 && c.league_code !== 'FREE');
+    }
+    const picks = shuffle(pool).slice(0, 4).map((c) => {
+      const share = BIG5_CODES.includes(c.league_code) ? (Math.random() < 0.5 ? 1.0 : 0.8) : (Math.random() < 0.5 ? 0.7 : 0.5);
+      const fee = Math.round(p.market_value * (BIG5_CODES.includes(c.league_code) ? 0.06 : 0.03));
+      const role = p.ovr >= c.reputation - 4 ? '绝对主力（成长极快）' : '常规轮换（稳定出场）';
+      return {
+        club_id: c.club_id,
+        club_name: c.name,
+        league_code: c.league_code,
+        reputation: c.reputation,
+        loan_fee: Math.max(0, fee),
+        wage_share: share,
+        role,
+      };
+    });
+    return { player: p, destinations: picks };
+  },
+
+  async loanOutPlayer(saveId: string, playerId: number, destClubId: number, loanFee: number, wageShare: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const myClub = save.clubs[String(cid)];
+    const dest = save.clubs[String(destClubId)];
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p || !dest) throw new Error('租借目标无效');
+    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) throw new Error('租入球员无法再次外租');
+
+    const fee = Math.max(0, Math.round(loanFee));
+    p.loan_parent_club_id = cid;
+    p.loan_wage_share = wageShare;
+    p.loan_buy_option = 0;
+    p.loan_until_season = season;
+    p.club_id = destClubId;
+    p.is_youth = 0;
+    p.transfer_listed = 0;
+    p.morale = Math.min(99, p.morale + 5);
+
+    myClub.transfer_budget += Math.round(fee * 0.85);
+    myClub.balance += fee;
+    myClub.season_transfer_income += fee;
+
+    save.next_transfer_id = (save.next_transfer_id || 0) + 1;
+    save.transfers.unshift({
+      transfer_id: save.next_transfer_id, season, transfer_date: curDate,
+      player_id: p.player_id, player_name: p.name, from_club_id: cid, from_club_name: myClub.name,
+      to_club_id: destClubId, to_club_name: dest.name, fee, transfer_type: '外租锻炼',
+    });
+    addInbox(
+      save, curDate, 'transfer',
+      `✈️ 外租锻炼：${p.name} 租借加盟 ${dest.name}`,
+      `${p.name} 已外租至 ${dest.name} 至本赛季末（对方承担 ${Math.round(wageShare * 100)}% 薪水，租借费 ${fmtEurLocal(fee)}）。在外租期间将获得稳定出场机会并加速成长！`
+    );
+    ensureClubLineup(save, cid);
+    await persistSave(save);
+    return { ok: true, message: `${p.name} 已成功外租至 ${dest.name}！` };
+  },
+
+  async recallLoanPlayer(saveId: string, playerId: number) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const p = save.players.find((x: any) => x.player_id === playerId && x.loan_parent_club_id === cid && !x.retired);
+    if (!p) throw new Error('未找到该外租球员');
+    const hostName = save.clubs[String(p.club_id)]?.name || '租借俱乐部';
+    p.club_id = cid;
+    p.loan_parent_club_id = 0;
+    p.loan_wage_share = 1.0;
+    p.loan_buy_option = 0;
+    p.loan_until_season = 0;
+    addInbox(save, save.meta.current_date, 'transfer', `🔙 提前召回：${p.name} 返回球队`, `已从 ${hostName} 提前召回 ${p.name}（当前能力 ${p.ovr}）归队支援！`);
+    await persistSave(save);
+    return { ok: true, message: `${p.name} 已从 ${hostName} 提前召回归队！` };
+  },
+
   async getOffers(saveId: string) {
     const save = await loadSave(saveId);
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
@@ -1051,6 +1565,7 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
+    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) throw new Error('租入球员所有权归原俱乐部，无法出售');
     const buyers = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0 && BIG5_CODES.includes(c.league_code));
     const buyer = buyers[Math.floor(Math.random() * buyers.length)];
     const fee = Math.max(50_000, Math.round(p.market_value * (0.88 + Math.random() * 0.17)));
@@ -1091,6 +1606,15 @@ export const localApi = {
       away_name: save.clubs[String(f.away_club_id)]?.name || '',
     });
 
+    const buildEuroData = (comp: string) => {
+      const allM = save.fixtures.filter((f: any) => f.season === season && f.competition === comp).map(enrich);
+      return {
+        groups: computeEuroGroups(save, comp, season),
+        group_matches: allM.filter((m: any) => m.group_name),
+        knockout_matches: allM.filter((m: any) => !m.group_name),
+      };
+    };
+
     return {
       season,
       selected_league: targetLg,
@@ -1098,6 +1622,11 @@ export const localApi = {
       cup_name: CUP_NAMES[myLg] || '国内杯赛',
       standings,
       top_scorers: topScorers,
+      euro: {
+        UCL: buildEuroData('UCL'),
+        UEL: buildEuroData('UEL'),
+        UECL: buildEuroData('UECL'),
+      },
       ucl_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'UCL').map(enrich),
       cup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'CUP').map(enrich),
       my_fixtures: save.fixtures
@@ -1112,15 +1641,41 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const club = save.clubs[String(cid)];
     const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
-    const weeklyWages = mySquad.reduce((s: number, p: any) => s + p.wage, 0);
+    const myLoansOut = save.players.filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid);
+    // Effective weekly wages include wage-share on loaned-in & residual share on loaned-out players!
+    const squadWages = mySquad.reduce((s: number, p: any) => s + Math.round(p.wage * (p.loan_parent_club_id ? (p.loan_wage_share ?? 1) : 1)), 0);
+    const outResidualWages = myLoansOut.reduce((s: number, p: any) => s + Math.round(p.wage * Math.max(0, 1 - (p.loan_wage_share ?? 1))), 0);
+    const loanWagesSaved = myLoansOut.reduce((s: number, p: any) => s + Math.round(p.wage * (p.loan_wage_share ?? 1)), 0);
+    const weeklyWages = squadWages + outResidualWages;
     const topEarners = [...mySquad].sort((a, b) => b.wage - a.wage).slice(0, 10);
+
+    // Global Big 5 + 2nd tier dynamic finance comparison table (proves EVERY club evolves dynamically!)
+    const clubRankings = (Object.values(save.clubs) as any[])
+      .filter((c) => c.league_code !== 'OTHER' && c.league_code !== 'FREE')
+      .map((c) => ({
+        club_id: c.club_id,
+        name: c.name,
+        league_code: c.league_code,
+        reputation: c.reputation,
+        transfer_budget: c.transfer_budget,
+        hist_base_budget: c.hist_base_budget,
+        divergence_pct: c.hist_base_budget > 0 ? Math.round(((c.transfer_budget - c.hist_base_budget) / c.hist_base_budget) * 100) : 0,
+        tv_revenue: c.tv_revenue,
+        commercial_revenue: c.commercial_revenue,
+        titles_ucl: c.titles_ucl || 0,
+        titles_league: c.titles_league || 0,
+      }))
+      .sort((a, b) => b.transfer_budget - a.transfer_budget);
+
     return {
       season: Number(save.meta.current_season),
       club,
       weekly_wages: weeklyWages,
+      loan_wages_saved: loanWagesSaved,
       annual_wages: weeklyWages * 52,
       top_earners: topEarners,
       history: save.finance_history,
+      club_rankings: clubRankings,
     };
   },
 
@@ -1144,8 +1699,7 @@ export const localApi = {
             simAiFixture(save, m, ovrCache, attCache);
           }
         }
-        advanceKnockoutIfReady(save, season, 'UCL');
-        advanceKnockoutIfReady(save, season, 'CUP');
+        advanceAllCups(save, season);
         nextMatch = pm;
         break;
       }
@@ -1158,8 +1712,7 @@ export const localApi = {
         }
       }
       if (playedAny) {
-        advanceKnockoutIfReady(save, season, 'UCL');
-        advanceKnockoutIfReady(save, season, 'CUP');
+        advanceAllCups(save, season);
       }
 
       if (dayOfWeek(curDate) === 1) {
@@ -1279,9 +1832,9 @@ export const localApi = {
 
     const hClub = save.clubs[String(sess.home.club_id)];
     if (hClub) hClub.balance += Math.round(hClub.matchday_revenue / 19);
-    if (m.competition === 'UCL' || m.competition === 'CUP') {
+    if (EURO_META[m.competition] || m.competition === 'CUP') {
       recordFinalTrophy(save, m);
-      advanceKnockoutIfReady(save, season, m.competition);
+      advanceAllCups(save, season);
     }
 
     const pWon = (sess.player_side === 'home' && hRes > 0) || (sess.player_side === 'away' && hRes < 0);
@@ -1301,8 +1854,7 @@ export const localApi = {
       for (const rm of save.fixtures) {
         if (rm.season === season && !rm.played) simAiFixture(save, rm, ovrC, attC);
       }
-      advanceKnockoutIfReady(save, season, 'UCL');
-      advanceKnockoutIfReady(save, season, 'CUP');
+      advanceAllCups(save, season);
       for (const rm of save.fixtures) {
         if (rm.season === season && !rm.played && rm.home_club_id !== cid && rm.away_club_id !== cid) simAiFixture(save, rm, ovrC, attC);
       }
@@ -1337,13 +1889,23 @@ export const localApi = {
       for (const rm of save.fixtures) {
         if (rm.season === oldSeason && !rm.played) simAiFixture(save, rm, ovrC, attC);
       }
-      advanceKnockoutIfReady(save, oldSeason, 'UCL');
-      advanceKnockoutIfReady(save, oldSeason, 'CUP');
+      advanceAllCups(save, oldSeason);
     }
 
-    // 1. Final Standings, Promotion & Relegation, UCL qualifiers
+    // 1. Final Standings, Promotion & Relegation, and 3-Tier European Qualifiers (UCL + UEL + UECL!)
     const nextUcl: number[] = [];
+    const nextUel: number[] = [];
+    const nextUecl: number[] = [];
+    const usedNextEuro = new Set<number>();
     const leagueRanks = new Map<number, [string, number, number]>();
+
+    // Defending UCL & UEL champions get automatic UCL spot; defending UECL champion gets UEL spot!
+    const defUclW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UCL' && c.euro_stage === 'WINNER');
+    const defUelW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UEL' && c.euro_stage === 'WINNER');
+    const defUeclW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UECL' && c.euro_stage === 'WINNER');
+    if (defUclW) { nextUcl.push(defUclW.club_id); usedNextEuro.add(defUclW.club_id); }
+    if (defUelW && !usedNextEuro.has(defUelW.club_id)) { nextUcl.push(defUelW.club_id); usedNextEuro.add(defUelW.club_id); }
+
     for (const lg of BIG5_CODES) {
       const st = computeStandings(save, lg, oldSeason);
       const sec = SECOND_TIER_MAP[lg];
@@ -1352,8 +1914,20 @@ export const localApi = {
         const champ = save.clubs[String(st[0].club_id)];
         if (champ) champ.titles_league = (champ.titles_league || 0) + 1;
         st.forEach((r) => leagueRanks.set(r.club_id, [lg, r.rank, st.length]));
-        const uclSpots = ['GB1', 'ES1'].includes(lg) ? 4 : ['IT1', 'L1'].includes(lg) ? 3 : 2;
-        nextUcl.push(...st.slice(0, uclSpots).map((r) => r.club_id));
+        const uclSp = ['GB1', 'ES1'].includes(lg) ? 4 : ['IT1', 'L1'].includes(lg) ? 3 : 2;
+        const uelSp = lg === 'FR1' ? 4 : 3;
+        const ueclSp = lg === 'FR1' ? 4 : 3;
+
+        for (const r of st.slice(0, uclSp)) {
+          if (!usedNextEuro.has(r.club_id) && nextUcl.length < 16) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
+        }
+        for (const r of st.slice(uclSp, uclSp + uelSp + 1)) {
+          if (!usedNextEuro.has(r.club_id) && nextUel.length < 16) { nextUel.push(r.club_id); usedNextEuro.add(r.club_id); }
+        }
+        for (const r of st.slice(uclSp + uelSp, uclSp + uelSp + ueclSp + 2)) {
+          if (!usedNextEuro.has(r.club_id) && nextUecl.length < 16) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
+        }
+
         st2.forEach((r) => leagueRanks.set(r.club_id, [sec, r.rank, st2.length]));
         const rel = st.slice(-3).map((r) => r.club_id);
         const pro = st2.slice(0, 3).map((r) => r.club_id);
@@ -1363,13 +1937,13 @@ export const localApi = {
         }
       }
     }
-
-    const uclWinner = (Object.values(save.clubs) as any[]).find((c) => c.ucl_status === 'WINNER');
-    if (uclWinner && !nextUcl.includes(uclWinner.club_id) && nextUcl.length) {
-      nextUcl[nextUcl.length - 1] = uclWinner.club_id;
+    if (defUeclW && !usedNextEuro.has(defUeclW.club_id)) {
+      if (nextUel.length >= 16) nextUel.pop();
+      nextUel.push(defUeclW.club_id);
+      usedNextEuro.add(defUeclW.club_id);
     }
 
-    // 2. Dynamic Finances Recalculation
+    // 2. Dynamic Finances Recalculation (Universal across ALL clubs & ALL 3 European cups!)
     const histMap = new Map<number, any[]>();
     for (const r of meta.club_seasons) {
       if (r[1] === cappedSeason) histMap.set(r[0], r);
@@ -1380,7 +1954,8 @@ export const localApi = {
       if (c.league_code === 'OTHER' || c.league_code === 'FREE') continue;
       const [oldLg, oldRank, nTeams] = leagueRanks.get(c.club_id) || [c.league_code, 10, 20];
       const newLg = c.league_code;
-      const uclSt = c.ucl_status;
+      const eComp = c.euro_comp || (c.ucl_status && c.ucl_status !== 'NONE' ? 'UCL' : 'NONE');
+      const eStage = c.euro_stage || c.ucl_status || 'NONE';
       const oldRep = c.reputation;
       let repDelta = 0;
       if (BIG5_CODES.includes(oldLg)) {
@@ -1391,12 +1966,9 @@ export const localApi = {
         repDelta += 9;
       }
 
-      let uclPrize = 0;
-      if (uclSt === 'WINNER') { repDelta += 14; uclPrize = 115_000_000; }
-      else if (uclSt === 'RUNNER_UP') { repDelta += 8; uclPrize = 72_000_000; }
-      else if (uclSt === 'SF') { repDelta += 5; uclPrize = 48_000_000; }
-      else if (uclSt === 'QF') { repDelta += 3; uclPrize = 32_000_000; }
-      else if (uclSt === 'R16') { repDelta += 1; uclPrize = 18_000_000; }
+      const em = EURO_META[eComp];
+      const euroPrize = em ? (em.prizes[eStage] || 0) : 0;
+      if (em) repDelta += em.repDelta[eStage] || 0;
 
       const newRep = Math.max(48, Math.min(99, oldRep + repDelta));
       const tier1 = BIG5_CODES.includes(newLg);
@@ -1410,8 +1982,8 @@ export const localApi = {
         newTv = Math.round((baseTv[newLg] || 70e6) * eraM * (1.26 - 0.022 * Math.min(oldRank, 18)));
         const repSurge = 1 + Math.max(0, newRep - 78) * 0.075;
         newComm = Math.max(8_000_000, Math.round(newTv * 0.5 * repSurge));
-        if (uclSt === 'WINNER') newComm = Math.round(newComm * 1.65);
-        else if (uclSt === 'RUNNER_UP' || uclSt === 'SF') newComm = Math.round(newComm * 1.25);
+        const spMult = em?.sponsorMult[eStage] || 1.0;
+        newComm = Math.round(newComm * spMult);
       } else {
         newTv = Math.round(18_000_000 * eraM);
         newComm = Math.max(4_000_000, Math.round(c.commercial_revenue * 0.52));
@@ -1425,19 +1997,22 @@ export const localApi = {
       if (!tier1) perfMult = histBaseBud > 80_000_000 ? 0.16 : 0.45;
       else {
         perfMult = Math.max(0.55, Math.min(3.4, 1 + (newRep - histRep) * 0.075));
-        if (uclSt === 'WINNER') perfMult = Math.max(perfMult, 2.2);
+        if (eComp === 'UCL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 2.2);
+        else if (eComp === 'UEL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.55);
+        else if (eComp === 'UECL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.3);
       }
 
       const netTr = c.season_transfer_income - c.season_transfer_spend;
-      const totalPrize = uclPrize + lgPrize + (c.season_prize_money || 0);
+      const totalPrize = euroPrize + lgPrize + (c.season_prize_money || 0);
       const newBal = Math.max(5_000_000, Math.round(c.balance + (newTv + newComm + totalPrize) * 0.35 + netTr * 0.3));
-      let newBud = Math.round(histBaseBud * perfMult + uclPrize * 0.72 + lgPrize * 0.45 + Math.max(0, netTr) * 0.65);
+      let newBud = Math.round(histBaseBud * perfMult + euroPrize * 0.72 + lgPrize * 0.45 + Math.max(0, netTr) * 0.65);
       if (!tier1) newBud = Math.min(newBud, Math.round(35_000_000 * eraM));
       newBud = Math.max(Math.round(3_000_000 * eraM), Math.min(380_000_000, newBud));
 
       c.reputation = newRep;
       c.transfer_budget = newBud;
-      c.wage_budget_weekly = Math.max(80_000, Math.round(c.wage_budget_weekly * (uclSt === 'WINNER' ? 1.28 : !tier1 ? 0.58 : 1.04)));
+      const wageGrowth = eComp === 'UCL' && eStage === 'WINNER' ? 1.28 : eComp === 'UEL' && eStage === 'WINNER' ? 1.15 : !tier1 ? 0.58 : 1.04;
+      c.wage_budget_weekly = Math.max(80_000, Math.round(c.wage_budget_weekly * wageGrowth));
       c.balance = newBal;
       c.tv_revenue = newTv;
       c.commercial_revenue = newComm;
@@ -1446,14 +2021,36 @@ export const localApi = {
       c.season_transfer_income = 0;
       c.season_prize_money = 0;
       c.ucl_status = 'NONE';
+      c.euro_comp = 'NONE';
+      c.euro_stage = 'NONE';
 
       if (c.club_id === myCid) {
-        playerFinReport = { old_rank: oldRank, new_budget: newBud, hist_base_budget: histBaseBud, ucl_result: uclSt, new_rep: newRep, old_rep: oldRep, prize_money: totalPrize };
+        const euroSummary = eComp !== 'NONE' ? `${EURO_META[eComp]?.name || eComp} ${eStage}` : '无欧战';
+        playerFinReport = { old_rank: oldRank, new_budget: newBud, hist_base_budget: histBaseBud, ucl_result: euroSummary, new_rep: newRep, old_rep: oldRep, prize_money: totalPrize };
         save.finance_history.push({
-          season: newSeason, league_code: newLg, league_rank: oldRank, ucl_result: uclSt,
+          season: newSeason, league_code: newLg, league_rank: oldRank, ucl_result: euroSummary,
           transfer_budget: newBud, hist_base_budget: histBaseBud, balance: newBal,
           tv_revenue: newTv, commercial_revenue: newComm, prize_money: totalPrize, reputation: newRep,
         });
+      }
+    }
+
+    // 2.5 End-of-season automatic Loan Returns!
+    const returnedToMe: string[] = [];
+    const departedLoans: string[] = [];
+    for (const p of save.players) {
+      if (p.retired || !p.loan_parent_club_id || p.loan_parent_club_id <= 0) continue;
+      if (p.loan_until_season <= oldSeason) {
+        if (p.loan_parent_club_id === myCid && p.club_id !== myCid) {
+          returnedToMe.push(`${p.name}（现能力 ${p.ovr}，${p.season_apps}场 ${p.season_goals}球）`);
+        } else if (p.club_id === myCid && p.loan_parent_club_id !== myCid) {
+          departedLoans.push(`${p.name}（返回 ${save.clubs[String(p.loan_parent_club_id)]?.name || '原俱乐部'}）`);
+        }
+        p.club_id = p.loan_parent_club_id;
+        p.loan_parent_club_id = 0;
+        p.loan_wage_share = 1.0;
+        p.loan_buy_option = 0;
+        p.loan_until_season = 0;
       }
     }
 
@@ -1520,7 +2117,9 @@ export const localApi = {
           pac: s[4], sho: s[5], pas: s[6], dri: s[7], def: s[8], phy: s[9],
           d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
           market_value: mv, wage: Math.max(1000, Math.round(calcWage(mv, s[3]) / 3)), contract_until: newSeason + 4,
-          fitness: 96, morale: 78, injured_days: 0, transfer_listed: 0, individual_focus: '',
+          fitness: 96, morale: 78, injured_days: 0, transfer_listed: 0,
+          loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
+          individual_focus: '',
           season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
         });
         newYouthCnt++;
@@ -1555,9 +2154,16 @@ export const localApi = {
       if (sc.length >= 12) save.fixtures.push(...generateBerger(sc, newSeason, sec, nextMid));
     }
 
+    // Generate next-season UCL, UEL & UECL full Group Stage + Knockout!
     const uclFinal = Array.from(new Set(nextUcl)).slice(0, 16);
-    uclFinal.forEach((id) => { if (save.clubs[String(id)]) save.clubs[String(id)].ucl_status = 'R16'; });
-    save.fixtures.push(...generateCupR16(uclFinal, newSeason, 'UCL', '欧冠', `${newSeason}-10-22`, nextMid));
+    const uelFinal = Array.from(new Set(nextUel)).slice(0, 16);
+    const ueclFinal = Array.from(new Set(nextUecl)).slice(0, 16);
+    uclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].ucl_status = 'GROUP'; save.clubs[String(id)].euro_comp = 'UCL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
+    uelFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UEL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
+    ueclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UECL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
+    save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid));
+    save.fixtures.push(...generateEuroGroups(uelFinal, newSeason, 'UEL', nextMid));
+    save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid));
 
     const myNewLg = save.clubs[String(myCid)].league_code;
     const cupPool = (Object.values(save.clubs) as any[]).filter((c) => c.league_code === myNewLg).sort((a, b) => b.reputation - a.reputation).slice(0, 16).map((c) => c.club_id);
@@ -1574,6 +2180,14 @@ export const localApi = {
       `📊 ${newSeason}/${String(newSeason + 1).slice(-2)} 赛季董事会财政通报`,
       `上赛季联赛第 ${playerFinReport.old_rank} 名 | 欧冠：${playerFinReport.ucl_result}\n本赛季动态转会预算：${fmtEurLocal(playerFinReport.new_budget)}（历史同年基准 ${fmtEurLocal(playerFinReport.hist_base_budget)}）！`
     );
+    if (returnedToMe.length || departedLoans.length) {
+      addInbox(
+        save, save.meta.current_date, 'transfer',
+        `📋 ${oldSeason}/${String(newSeason).slice(-2)} 赛季租借到期汇总`,
+        (returnedToMe.length ? `外租锻炼归队：${returnedToMe.join('、')}\n` : '') +
+        (departedLoans.length ? `租入期满离队：${departedLoans.join('、')}` : '')
+      );
+    }
     if (newYouthCnt > 0) {
       addInbox(
         save, save.meta.current_date, 'youth',

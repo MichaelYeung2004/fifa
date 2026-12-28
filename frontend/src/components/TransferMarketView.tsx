@@ -25,9 +25,14 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
   const [offersData, setOffersData] = useState<any>({ offers: [], history: [] });
   const [loading, setLoading] = useState(false);
 
-  // Negotiation Modal
+  // Negotiation Modal (Permanent Transfer OR Loan Deal)
   const [target, setTarget] = useState<any>(null);
+  const [dealMode, setDealMode] = useState<'buy' | 'loan'>('buy');
   const [bidFee, setBidFee] = useState<number>(0);
+  const [loanFee, setLoanFee] = useState<number>(0);
+  const [wageShare, setWageShare] = useState<number>(0.8);
+  const [includeBuyOpt, setIncludeBuyOpt] = useState<boolean>(true);
+  const [buyOptionFee, setBuyOptionFee] = useState<number>(0);
   const [bidFeedback, setBidFeedback] = useState<{ ok?: boolean; text: string; counter?: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -92,9 +97,14 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
     }
   };
 
-  const openNegotiation = (p: any) => {
+  const openNegotiation = (p: any, mode: 'buy' | 'loan' = 'buy') => {
     setTarget(p);
+    setDealMode(p.club_id === 0 ? 'buy' : mode);
     setBidFee(p.asking_price || 0);
+    setLoanFee(p.loan_fee_est || Math.round((p.market_value || 0) * 0.08));
+    setWageShare(p.age <= 22 ? 0.7 : 0.9);
+    setIncludeBuyOpt(true);
+    setBuyOptionFee(p.buy_option_est || Math.round((p.market_value || 0) * 1.12));
     setBidFeedback(null);
   };
 
@@ -103,7 +113,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
     setSubmitting(true);
     setBidFeedback(null);
     try {
-      const res = await api.submitBid(saveId, target.player_id, Math.round(bidFee));
+      const res: any =
+        dealMode === 'loan'
+          ? await api.submitLoanBid(saveId, target.player_id, Math.round(loanFee), wageShare, includeBuyOpt ? Math.round(buyOptionFee) : 0)
+          : await api.submitBid(saveId, target.player_id, Math.round(bidFee));
       if (res.accepted) {
         setBidFeedback({ ok: true, text: res.message || '签约成功！' });
         onRefreshGlobal();
@@ -307,12 +320,22 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                           <div className="text-[10px] text-emerald-700">要价 ~{fmtEur(p.asking_price)}</div>
                         </td>
                         <td className="py-2.5 px-4 text-right">
-                          <button
-                            onClick={() => openNegotiation(p)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            谈判报价
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => openNegotiation(p, 'buy')}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              {p.club_id === 0 ? '免签' : '转会'}
+                            </button>
+                            {p.club_id > 0 && !p.is_already_loaned && (
+                              <button
+                                onClick={() => openNegotiation(p, 'loan')}
+                                className="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-semibold cursor-pointer"
+                              >
+                                租借
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -402,7 +425,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                   <th className="py-2 text-left">球员</th>
                   <th className="py-2 text-left">原俱乐部</th>
                   <th className="py-2 text-left">新俱乐部</th>
-                  <th className="py-2 text-right">转会费</th>
+                  <th className="py-2 text-center">交易方式</th>
+                  <th className="py-2 text-right">费用</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -412,6 +436,13 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                     <td className="py-2.5 font-semibold text-slate-900">{t.player_name}</td>
                     <td className="py-2.5 text-slate-600">{t.from_club_name}</td>
                     <td className="py-2.5 text-slate-800 font-medium">{t.to_club_name}</td>
+                    <td className="py-2.5 text-center">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        String(t.transfer_type || '').includes('租') ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      }`}>
+                        {t.transfer_type || '永久转会'}
+                      </span>
+                    </td>
                     <td className="py-2.5 text-right font-bold text-emerald-700 tabular-nums">{fmtEur(t.fee)}</td>
                   </tr>
                 ))}
@@ -467,35 +498,123 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
               ))}
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">转会费报价（可用 {fmtEur(results.club_budget?.transfer_budget)}）</span>
-                <span className="font-bold text-emerald-700 tabular-nums">{fmtEur(bidFee)}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1_000_000, Math.min(results.club_budget?.transfer_budget || 200_000_000, Math.round((target.asking_price || 10_000_000) * 1.8)))}
-                step={Math.max(50_000, Math.round((target.asking_price || 1_000_000) / 40))}
-                value={bidFee}
-                onChange={(e) => setBidFee(Number(e.target.value))}
-                className="w-full accent-emerald-600"
-              />
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={bidFee}
-                  onChange={(e) => setBidFee(Number(e.target.value))}
-                  className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
-                />
+            {/* Mode Switch: Permanent Transfer vs Loan Deal */}
+            {target.club_id > 0 && !target.is_already_loaned && (
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
                 <button
-                  onClick={() => setBidFee(target.asking_price)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 cursor-pointer"
+                  onClick={() => { setDealMode('buy'); setBidFeedback(null); }}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                    dealMode === 'buy' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 >
-                  匹配参考价
+                  永久转会报价
+                </button>
+                <button
+                  onClick={() => { setDealMode('loan'); setBidFeedback(null); }}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                    dealMode === 'loan' ? 'bg-sky-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  租借引进（含可选买断）
                 </button>
               </div>
-            </div>
+            )}
+
+            {dealMode === 'buy' ? (
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">转会费报价（可用 {fmtEur(results.club_budget?.transfer_budget)}）</span>
+                  <span className="font-bold text-emerald-700 tabular-nums">{fmtEur(bidFee)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1_000_000, Math.min(results.club_budget?.transfer_budget || 200_000_000, Math.round((target.asking_price || 10_000_000) * 1.8)))}
+                  step={Math.max(50_000, Math.round((target.asking_price || 1_000_000) / 40))}
+                  value={bidFee}
+                  onChange={(e) => setBidFee(Number(e.target.value))}
+                  className="w-full accent-emerald-600"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    value={bidFee}
+                    onChange={(e) => setBidFee(Number(e.target.value))}
+                    className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                  />
+                  <button
+                    onClick={() => setBidFee(target.asking_price)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 cursor-pointer"
+                  >
+                    匹配参考价
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 pt-2 border-t border-slate-100 text-xs">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-semibold text-slate-700">单赛季租借费（至赛季末归队）</span>
+                    <span className="font-bold text-sky-700 tabular-nums">{fmtEur(loanFee)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      value={loanFee}
+                      onChange={(e) => setLoanFee(Number(e.target.value))}
+                      className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                    />
+                    <button
+                      onClick={() => setLoanFee(target.loan_fee_est || Math.round(target.market_value * 0.08))}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 cursor-pointer"
+                    >
+                      建议租借费
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="font-semibold text-slate-700 mb-1.5">薪水承担比例（原周薪 {fmtEur(target.wage)}）</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[0.5, 0.75, 1.0].map((sh) => (
+                      <button
+                        key={sh}
+                        onClick={() => setWageShare(sh)}
+                        className={`py-1.5 rounded-lg border font-bold cursor-pointer ${
+                          wageShare === sh ? 'bg-sky-50 border-sky-400 text-sky-800' : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {Math.round(sh * 100)}%（{fmtEur(target.wage * sh)}）
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeBuyOpt}
+                      onChange={(e) => setIncludeBuyOpt(e.target.checked)}
+                      className="accent-sky-600"
+                    />
+                    附带可选买断条款（租借期间随时可按锁定价买断）
+                  </label>
+                  {includeBuyOpt && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-500">买断费：</span>
+                      <input
+                        type="number"
+                        value={buyOptionFee}
+                        onChange={(e) => setBuyOptionFee(Number(e.target.value))}
+                        className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white tabular-nums"
+                      />
+                      <span className="font-bold text-emerald-700 tabular-nums">{fmtEur(buyOptionFee)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {bidFeedback && (
               <div
@@ -510,7 +629,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                   <div>{bidFeedback.text}</div>
                   {bidFeedback.counter && (
                     <button
-                      onClick={() => setBidFee(bidFeedback.counter!)}
+                      onClick={() => (dealMode === 'loan' ? setLoanFee(bidFeedback.counter!) : setBidFee(bidFeedback.counter!))}
                       className="mt-1.5 underline font-semibold cursor-pointer"
                     >
                       一键调整报价至 {fmtEur(bidFeedback.counter)}
@@ -531,9 +650,11 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal })
                 <button
                   onClick={handleSubmitBid}
                   disabled={submitting}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                  className={`px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer ${
+                    dealMode === 'loan' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
                 >
-                  {submitting ? '正在谈判...' : '提交正式报价'}
+                  {submitting ? '正在谈判...' : dealMode === 'loan' ? '提交租借报价' : '提交正式报价'}
                 </button>
               )}
             </div>

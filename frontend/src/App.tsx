@@ -3,6 +3,8 @@ import {
   LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar
 } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from './api';
+import { AuthUser, getCurrentUser, logoutUser } from './engine/authStore';
+import { AuthView } from './components/AuthView';
 import { StartScreen } from './components/StartScreen';
 import { DashboardView } from './components/DashboardView';
 import { SquadTacticsView } from './components/SquadTacticsView';
@@ -15,12 +17,21 @@ import { LiveMatchView } from './components/LiveMatchView';
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
 export function App() {
+  const [user, setUser] = useState<AuthUser | null>(() => getCurrentUser());
   const [saveId, setSaveId] = useState<string | null>(() => localStorage.getItem('fm_active_save'));
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [dash, setDash] = useState<any>(null);
   const [advancing, setAdvancing] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
+
+  const handleLogout = () => {
+    logoutUser();
+    setActiveMatchId(null);
+    setSaveId(null);
+    setDash(null);
+    setUser(null);
+  };
 
   const loadDashboard = async (sid: string) => {
     try {
@@ -66,8 +77,19 @@ export function App() {
     }
   };
 
+  if (!user) {
+    return <AuthView onAuthenticated={(u) => setUser(u)} />;
+  }
+
   if (!saveId) {
-    return <StartScreen onSelectSave={(id) => { setTab('dashboard'); setSaveId(id); }} />;
+    return (
+      <StartScreen
+        user={user}
+        onSelectSave={(id) => { setTab('dashboard'); setSaveId(id); }}
+        onLogout={handleLogout}
+        onUpdateUser={(u) => setUser(u)}
+      />
+    );
   }
 
   if (!dash) {
@@ -155,6 +177,7 @@ export function App() {
               <span className="font-bold text-emerald-700">{fmtEur(dash.club.transfer_budget)}</span>
             </div>
           </div>
+          <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
           <button
             onClick={() => { setActiveMatchId(null); setSaveId(null); }}
             className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"

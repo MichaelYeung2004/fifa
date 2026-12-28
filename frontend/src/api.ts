@@ -27,6 +27,8 @@ export const LEAGUE_ZH: Record<string, string> = {
   L2: '德乙联赛',
   FR2: '法乙联赛',
   UCL: '欧洲冠军联赛',
+  UEL: '欧联杯',
+  UECL: '欧协联',
   CUP: '国内杯赛',
   OTHER: '其他联赛',
   FREE: '自由市场',

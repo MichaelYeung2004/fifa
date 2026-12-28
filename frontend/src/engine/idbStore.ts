@@ -1,8 +1,9 @@
-// Browser IndexedDB save persistence + Native Gzip Static Data Loader
+// Browser IndexedDB save & user persistence + Native Gzip Static Data Loader
 
 const DB_NAME = 'PitchChronicleDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_SAVES = 'saves';
+const STORE_USERS = 'users';
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -12,11 +13,16 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_SAVES)) {
         db.createObjectStore(STORE_SAVES, { keyPath: 'save_id' });
       }
+      if (!db.objectStoreNames.contains(STORE_USERS)) {
+        db.createObjectStore(STORE_USERS, { keyPath: 'email' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
+
+// ---- Saves ----
 
 export async function idbPutSave(saveObj: any): Promise<void> {
   const db = await openDB();
@@ -58,7 +64,30 @@ export async function idbDeleteSave(saveId: string): Promise<void> {
   });
 }
 
-// Static gzipped JSON cache
+// ---- Users ----
+
+export async function idbPutUser(userObj: any): Promise<void> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_USERS, 'readwrite');
+    tx.objectStore(STORE_USERS).put(userObj);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function idbGetUser(email: string): Promise<any | null> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_USERS, 'readonly');
+    const req = tx.objectStore(STORE_USERS).get(email.toLowerCase());
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// ---- Static gzipped JSON cache ----
+
 const dataCache = new Map<string, any>();
 
 export async function fetchGzipJson<T = any>(relativePath: string): Promise<T> {

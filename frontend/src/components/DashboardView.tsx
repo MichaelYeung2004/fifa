@@ -48,9 +48,15 @@ export const DashboardView: React.FC<Props> = ({
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 {LEAGUE_ZH[club.league_code] || club.league_code} · 第 {my_standing?.rank || '-'} 名
               </span>
-              {club.ucl_status && club.ucl_status !== 'NONE' && (
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  欧冠：{club.ucl_status}
+              {club.euro_comp && club.euro_comp !== 'NONE' && (
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                  club.euro_comp === 'UCL'
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : club.euro_comp === 'UEL'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
+                  {LEAGUE_ZH[club.euro_comp] || club.euro_comp}：{club.euro_stage || '小组赛'}
                 </span>
               )}
             </div>
@@ -58,7 +64,7 @@ export const DashboardView: React.FC<Props> = ({
               <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5 text-slate-400" /> {curDate} ({fmtSeason(season)} 赛季)</span>
               <span>主教练：{meta.manager_name}</span>
               <span>俱乐部声望：<strong className="text-slate-700">{club.reputation}</strong></span>
-              <span>历史冠军：联赛 {club.titles_league} · 欧冠 {club.titles_ucl} · 杯赛 {club.titles_cup}</span>
+              <span>历史冠军：联赛 {club.titles_league} · 欧冠 {club.titles_ucl} · 欧联 {club.titles_uel || 0} · 欧协 {club.titles_uecl || 0} · 杯赛 {club.titles_cup}</span>
             </div>
           </div>
         </div>

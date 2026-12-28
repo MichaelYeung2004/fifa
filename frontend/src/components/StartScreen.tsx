@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Calendar, Trophy, Users, Wallet, Trash2, Play, Sparkles, Shield, ChevronRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Calendar, Trophy, Users, Wallet, Trash2, Play, Shield, ChevronRight, LogOut, Download, Upload, Settings, Mail, X, Check } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass } from '../api';
+import { AuthUser, changeLocalPassword } from '../engine/authStore';
 
 interface Props {
+  user: AuthUser;
   onSelectSave: (saveId: string) => void;
+  onLogout: () => void;
+  onUpdateUser: (u: AuthUser) => void;
 }
 
 const BIG5 = [
@@ -14,22 +18,32 @@ const BIG5 = [
   { code: 'FR1', label: '法甲联赛', flag: '🇫🇷' },
 ];
 
-export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
+export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onUpdateUser }) => {
   const [saves, setSaves] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>(null);
   const [season, setSeason] = useState<number>(2010);
   const [league, setLeague] = useState<string>('GB1');
   const [clubs, setClubs] = useState<any[]>([]);
   const [selectedClub, setSelectedClub] = useState<any>(null);
-  const [managerName, setManagerName] = useState<string>('主教练');
+  const [managerName, setManagerName] = useState<string>(user.nickname || '主教练');
   const [loadingClubs, setLoadingClubs] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [accNickname, setAccNickname] = useState(user.nickname);
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [accMsg, setAccMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshSaves = () => {
+    api.getSaves(user.email).then((r) => setSaves(r.saves || [])).catch(() => {});
+  };
 
   useEffect(() => {
     api.getSeasons().then(setMeta).catch((e) => setError(e.message));
-    api.getSaves().then((r) => setSaves(r.saves || [])).catch(() => {});
-  }, []);
+    refreshSaves();
+  }, [user.email]);
 
   useEffect(() => {
     setLoadingClubs(true);
@@ -49,11 +63,52 @@ export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
     setCreating(true);
     setError('');
     try {
-      const res = await api.createSave(season, selectedClub.club_id, managerName.trim() || '主教练');
+      const res = await api.createSave(season, selectedClub.club_id, managerName.trim() || user.nickname || '主教练', user.email);
       onSelectSave(res.save_id);
     } catch (e: any) {
       setError(e.message);
       setCreating(false);
+    }
+  };
+
+  const handleExportSave = async (e: React.MouseEvent, saveId: string, clubName: string, yr: number) => {
+    e.stopPropagation();
+    const json = await api.exportSaveJson(saveId);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pitchchronicle_${clubName}_${yr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const txt = await f.text();
+      await api.importSaveJson(txt, user.email);
+      refreshSaves();
+    } catch (err: any) {
+      setError(err.message || '导入存档失败');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleUpdateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccMsg('');
+    try {
+      const updated = await changeLocalPassword(user.email, oldPwd, newPwd, accNickname);
+      onUpdateUser(updated);
+      setManagerName(updated.nickname);
+      setOldPwd('');
+      setNewPwd('');
+      setAccMsg('账号资料已更新！');
+    } catch (err: any) {
+      setAccMsg(`错误：${err.message}`);
     }
   };
 
@@ -79,9 +134,25 @@ export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
               </p>
             </div>
           </div>
-          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-200">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            <span>真实历史青训时间线 + 玩家决策动态数值成长</span>
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-700 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-200">
+              <Mail className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="font-semibold">{user.nickname}</span>
+              <span className="text-slate-400">({user.email})</span>
+            </div>
+            <button
+              onClick={() => { setShowAccountModal(true); setAccMsg(''); }}
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+              title="账号设置"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            <button
+              onClick={onLogout}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-600 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" /> 退出登录
+            </button>
           </div>
         </div>
       </header>
@@ -93,16 +164,26 @@ export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
           </div>
         )}
 
-        {/* Saved Careers Row */}
-        {saves.length > 0 && (
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-                <Play className="w-4 h-4 text-emerald-600" />
-                继续已保存的执教生涯
-              </h2>
-              <span className="text-xs text-slate-400">{saves.length} 个本地存档</span>
+        {/* Saved Careers Row (always visible so user can import backup saves too!) */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+              <Play className="w-4 h-4 text-emerald-600" />
+              我的执教存档（{user.email} · 共 {saves.length} 个）
+            </h2>
+            <div className="flex items-center gap-2">
+              <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportFile} className="hidden" />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" /> 导入存档备份
+              </button>
             </div>
+          </div>
+          {saves.length === 0 ? (
+            <div className="text-xs text-slate-400 py-3">当前邮箱账号暂无执教存档，请在下方选择年代与俱乐部开启你的首段执教生涯！</div>
+          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {saves.map((s) => (
                 <div
@@ -123,21 +204,28 @@ export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
                       <span className="text-emerald-700 font-medium">{fmtEur(s.transfer_budget)}</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={(e) => handleExportSave(e, s.save_id, s.club_name, s.season)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                      title="导出 JSON 备份"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
                     <button
                       onClick={(e) => handleDeleteSave(e, s.save_id)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                       title="删除存档"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
                   </div>
                 </div>
               ))}
             </div>
-          </section>
-        )}
+          )}
+        </section>
 
         {/* New Career Creator */}
         <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -342,6 +430,66 @@ export const StartScreen: React.FC<Props> = ({ onSelectSave }) => {
           </div>
         </section>
       </main>
+
+      {/* Account Settings Modal */}
+      {showAccountModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">账号与密码设置</h3>
+              <button onClick={() => setShowAccountModal(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-500 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100">
+              绑定邮箱：<strong className="text-slate-800">{user.email}</strong>
+            </div>
+            <form onSubmit={handleUpdateAccount} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">主教练昵称</label>
+                <input
+                  value={accNickname}
+                  onChange={(e) => setAccNickname(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">当前密码（验证身份）</label>
+                <input
+                  type="password"
+                  required
+                  value={oldPwd}
+                  onChange={(e) => setOldPwd(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">新密码（留空则不修改）</label>
+                <input
+                  type="password"
+                  value={newPwd}
+                  onChange={(e) => setNewPwd(e.target.value)}
+                  placeholder="至少 6 位"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+              {accMsg && (
+                <div className={`p-2.5 rounded-xl flex items-center gap-1.5 ${accMsg.startsWith('错误') ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                  <Check className="w-3.5 h-3.5" /> {accMsg}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowAccountModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 cursor-pointer">
+                  关闭
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+                  保存修改
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

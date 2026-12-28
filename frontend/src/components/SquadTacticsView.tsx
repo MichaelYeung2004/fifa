@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check } from 'lucide-react';
-import { api, fmtEur, ovrBadgeClass, posBadgeClass } from '../api';
+import { Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X } from 'lucide-react';
+import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
 
 interface Props {
   saveId: string;
@@ -25,7 +25,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
   const [starterIds, setStarterIds] = useState<number[]>([]);
   const [benchIds, setBenchIds] = useState<number[]>([]);
   const [swapPid, setSwapPid] = useState<number | null>(null);
-  const [squadTab, setSquadTab] = useState<'first' | 'youth'>('first');
+  const [squadTab, setSquadTab] = useState<'first' | 'youth' | 'loaned'>('first');
+  const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
   const [toast, setToast] = useState('');
 
   const load = async () => {
@@ -119,13 +120,55 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
 
   const handleQuickSell = async (pid: number, name: string) => {
     if (!confirm(`确定要以当前市场估价快速出售 ${name} 吗？`)) return;
-    const res = await api.quickSell(saveId, pid);
+    try {
+      const res = await api.quickSell(saveId, pid);
+      await load();
+      onRefreshGlobal();
+      showToast(res.message);
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const handleOpenLoanOut = async (pid: number) => {
+    try {
+      const res = await api.getLoanDestinations(saveId, pid);
+      setLoanModal(res);
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const handleConfirmLoanOut = async (dest: any) => {
+    if (!loanModal) return;
+    const res = await api.loanOutPlayer(saveId, loanModal.player.player_id, dest.club_id, dest.loan_fee, dest.wage_share);
+    setLoanModal(null);
     await load();
     onRefreshGlobal();
     showToast(res.message);
   };
 
-  const activeList = squadTab === 'first' ? data.first_team : data.youth_team;
+  const handleRecall = async (pid: number) => {
+    const res = await api.recallLoanPlayer(saveId, pid);
+    await load();
+    onRefreshGlobal();
+    showToast(res.message);
+  };
+
+  const handleTriggerBuyout = async (p: any) => {
+    if (!confirm(`确定激活买断条款，以 ${fmtEur(p.loan_buy_option)} 永久买断 ${p.name} 吗？`)) return;
+    try {
+      const res = await api.triggerBuyOption(saveId, p.player_id);
+      await load();
+      onRefreshGlobal();
+      showToast(res.message);
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const loanedOutList: any[] = data.loaned_out || [];
+  const activeList = squadTab === 'first' ? data.first_team : squadTab === 'youth' ? data.youth_team : loanedOutList;
 
   return (
     <div className="space-y-5">
@@ -326,6 +369,14 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
             >
               U19 青训梯队 ({data.youth_team.length})
             </button>
+            <button
+              onClick={() => setSquadTab('loaned')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition flex items-center gap-1 ${
+                squadTab === 'loaned' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <Plane className="w-3.5 h-3.5" /> 外租锻炼 ({loanedOutList.length})
+            </button>
           </div>
           <span className="text-xs text-slate-400">点击球员行可与场上首发互换 · 绿/红数值代表你的培养与用人决策带来的变化</span>
         </div>
@@ -375,8 +426,22 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                           </span>
                         )}
                         <div>
-                          <div className="font-semibold text-slate-900">{p.name}</div>
-                          <div className="text-[10px] text-slate-400">{p.nationality} · 合同至 {p.contract_until}</div>
+                          <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <span>{p.name}</span>
+                            {p.is_loaned_in && (
+                              <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                                租入 · {p.loan_parent_name}
+                              </span>
+                            )}
+                            {squadTab === 'loaned' && (
+                              <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                                效力于 {p.host_club_name} ({LEAGUE_ZH[p.host_league_code] || p.host_league_code})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {p.nationality} · {p.is_loaned_in ? `承担 ${Math.round((p.loan_wage_share ?? 1) * 100)}% 薪水` : squadTab === 'loaned' ? `对方承担 ${Math.round((p.loan_wage_share ?? 1) * 100)}% 薪水` : `合同至 ${p.contract_until}`}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -419,15 +484,48 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
                     </td>
                     <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
-                        {squadTab === 'youth' ? (
+                        {squadTab === 'loaned' ? (
                           <button
-                            onClick={() => handlePromote(p.player_id, p.name)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            onClick={() => handleRecall(p.player_id)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                           >
-                            <ArrowUpCircle className="w-3.5 h-3.5" /> 提拔一线队
+                            <RotateCcw className="w-3 h-3" /> 提前召回
                           </button>
+                        ) : squadTab === 'youth' ? (
+                          <>
+                            <button
+                              onClick={() => handlePromote(p.player_id, p.name)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <ArrowUpCircle className="w-3.5 h-3.5" /> 提拔
+                            </button>
+                            <button
+                              onClick={() => handleOpenLoanOut(p.player_id)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plane className="w-3 h-3" /> 外租锻炼
+                            </button>
+                          </>
+                        ) : p.is_loaned_in ? (
+                          p.loan_buy_option > 0 ? (
+                            <button
+                              onClick={() => handleTriggerBuyout(p)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <ShoppingCart className="w-3 h-3" /> 买断 {fmtEur(p.loan_buy_option)}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">纯租借</span>
+                          )
                         ) : (
                           <>
+                            <button
+                              onClick={() => handleOpenLoanOut(p.player_id)}
+                              className="px-2 py-1 rounded-lg text-[11px] font-medium border border-sky-200 text-sky-700 hover:bg-sky-50 flex items-center gap-0.5 cursor-pointer"
+                              title="外租至其他俱乐部锻炼并节省薪水"
+                            >
+                              <Plane className="w-3 h-3" /> 外租
+                            </button>
                             <button
                               onClick={() => handleToggleList(p.player_id)}
                               className={`px-2 py-1 rounded-lg text-[11px] font-medium border flex items-center gap-1 cursor-pointer ${
@@ -456,6 +554,55 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, onRefreshGlobal }) =
           </table>
         </div>
       </div>
+
+      {/* Loan Out Destination Picker Modal */}
+      {loanModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Plane className="w-4 h-4 text-sky-600" />
+                  外租锻炼方案：{loanModal.player.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  能力 {loanModal.player.ovr} / 潜力 {loanModal.player.potential} · 选择一家有意向的俱乐部外租至本赛季末（外租可获得稳定出场并加速成长！）
+                </p>
+              </div>
+              <button onClick={() => setLoanModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {loanModal.destinations.map((d: any) => (
+                <div
+                  key={d.club_id}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-sky-400 flex items-center justify-between gap-3 transition"
+                >
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">
+                      {d.club_name}{' '}
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 ml-1">
+                        {LEAGUE_ZH[d.league_code] || d.league_code}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1 tabular-nums">
+                      定位：<strong className="text-emerald-700">{d.role}</strong> · 承担 <strong>{Math.round(d.wage_share * 100)}%</strong> 薪水 · 租借费 <strong>{fmtEur(d.loan_fee)}</strong>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleConfirmLoanOut(d)}
+                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                  >
+                    确认外租
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
