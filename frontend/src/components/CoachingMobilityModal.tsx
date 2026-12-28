@@ -95,7 +95,7 @@ export const CoachingMobilityModal: React.FC<Props> = ({
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden shadow-xl">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
           <div>
             <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
               <Briefcase className="w-4 h-4 text-green-700" />
@@ -105,33 +105,33 @@ export const CoachingMobilityModal: React.FC<Props> = ({
               当前执教：{data?.current_club?.name || '-'} · 主帅声望 <strong>{career.reputation || 68}</strong> · 生涯冠军 {totalTrophies} 座
             </p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Sub-tabs */}
-        <div className="px-4 sm:px-5 pt-2.5 border-b border-slate-100 flex items-center gap-2 overflow-x-auto">
+        <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 bg-white">
           <button
             onClick={() => setSubTab('offers')}
-            className={`px-3 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
-              subTab === 'offers' ? 'border-green-700 text-green-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'offers' ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             收到的挖角/合同邀约 ({offers.length})
           </button>
           <button
             onClick={() => setSubTab('vacancies')}
-            className={`px-3 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
-              subTab === 'vacancies' ? 'border-green-700 text-green-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'vacancies' ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             全球帅位与主动应聘
           </button>
           <button
             onClick={() => setSubTab('history')}
-            className={`px-3 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
-              subTab === 'history' ? 'border-green-700 text-green-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
+              subTab === 'history' ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             个人执教履历 ({career.history?.length || 0})

@@ -96,18 +96,18 @@ export const AuthView: React.FC<Props> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F4F7] flex flex-col items-center justify-center px-4 py-8">
+    <div className="min-h-screen pitch-hero-bg flex flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm">
-        {/* Clean Editorial Header */}
+        {/* Stadium Matchday Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-green-700 text-white font-black text-lg tracking-tighter mb-3">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-emerald-500 text-slate-950 font-black text-xl font-display tracking-tight mb-3 shadow-md">
             FC
           </div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">绿茵纪元 · 足球经理</h1>
-          <p className="text-xs text-slate-500 mt-1">2010–2026 五大联赛历史数据库</p>
+          <h1 className="text-2xl font-black text-white tracking-tight">绿茵纪元 · 足球经理</h1>
+          <p className="text-xs text-emerald-200/80 mt-1">2010–2026 五大联赛真实历史数据库 · 86,651 名球员</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-white/20 p-6 shadow-2xl">
           {(mode === 'login' || mode === 'register') && (
             <div className="grid grid-cols-2 p-1 rounded-lg bg-slate-100 mb-5">
               <button

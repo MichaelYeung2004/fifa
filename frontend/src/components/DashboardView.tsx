@@ -50,47 +50,45 @@ export const DashboardView: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      {/* Compact Club & Next Action Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      {/* Stadium Broadcast Hero Card */}
+      <div className="stadium-card-header rounded-2xl p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm border border-emerald-950/40">
+        <div className="flex items-center gap-3.5">
           {club.logo_url ? (
-            <img src={club.logo_url} alt="" className="w-11 h-11 object-contain shrink-0" />
+            <div className="w-14 h-14 rounded-xl bg-white p-2 flex items-center justify-center shrink-0 shadow">
+              <img src={club.logo_url} alt="" className="w-full h-full object-contain" />
+            </div>
           ) : (
-            <div className="w-11 h-11 rounded-lg bg-slate-100 flex items-center justify-center font-bold text-slate-700 shrink-0">
+            <div className="w-14 h-14 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black text-base shrink-0">
               {club.name.slice(0, 2)}
             </div>
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">{club.name}</h2>
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700">
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">{club.name}</h2>
+              <span className="px-2 py-0.5 rounded bg-white/15 text-emerald-100 text-[11px] font-bold">
                 {LEAGUE_ZH[club.league_code]} 第{my_standing?.rank || '-'}
               </span>
               {club.euro_comp && club.euro_comp !== 'NONE' && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-green-50 text-green-800 border border-green-200">
+                <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-300/30 text-[11px] font-bold">
                   {LEAGUE_ZH[club.euro_comp]}
                 </span>
               )}
               {isBeginner && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-900 text-white">
+                <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 text-[11px] font-bold">
                   新手版 · AI 托管
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
+            <div className="text-[11px] text-emerald-100/75 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
               <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {curDate}（{fmtSeason(season)} 赛季）</span>
               <span>俱乐部声望 {club.reputation}</span>
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
-              <span>联赛冠军 {club.titles_league || 0}</span>
-              <span>·</span>
-              <span>欧冠冠军 {club.titles_ucl || 0}</span>
-              <span>·</span>
-              <span>欧联杯冠军 {club.titles_uel || 0}</span>
-              <span>·</span>
-              <span>欧协联冠军 {club.titles_uecl || 0}</span>
-              <span>·</span>
-              <span>国内杯赛冠军 {club.titles_cup || 0}</span>
+            <div className="text-[11px] text-amber-200/85 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+              <span className="px-1.5 py-0.2 rounded bg-white/8">联赛冠军 {club.titles_league || 0}</span>
+              <span className="px-1.5 py-0.2 rounded bg-white/8">欧冠冠军 {club.titles_ucl || 0}</span>
+              <span className="px-1.5 py-0.2 rounded bg-white/8">欧联杯冠军 {club.titles_uel || 0}</span>
+              <span className="px-1.5 py-0.2 rounded bg-white/8">欧协联冠军 {club.titles_uecl || 0}</span>
+              <span className="px-1.5 py-0.2 rounded bg-white/8">国内杯赛冠军 {club.titles_cup || 0}</span>
             </div>
           </div>
         </div>
@@ -100,16 +98,16 @@ export const DashboardView: React.FC<Props> = ({
             <button
               onClick={onSeasonRollover}
               disabled={advancing}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-semibold text-xs transition cursor-pointer"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-600 text-slate-950 font-black text-xs transition cursor-pointer shadow"
             >
-              {advancing ? '正在结算新赛季...' : `结束赛季 → 进入 ${fmtSeason(season + 1)}`}
+              {advancing ? '正在生成赛季总结...' : `赛季总结 → 进入 ${fmtSeason(season + 1)}`}
             </button>
           ) : isBeginner ? (
             isMatchToday ? (
               <button
                 onClick={() => onAiPlayMatch(next_match.match_id)}
                 disabled={advancing}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>{advancing ? 'AI 执教中...' : 'AI 执教本场'}</span>
@@ -119,7 +117,7 @@ export const DashboardView: React.FC<Props> = ({
                 <button
                   onClick={onAiPlayNext}
                   disabled={advancing}
-                  className="flex-1 sm:flex-none px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{advancing ? 'AI 推进比赛中...' : next_match ? 'AI 踢下一场' : '推进至赛季结束'}</span>
@@ -128,7 +126,7 @@ export const DashboardView: React.FC<Props> = ({
                   <button
                     onClick={onAdvance}
                     disabled={advancing}
-                    className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
+                    className="px-3.5 py-2.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer"
                   >
                     仅推进日期
                   </button>
@@ -138,16 +136,16 @@ export const DashboardView: React.FC<Props> = ({
           ) : isMatchToday ? (
             <button
               onClick={() => onStartMatch(next_match.match_id)}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>开始比赛 · {next_match.home_name} vs {next_match.away_name}</span>
+              <span>进入比赛 · {next_match.home_name} vs {next_match.away_name}</span>
             </button>
           ) : (
             <button
               onClick={onAdvance}
               disabled={advancing}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-slate-300 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow"
             >
               <FastForward className="w-3.5 h-3.5" />
               <span>{advancing ? '推进中...' : next_match ? `推进至 ${next_match.match_date}` : '推进至赛季结束'}</span>
@@ -242,11 +240,11 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 2x2 Mobile / 4-col Desktop KPI Strip */}
+      {/* 2x2 Mobile / 4-col Desktop Editorial KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div onClick={() => onNavigate('finances')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">转会预算</div>
-          <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">{fmtEur(club.transfer_budget)}</div>
+        <div onClick={() => onNavigate('finances')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-emerald-700 p-3.5 hover:shadow-sm transition">
+          <div className="text-[11px] font-semibold text-slate-500">转会预算</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 font-display">{fmtEur(club.transfer_budget)}</div>
           <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1 tabular-nums">
             <span>基准 {fmtEur(club.hist_base_budget)}</span>
             {budgetDiffPct !== 0 && (
@@ -258,19 +256,19 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div onClick={() => onNavigate('competitions')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">联赛排名</div>
-          <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">
-            第 {my_standing?.rank || '-'} <span className="text-xs font-normal text-slate-400">/ {my_standing?.pts || 0}分</span>
+        <div onClick={() => onNavigate('competitions')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-slate-900 p-3.5 hover:shadow-sm transition">
+          <div className="text-[11px] font-semibold text-slate-500">联赛排名</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 font-display">
+            第 {my_standing?.rank || '-'} <span className="text-xs font-semibold text-slate-400">/ {my_standing?.pts || 0}分</span>
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
             {my_standing ? `${my_standing.w}胜 ${my_standing.d}平 ${my_standing.l}负` : '未开赛'}
           </div>
         </div>
 
-        <div onClick={() => onNavigate('squad')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">{isBeginner ? '当前战术 / 均分' : '球队均分'}</div>
-          <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+        <div onClick={() => onNavigate('squad')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-sky-700 p-3.5 hover:shadow-sm transition">
+          <div className="text-[11px] font-semibold text-slate-500">{isBeginner ? '当前战术 / 均分' : '球队均分'}</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 font-display">
             {isBeginner ? `${club.formation || '4-3-3'} · ` : ''}
             {squad_summary.avg_ovr ? Number(squad_summary.avg_ovr).toFixed(1) : '-'}
           </div>
@@ -279,14 +277,14 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div onClick={() => onNavigate(isBeginner ? 'squad' : 'training')} className="cursor-pointer bg-white rounded-xl border border-slate-200 p-3.5">
-          <div className="text-[11px] text-slate-500">全队体力 / 心态</div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+        <div onClick={() => onNavigate(isBeginner ? 'squad' : 'training')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-amber-500 p-3.5 hover:shadow-sm transition">
+          <div className="text-[11px] font-semibold text-slate-500">全队体力 / 心态</div>
+          <div className="text-lg sm:text-xl font-black text-slate-900 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap font-display">
             <span className={fitnessStatus(squad_summary.avg_fitness || 95).textCls}>
               {Math.round(squad_summary.avg_fitness || 95)}%
             </span>
             <span className="text-slate-300 font-normal">/</span>
-            <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border ${moraleStatus(squad_summary.avg_morale || 75).badgeCls}`}>
+            <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border font-sans ${moraleStatus(squad_summary.avg_morale || 75).badgeCls}`}>
               {Math.round(squad_summary.avg_morale || 75)} {moraleStatus(squad_summary.avg_morale || 75).label}
             </span>
           </div>

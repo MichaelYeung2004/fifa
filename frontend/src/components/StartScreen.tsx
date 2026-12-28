@@ -25,7 +25,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   const [league, setLeague] = useState<string>('GB1');
   const [clubs, setClubs] = useState<any[]>([]);
   const [selectedClub, setSelectedClub] = useState<any>(null);
-  const [gameMode, setGameMode] = useState<'pro' | 'beginner'>('pro');
+  const [gameMode, setGameMode] = useState<'pro' | 'beginner'>('beginner');
   const [managerName, setManagerName] = useState<string>(user.nickname || '主教练');
   const [loadingClubs, setLoadingClubs] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -118,35 +118,40 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F4F7] text-slate-900 pb-24 lg:pb-10">
-      {/* Compact Header */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-green-700 text-white font-black text-xs flex items-center justify-center shrink-0">
+    <div className="min-h-screen bg-[#F4F5F2] text-slate-900 pb-24 lg:pb-12">
+      {/* Stadium Broadcast Top Bar */}
+      <header className="pitch-hero-bg text-white border-b border-emerald-950/60 sticky top-0 z-20 shadow-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-emerald-500 text-slate-950 font-black text-base font-display flex items-center justify-center shrink-0 shadow-sm">
               FC
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">绿茵纪元 · 足球经理</h1>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                {meta ? `${meta.total_players.toLocaleString()} 名真实球员 · 2010–2026` : '数据加载中...'}
+              <h1 className="text-base sm:text-lg font-black tracking-tight text-white truncate flex items-center gap-2">
+                <span>绿茵纪元</span>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white/10 border border-white/15 text-emerald-200 font-display tracking-wider">
+                  2010–2026
+                </span>
+              </h1>
+              <p className="text-[11px] text-emerald-100/70 hidden sm:block">
+                {meta ? `收录 ${meta.total_players.toLocaleString()} 名真实历史球员 · 五大联赛任意年代开档` : '正在加载真实历史数据库...'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="hidden md:inline-block text-xs text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
+            <span className="hidden md:inline-block text-xs text-emerald-100/90 bg-white/10 border border-white/10 px-2.5 py-1 rounded-md">
               {user.nickname} · {user.email}
             </span>
             <button
               onClick={() => { setShowAccountModal(true); setAccMsg(''); }}
-              className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+              className="p-2 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-white cursor-pointer transition"
               title="账号设置"
             >
               <Settings className="w-4 h-4" />
             </button>
             <button
               onClick={onLogout}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1 cursor-pointer transition"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">退出</span>
@@ -241,46 +246,47 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
             </div>
           </div>
 
-          {/* Game Mode Selector: Pro vs Beginner */}
-          <div className="px-4 py-3 border-b border-slate-100 bg-white">
-            <div className="text-[11px] font-semibold text-slate-500 mb-2">选择玩法模式</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setGameMode('pro')}
-                className={`text-left p-3 rounded-lg border transition cursor-pointer ${
-                  gameMode === 'pro'
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold">专业版</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${gameMode === 'pro' ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-600'}`}>
-                    全掌控
-                  </span>
-                </div>
-                <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'pro' ? 'text-slate-300' : 'text-slate-500'}`}>
-                  买人卖人、拖拽首发、定制训练、2D 临场指挥，并开启董事会考核、解雇下课、豪门挖角与跳槽换东家。
-                </p>
-              </button>
+          {/* Game Mode Selector: Beginner FIRST, Pro SECOND */}
+          <div className="px-4 py-3.5 border-b border-slate-100 bg-white">
+            <div className="text-[11px] font-bold text-slate-500 mb-2">选择玩法模式（两种模式存档相互独立）</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setGameMode('beginner')}
-                className={`text-left p-3 rounded-lg border transition cursor-pointer ${
+                className={`text-left p-3.5 rounded-xl border-2 transition cursor-pointer ${
                   gameMode === 'beginner'
-                    ? 'border-green-700 bg-green-700 text-white'
-                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300'
+                    ? 'border-emerald-700 bg-[#0F2E1F] text-white shadow-sm'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-emerald-300'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold">新手版</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${gameMode === 'beginner' ? 'bg-white/20 text-white' : 'bg-green-100 text-green-800'}`}>
-                    纯粹建队
+                  <span className="text-sm font-black">新手版</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${gameMode === 'beginner' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-100 text-emerald-800'}`}>
+                    推荐 · 纯粹建队
                   </span>
                 </div>
-                <p className={`text-[11px] mt-1 leading-relaxed ${gameMode === 'beginner' ? 'text-green-100' : 'text-slate-500'}`}>
-                  只需买人、卖人、布置战术；首发排阵、训练与比赛全由 AI 托管，无下课与跳槽压力（与专业版存档独立）。
+                <p className={`text-[11px] mt-1.5 leading-relaxed ${gameMode === 'beginner' ? 'text-emerald-100/90' : 'text-slate-500'}`}>
+                  专注买人、卖人与布置战术；首发排阵、训练与比赛全由 AI 托管，无下课与跳槽压力，上手即玩。
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setGameMode('pro')}
+                className={`text-left p-3.5 rounded-xl border-2 transition cursor-pointer ${
+                  gameMode === 'pro'
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-400'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-black">专业版</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${gameMode === 'pro' ? 'bg-amber-400 text-slate-950' : 'bg-slate-200 text-slate-700'}`}>
+                    硬核 · 真实生涯
+                  </span>
+                </div>
+                <p className={`text-[11px] mt-1.5 leading-relaxed ${gameMode === 'pro' ? 'text-slate-300' : 'text-slate-500'}`}>
+                  买人卖人、拖拽首发、定制训练、2D 临场指挥，并开启董事会考核、解雇下课、豪门挖角与跳槽换东家。
                 </p>
               </button>
             </div>

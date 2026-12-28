@@ -35,7 +35,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
           {loading || !club ? (
             <div className="text-xs text-slate-500">正在加载俱乐部资料...</div>
           ) : (
@@ -83,7 +83,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
 
         {/* Sub-tabs */}
         {!loading && club && (
-          <div className="px-4 sm:px-5 pt-2 border-b border-slate-100 flex items-center gap-2 overflow-x-auto bg-white">
+          <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 bg-white">
             {[
               { id: 'overview', label: '概况与常用战术', icon: Shield },
               { id: 'squad', label: `一线队名单 (${data.first_team.length})`, icon: Users },
@@ -94,8 +94,8 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
                 <button
                   key={t.id}
                   onClick={() => setTab(t.id as any)}
-                  className={`px-3 py-2 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                    tab === t.id ? 'border-green-700 text-green-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    tab === t.id ? 'border-emerald-700 text-emerald-800' : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />

@@ -1303,6 +1303,22 @@ function recordFinalTrophy(save: any, m: any) {
       `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
     const myCid = Number(save.meta.player_club_id);
+    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+      if (!save.season_trophies_won) save.season_trophies_won = [];
+      const trophyObj = {
+        comp: m.competition,
+        comp_name: meta.name,
+        club_name: wClub.name,
+        club_logo: wClub.logo_url || '',
+        opponent_name: lClub?.name || '',
+        score_line: `${m.home_goals} - ${m.away_goals}`,
+        prize_money: meta.prizes.WINNER,
+        season: Number(save.meta.current_season),
+        date: m.match_date,
+      };
+      save.season_trophies_won.push(trophyObj);
+      save._last_trophy_won = trophyObj;
+    }
     if (winnerId === myCid && save.meta.is_unemployed !== '1' && !isBeginnerSave(save)) {
       ensureBoardAndCareer(save);
       const boost = m.competition === 'UCL' ? 25 : m.competition === 'UEL' ? 18 : 13;
@@ -1330,6 +1346,22 @@ function recordFinalTrophy(save: any, m: any) {
       `${cupName}夺冠：${wClub.name} 问鼎冠军`,
       `${wClub.name} 赢得${cupName}冠军，斩获 ${fmtEurLocal(prize)} 冠军奖金！`
     );
+    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+      if (!save.season_trophies_won) save.season_trophies_won = [];
+      const trophyObj = {
+        comp: m.competition,
+        comp_name: cupName,
+        club_name: wClub.name,
+        club_logo: wClub.logo_url || '',
+        opponent_name: lClub?.name || '',
+        score_line: `${m.home_goals} - ${m.away_goals}`,
+        prize_money: prize,
+        season: Number(save.meta.current_season),
+        date: m.match_date,
+      };
+      save.season_trophies_won.push(trophyObj);
+      save._last_trophy_won = trophyObj;
+    }
     if (winnerId === myCid && save.meta.is_unemployed !== '1' && !isBeginnerSave(save)) {
       ensureBoardAndCareer(save);
       save.board.confidence = Math.min(99, (save.board.confidence || 70) + 12);
@@ -3964,6 +3996,8 @@ export const localApi = {
       scorers: finalState.goal_scorers,
       ai_decisions: aiDecisions,
       season_finished: save.meta.season_finished === '1',
+      trophy_won: (finalState as any).trophy_won || null,
+      sacked_event: (finalState as any).sacked_event || null,
     };
   },
 
@@ -4200,6 +4234,8 @@ export const localApi = {
       }
     });
 
+    save._last_trophy_won = null;
+    const wasUnemployedBefore = save.meta.is_unemployed === '1';
     const hClub = save.clubs[String(sess.home.club_id)];
     if (hClub) hClub.balance += Math.round(hClub.matchday_revenue / 19);
     if (EURO_META[m.competition] || m.competition === 'CUP' || m.competition === 'LCUP') {
@@ -4209,7 +4245,7 @@ export const localApi = {
 
     const pWon = (sess.player_side === 'home' && hRes > 0) || (sess.player_side === 'away' && hRes < 0);
     const tag = pWon ? '胜利' : hRes === 0 ? '平局' : '失利';
-    const st = sess.getState();
+    const st: any = sess.getState();
     addInbox(
       save, sess.match_date, 'match',
       `赛果（${tag}）：${sess.home.club_name} ${sess.home.goals} - ${sess.away.goals} ${sess.away.club_name}`,
@@ -4220,6 +4256,25 @@ export const localApi = {
     const myRepForBoard = sess.player_side === 'home' ? hRep : aRep;
     const oppRepForBoard = sess.player_side === 'home' ? aRep : hRep;
     evaluateBoardAfterMatch(save, m, myResForBoard, goalDiff, myRepForBoard, oppRepForBoard);
+
+    if (save._last_trophy_won) {
+      st.trophy_won = save._last_trophy_won;
+      delete save._last_trophy_won;
+    }
+    if (!wasUnemployedBefore && save.meta.is_unemployed === '1' && save.board?.sacked) {
+      const curClub = save.clubs[String(cid)];
+      const stint = save.manager_career?.history?.[0];
+      st.sacked_event = {
+        club_name: curClub?.name || '俱乐部',
+        club_logo: curClub?.logo_url || '',
+        reason: save.board.sack_reason,
+        date: save.board.sack_date || sess.match_date,
+        wins: stint?.wins || 0,
+        draws: stint?.draws || 0,
+        losses: stint?.losses || 0,
+        new_reputation: save.manager_career?.reputation || 65,
+      };
+    }
 
     save.meta.current_date = addDays(sess.match_date, 1);
     const remMine = save.fixtures.some((f: any) => f.season === season && !f.played && (f.home_club_id === cid || f.away_club_id === cid));
@@ -4266,6 +4321,12 @@ export const localApi = {
       }
       advanceAllCups(save, oldSeason);
     }
+
+    // Capture full pre-promotion/relegation final league record BEFORE league_code changes!
+    const myClubPre = save.clubs[String(myCid)];
+    const myOldLgPre = myClubPre?.league_code || 'GB1';
+    const myPreTable = computeStandings(save, myOldLgPre, oldSeason);
+    const myPreRow = myPreTable.find((r) => r.club_id === myCid) || null;
 
     // 1. Final Standings, Promotion & Relegation, and 3-Tier European Qualifiers (UCL + UEL + UECL!)
     const nextUcl: number[] = [];
@@ -4428,6 +4489,32 @@ export const localApi = {
         });
       }
     }
+
+    // Capture pre-reset Squad Awards & Trophies BEFORE player stats reset!
+    const myPreSquad = save.players.filter((p: any) => p.club_id === myCid && !p.retired);
+    const topScorerP = [...myPreSquad].sort((a, b) => (b.season_goals || 0) - (a.season_goals || 0) || (b.season_assists || 0) - (a.season_assists || 0))[0];
+    const topAssisterP = [...myPreSquad].sort((a, b) => (b.season_assists || 0) - (a.season_assists || 0) || (b.season_goals || 0) - (a.season_goals || 0))[0];
+    const mvpP = [...myPreSquad]
+      .filter((p) => (p.season_rating_cnt || 0) >= 8)
+      .sort((a, b) => (b.season_rating_sum / Math.max(1, b.season_rating_cnt)) - (a.season_rating_sum / Math.max(1, a.season_rating_cnt)))[0];
+    const improvedP = [...myPreSquad]
+      .filter((p) => (p.dynamic_delta || 0) >= 0.3)
+      .sort((a, b) => (b.dynamic_delta || 0) - (a.dynamic_delta || 0))[0];
+    const preAwards = {
+      top_scorer: topScorerP && topScorerP.season_goals > 0
+        ? { name: topScorerP.name, pos: topScorerP.pos, goals: topScorerP.season_goals, assists: topScorerP.season_assists, ovr: topScorerP.ovr }
+        : null,
+      top_assister: topAssisterP && topAssisterP.season_assists > 0
+        ? { name: topAssisterP.name, pos: topAssisterP.pos, assists: topAssisterP.season_assists, goals: topAssisterP.season_goals, ovr: topAssisterP.ovr }
+        : null,
+      mvp: mvpP
+        ? { name: mvpP.name, pos: mvpP.pos, avg_rating: Number((mvpP.season_rating_sum / mvpP.season_rating_cnt).toFixed(2)), apps: mvpP.season_apps, ovr: mvpP.ovr }
+        : null,
+      most_improved: improvedP
+        ? { name: improvedP.name, pos: improvedP.pos, delta: Number((improvedP.dynamic_delta || 0).toFixed(1)), ovr: improvedP.ovr, age: oldSeason - improvedP.birth_year }
+        : null,
+    };
+    const preTrophies = [...(save.season_trophies_won || [])];
 
     // 2.5 End-of-season automatic Loan Returns!
     const returnedToMe: string[] = [];
@@ -4635,6 +4722,44 @@ export const localApi = {
       );
     }
 
+    const wonLeagueSummary = BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && (playerFinReport.old_rank || 99) === 1;
+    const relegatedSummary = BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && !BIG5_CODES.includes(playerFinReport.new_lg || myNewLg);
+    const promotedSummary = !BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && BIG5_CODES.includes(playerFinReport.new_lg || myNewLg);
+    const allSeasonTrophies = [
+      ...(wonLeagueSummary
+        ? [{ comp: playerFinReport.old_lg || myOldLgPre, comp_name: '顶级联赛冠军', prize_money: playerFinReport.prize_money || 0 }]
+        : []),
+      ...preTrophies,
+    ];
+    const seasonSummary = {
+      season: oldSeason,
+      new_season: newSeason,
+      club_id: myCid,
+      club_name: myClubPre?.name || '',
+      club_logo: myClubPre?.logo_url || '',
+      old_league: playerFinReport.old_lg || myOldLgPre,
+      new_league: playerFinReport.new_lg || myNewLg,
+      rank: playerFinReport.old_rank || myPreRow?.rank || 10,
+      total_teams: playerFinReport.n_teams || myPreTable.length || 20,
+      pts: myPreRow?.pts || 0,
+      w: myPreRow?.w || 0,
+      d: myPreRow?.d || 0,
+      l: myPreRow?.l || 0,
+      gf: myPreRow?.gf || 0,
+      ga: myPreRow?.ga || 0,
+      won_league: wonLeagueSummary,
+      relegated: relegatedSummary,
+      promoted: promotedSummary,
+      next_euro: uclFinal.includes(myCid) ? 'UCL' : uelFinal.includes(myCid) ? 'UEL' : ueclFinal.includes(myCid) ? 'UECL' : 'NONE',
+      trophies: allSeasonTrophies,
+      awards: preAwards,
+      finance: playerFinReport,
+      board_review: boardReview,
+      new_youth_count: newYouthCnt,
+      notable_wonderkids: notableWk.slice(0, 6),
+    };
+    save.season_trophies_won = [];
+
     ensureClubLineup(save, myCid);
     await persistSave(save);
     return {
@@ -4642,6 +4767,7 @@ export const localApi = {
       current_date: save.meta.current_date,
       finance_report: playerFinReport,
       board_review: boardReview,
+      season_summary: seasonSummary,
       is_unemployed: save.meta.is_unemployed === '1',
       new_youth_count: newYouthCnt,
       notable_wonderkids: notableWk.slice(0, 8),

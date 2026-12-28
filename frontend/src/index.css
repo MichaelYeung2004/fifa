@@ -2,11 +2,51 @@
 
 @layer base {
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
-    background-color: #F2F4F7;
+    font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background-color: #F4F5F2;
     color: #0F172A;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+.font-display {
+  font-family: "Barlow Condensed", "Noto Sans SC", -apple-system, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.pitch-hero-bg {
+  background-color: #0C2E1E;
+  background-image:
+    radial-gradient(ellipse 85% 65% at 85% 10%, rgba(16, 185, 129, 0.22), transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.024) 0px,
+      rgba(255, 255, 255, 0.024) 44px,
+      transparent 44px,
+      transparent 88px
+    );
+}
+
+.stadium-card-header {
+  background-color: #102A1E;
+  background-image:
+    radial-gradient(circle at 90% 15%, rgba(52, 211, 153, 0.18), transparent 55%),
+    linear-gradient(135deg, #0D2319 0%, #133424 100%);
+}
+
+@keyframes ceremonyPop {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ceremony-pop {
+  animation: ceremonyPop 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 ::-webkit-scrollbar {

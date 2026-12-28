@@ -8,7 +8,7 @@ interface Props {
   saveId: string;
   matchId: number;
   myLeague?: string;
-  onFinishMatch: () => void;
+  onFinishMatch: (commitRes?: any) => void;
   onInspectClub?: (clubId: number) => void;
 }
 
@@ -225,8 +225,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const handleCommitAndReturn = async () => {
     setCommitting(true);
     try {
-      await api.matchCommit(saveId, matchId);
-      onFinishMatch();
+      const res = await api.matchCommit(saveId, matchId);
+      onFinishMatch(res);
     } finally {
       setCommitting(false);
     }

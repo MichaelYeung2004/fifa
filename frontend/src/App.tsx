@@ -16,6 +16,7 @@ import { LiveMatchView } from './components/LiveMatchView';
 import { JobMarketView } from './components/JobMarketView';
 import { CoachingMobilityModal } from './components/CoachingMobilityModal';
 import { ClubProfileModal } from './components/ClubProfileModal';
+import { CeremonyOverlay, CeremonyPayload } from './components/CeremonyOverlay';
 
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
@@ -35,6 +36,12 @@ export function App() {
   const [aiReport, setAiReport] = useState<any>(null);
   const [showMobility, setShowMobility] = useState(false);
   const [inspectClubId, setInspectClubId] = useState<number | null>(null);
+  const [ceremonies, setCeremonies] = useState<CeremonyPayload[]>([]);
+
+  const enqueueCeremonies = (items: CeremonyPayload[]) => {
+    if (!items.length) return;
+    setCeremonies((prev) => [...prev, ...items]);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -120,8 +127,12 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
-      const report = await api.aiPlayMatch(saveId, matchId);
+      const report: any = await api.aiPlayMatch(saveId, matchId);
       setAiReport(report);
+      const q: CeremonyPayload[] = [];
+      if (report?.trophy_won) q.push({ type: 'trophy', data: report.trophy_won });
+      if (report?.sacked_event) q.push({ type: 'sacked', data: report.sacked_event });
+      enqueueCeremonies(q);
       await loadDashboard(saveId);
     } finally {
       setAdvancing(false);
@@ -132,8 +143,14 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
-      const res = await api.aiAdvanceAndPlayNext(saveId);
-      if (res.report) setAiReport(res.report);
+      const res: any = await api.aiAdvanceAndPlayNext(saveId);
+      if (res.report) {
+        setAiReport(res.report);
+        const q: CeremonyPayload[] = [];
+        if (res.report.trophy_won) q.push({ type: 'trophy', data: res.report.trophy_won });
+        if (res.report.sacked_event) q.push({ type: 'sacked', data: res.report.sacked_event });
+        enqueueCeremonies(q);
+      }
       await loadDashboard(saveId);
     } finally {
       setAdvancing(false);
@@ -144,8 +161,28 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
-      const res = await api.seasonRollover(saveId);
-      setRolloverBanner(res);
+      const res: any = await api.seasonRollover(saveId);
+      setRolloverBanner(null);
+      const q: CeremonyPayload[] = [];
+      if (res.season_summary) {
+        q.push({ type: 'season', data: res.season_summary });
+      }
+      if (res.board_review?.sacked) {
+        q.push({
+          type: 'sacked',
+          data: {
+            club_name: res.season_summary?.club_name || dash?.club?.name || '俱乐部',
+            club_logo: res.season_summary?.club_logo || dash?.club?.logo_url || '',
+            reason: res.board_review.sack_reason,
+            date: `${res.new_season}-06-15`,
+            wins: res.season_summary?.w || 0,
+            draws: res.season_summary?.d || 0,
+            losses: res.season_summary?.l || 0,
+            new_reputation: res.board_review.new_reputation,
+          },
+        });
+      }
+      enqueueCeremonies(q);
       await loadDashboard(saveId);
       setTab('dashboard');
     } finally {
@@ -253,27 +290,29 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F4F7] text-slate-900 flex">
-      {/* Desktop Left Sidebar */}
-      <aside className="w-56 bg-white border-r border-slate-200 hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0">
+    <div className="min-h-screen bg-[#F4F5F2] text-slate-900 flex">
+      {/* Desktop Left Stadium Tunnel Sidebar */}
+      <aside className="w-60 bg-[#0D1713] text-slate-200 border-r border-emerald-950/80 hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0">
         <div>
-          <div className="p-4 border-b border-slate-100 flex items-center gap-2.5">
+          <div className="p-4 border-b border-white/10 flex items-center gap-3">
             {dash.club.logo_url ? (
-              <img src={dash.club.logo_url} alt="" className="w-8 h-8 object-contain shrink-0" />
+              <div className="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+                <img src={dash.club.logo_url} alt="" className="w-full h-full object-contain" />
+              </div>
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-green-700 text-white flex items-center justify-center font-bold text-xs">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black text-xs shrink-0">
                 {dash.club.name.slice(0, 2)}
               </div>
             )}
             <div className="min-w-0">
-              <div className="font-bold text-sm text-slate-900 truncate">{dash.club.name}</div>
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="font-bold text-sm text-white truncate">{dash.club.name}</div>
+              <div className="text-[11px] text-emerald-200/70 truncate">
                 {fmtSeason(Number(dash.meta.current_season))} · {LEAGUE_ZH[dash.club.league_code]}
               </div>
             </div>
           </div>
 
-          <nav className="p-2.5 space-y-0.5">
+          <nav className="p-3 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = !activeMatchId && tab === item.id;
@@ -281,18 +320,18 @@ export function App() {
                 <button
                   key={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`w-full px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                  className={`w-full px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
                     active
-                      ? 'bg-green-50 text-green-800 border-l-2 border-green-700'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-emerald-600/25 text-white border-l-2 border-emerald-400'
+                      : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4" />
+                    <Icon className={`w-4 h-4 ${active ? 'text-emerald-400' : ''}`} />
                     {item.label}
                   </span>
                   {item.badge ? (
-                    <span className="px-1.5 py-0.2 rounded-full bg-green-700 text-white text-[10px] font-bold">
+                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black">
                       {item.badge}
                     </span>
                   ) : null}
@@ -302,31 +341,31 @@ export function App() {
           </nav>
         </div>
 
-        <div className="p-3.5 border-t border-slate-100 space-y-2">
-          <div className="rounded-lg bg-slate-50 p-2.5 text-xs space-y-1 tabular-nums">
-            <div className="flex items-center justify-between text-slate-500">
+        <div className="p-3.5 border-t border-white/10 space-y-2.5">
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs space-y-1.5 tabular-nums">
+            <div className="flex items-center justify-between text-slate-400">
               <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> 日期</span>
-              <span className="font-semibold text-slate-800">{dash.meta.current_date}</span>
+              <span className="font-semibold text-white">{dash.meta.current_date}</span>
             </div>
-            <div className="flex items-center justify-between text-slate-500">
+            <div className="flex items-center justify-between text-slate-400">
               <span>预算</span>
-              <span className="font-bold text-green-700">{fmtEur(dash.club.transfer_budget)}</span>
+              <span className="font-black text-emerald-400 font-display text-sm">{fmtEur(dash.club.transfer_budget)}</span>
             </div>
-            <div className="flex items-center justify-between text-slate-500 pt-1 border-t border-slate-200/70">
+            <div className="flex items-center justify-between text-slate-400 pt-1.5 border-t border-white/10">
               <span>模式</span>
               <span
                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
+                  isBeginner ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
                 }`}
               >
                 {isBeginner ? '新手版' : '专业版'}
               </span>
             </div>
           </div>
-          <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
+          <div className="text-[11px] text-slate-500 truncate px-1">{user.email}</div>
           <button
-            onClick={() => { setActiveMatchId(null); setAiReport(null); setSaveId(null); }}
-            className="w-full py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
+            onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
+            className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer transition"
           >
             <LogOut className="w-3.5 h-3.5" /> 切换存档
           </button>
@@ -336,33 +375,35 @@ export function App() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Mobile Sticky Top Header */}
-        <header className="md:hidden bg-white border-b border-slate-200 px-3.5 h-12 flex items-center justify-between sticky top-0 z-30">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="md:hidden bg-[#0D1713] text-white border-b border-emerald-950 px-3.5 h-13 flex items-center justify-between sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
             {dash.club.logo_url ? (
-              <img src={dash.club.logo_url} alt="" className="w-6 h-6 object-contain shrink-0" />
+              <div className="w-7 h-7 rounded-md bg-white p-0.5 flex items-center justify-center shrink-0">
+                <img src={dash.club.logo_url} alt="" className="w-full h-full object-contain" />
+              </div>
             ) : (
-              <div className="w-6 h-6 rounded bg-green-700 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shrink-0">
                 {dash.club.name.slice(0, 1)}
               </div>
             )}
             <div className="min-w-0">
-              <div className="font-bold text-xs text-slate-900 truncate leading-tight">{dash.club.name}</div>
-              <div className="text-[10px] text-slate-500 tabular-nums leading-tight">
+              <div className="font-bold text-xs text-white truncate leading-tight">{dash.club.name}</div>
+              <div className="text-[10px] text-emerald-200/80 tabular-nums leading-tight">
                 {dash.meta.current_date} · {fmtEur(dash.club.transfer_budget)}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span
-              className={`px-2 py-1 rounded-md text-[10px] font-bold ${
-                isBeginner ? 'bg-green-700 text-white' : 'bg-slate-900 text-white'
+              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                isBeginner ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
               }`}
             >
               {isBeginner ? '新手版' : '专业版'}
             </span>
             <button
               onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
-              className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
+              className="px-2.5 py-1 rounded-md border border-white/20 text-[11px] font-medium text-slate-200"
             >
               存档
             </button>
@@ -416,8 +457,12 @@ export function App() {
               saveId={saveId}
               matchId={activeMatchId}
               myLeague={dash.club.league_code}
-              onFinishMatch={async () => {
+              onFinishMatch={async (commitRes?: any) => {
                 setActiveMatchId(null);
+                const q: CeremonyPayload[] = [];
+                if (commitRes?.trophy_won) q.push({ type: 'trophy', data: commitRes.trophy_won });
+                if (commitRes?.sacked_event) q.push({ type: 'sacked', data: commitRes.sacked_event });
+                enqueueCeremonies(q);
                 await loadDashboard(saveId);
               }}
               onInspectClub={(cid) => setInspectClubId(cid)}
@@ -491,6 +536,13 @@ export function App() {
           clubId={inspectClubId}
           onClose={() => setInspectClubId(null)}
           onInspectClub={(cid) => setInspectClubId(cid)}
+        />
+      )}
+
+      {ceremonies.length > 0 && (
+        <CeremonyOverlay
+          ceremony={ceremonies[0]}
+          onClose={() => setCeremonies((prev) => prev.slice(1))}
         />
       )}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 pb-safe">
