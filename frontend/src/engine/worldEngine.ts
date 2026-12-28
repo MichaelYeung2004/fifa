@@ -971,6 +971,25 @@ function getClubRecentForm(save: any, clubId: number, season: number): { form: s
   return { form, recent };
 }
 
+async function cleanSaveNationalitiesIfNeeded(save: any): Promise<boolean> {
+  if (save.nats_clean_v1) return false;
+  try {
+    const core = await fetchGzipJson('players_core.json.gz');
+    const coreNatMap = new Map<number, string>();
+    for (const r of core.rows) {
+      coreNatMap.set(r[0], core.nats[r[5]] || '其他');
+    }
+    for (const p of save.players || []) {
+      const cleanNat = coreNatMap.get(p.player_id);
+      if (cleanNat) p.nationality = cleanNat;
+    }
+    save.nats_clean_v1 = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
@@ -978,8 +997,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b1 = ensureSecondaryCupIfNeeded(cached);
     const b2 = await enrichGlobalLeaguesIfNeeded(cached);
     const b3 = ensureAiClubTacticsIfNeeded(cached);
+    const b4 = await cleanSaveNationalitiesIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3) await persistSave(cached);
+    if (b1 || b2 || b3 || b4) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -989,8 +1009,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b1 = ensureSecondaryCupIfNeeded(s);
   const b2 = await enrichGlobalLeaguesIfNeeded(s);
   const b3 = ensureAiClubTacticsIfNeeded(s);
+  const b4 = await cleanSaveNationalitiesIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3) await persistSave(s);
+  if (b1 || b2 || b3 || b4) await persistSave(s);
   return s;
 }
 
@@ -2778,6 +2799,7 @@ export const localApi = {
       save_id: saveId,
       zh_localized_v1: true,
       global_leagues_v1: true,
+      nats_clean_v1: true,
       tactics_dna_v1: false,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),

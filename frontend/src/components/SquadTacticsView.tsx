@@ -1047,10 +1047,10 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             <GripVertical className="w-3.5 h-3.5" />
                           </div>
                         )}
-                        {isStarter && <span className="px-1.5 py-0.5 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
-                        {isBench && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
+                        {isStarter && <span className="px-1.5 py-0.5 rounded bg-green-700 text-white text-[10px] font-bold whitespace-nowrap shrink-0">首发</span>}
+                        {isBench && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0">替补</span>}
                         {p.injured_days > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold flex items-center gap-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap shrink-0">
                             <ShieldAlert className="w-3 h-3" /> 伤{p.injured_days}天
                           </span>
                         )}

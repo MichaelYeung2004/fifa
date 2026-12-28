@@ -33,8 +33,43 @@ COUNTRY_ZH = {
     "Trinidad and Tobago": "特立尼达和多巴哥", "Philippines": "菲律宾", "Indonesia": "印度尼西亚",
     "Thailand": "泰国", "Vietnam": "越南", "India": "印度", "Syria": "叙利亚", "Jordan": "约旦",
     "Lebanon": "黎巴嫩", "Palestine": "巴勒斯坦", "United Arab Emirates": "阿联酋", "World": "全球", "Other": "其他",
+    "Afghanistan": "阿富汗", "American Virgin Islands": "美属维尔京群岛", "Andorra": "安道尔",
+    "Antigua and Barbuda": "安提瓜和巴布达", "Aruba": "阿鲁巴", "Bahrain": "巴林", "Bangladesh": "孟加拉国",
+    "Barbados": "巴巴多斯", "Belize": "伯利兹", "Bermuda": "百慕大", "Bonaire": "博奈尔",
+    "Botswana": "博茨瓦纳", "British Virgin Islands": "英属维尔京群岛", "Brunei Darussalam": "文莱",
+    "Burundi": "布隆迪", "Central African Republic": "中非", "Chad": "乍得", "Chinese Taipei": "中国台北",
+    "Cuba": "古巴", "Djibouti": "吉布提", "Dominica": "多米尼克", "Eritrea": "厄立特里亚",
+    "Ethiopia": "埃塞俄比亚", "Faroe Islands": "法罗群岛", "Fiji": "斐济", "French Guiana": "法属圭亚那",
+    "Gibraltar": "直布罗陀", "Grenada": "格林纳达", "Guam": "关岛", "Guernsey": "根西",
+    "Guyana": "圭亚那", "Hongkong": "中国香港", "Isle of Man": "马恩岛", "Jersey": "泽西",
+    "Korea": "韩国", "Kuwait": "科威特", "Kyrgyzstan": "吉尔吉斯斯坦", "Laos": "老挝",
+    "Lesotho": "莱索托", "Liberia": "利比里亚", "Liechtenstein": "列支敦士登", "Macao": "中国澳门",
+    "Malawi": "马拉维", "Malaysia": "马来西亚", "Mauritania": "毛里塔尼亚", "Mauritius": "毛里求斯",
+    "Montserrat": "蒙特塞拉特", "Namibia": "纳米比亚", "Neukaledonien": "新喀里多尼亚",
+    "Nicaragua": "尼加拉瓜", "Niger": "尼日尔", "Oman": "阿曼", "Pakistan": "巴基斯坦",
+    "Puerto Rico": "波多黎各", "Rwanda": "卢旺达", "Réunion": "留尼汪", "Saint-Martin": "圣马丁",
+    "San Marino": "圣马力诺", "Sao Tome and Principe": "圣多美和普林西比", "Seychelles": "塞舌尔",
+    "Sierra Leone": "塞拉利昂", "Singapore": "新加坡", "Sint Maarten": "荷属圣马丁", "Somalia": "索马里",
+    "Southern Sudan": "南苏丹", "Sri Lanka": "斯里兰卡", "St. Kitts & Nevis": "圣基茨和尼维斯",
+    "St. Lucia": "圣卢西亚", "St. Vincent & Grenadinen": "圣文森特和格林纳丁斯", "Sudan": "苏丹",
+    "Tahiti": "塔希提", "Tajikistan": "塔吉克斯坦", "Tanzania": "坦桑尼亚", "Timor-Leste": "东帝汶",
+    "Turkmenistan": "土库曼斯坦", "Turks- and Caicosinseln": "特克斯和凯科斯群岛", "Türkiye": "土耳其",
+    "Uganda": "乌干达", "Unknown": "其他", "Yemen": "也门",
 }
 COUNTRY_ZH["Kenya"] = "肯尼亚"
+
+
+def translate_country(raw: str) -> str:
+    if not raw:
+        return "其他"
+    primary = raw.split("  ")[0].strip()
+    if primary in COUNTRY_ZH:
+        return COUNTRY_ZH[primary]
+    for part in re.split(r"[,/|]+", raw):
+        p = part.strip()
+        if p in COUNTRY_ZH:
+            return COUNTRY_ZH[p]
+    return "其他"
 
 # Authoritative Mainland Chinese short names for Big 5 + major clubs (overrides noisy Wikipedia titles)
 CLUB_ZH_OVERRIDES = {
