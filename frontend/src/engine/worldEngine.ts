@@ -49,8 +49,8 @@ function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
     c.league_code = 'SA1';
     const boom = season >= 2023;
     c.reputation = boom ? (sa.big4 ? 78 : 71) : (sa.big4 ? 68 : 63);
-    c.transfer_budget = boom ? (sa.big4 ? 190_000_000 : 85_000_000) : Math.round((sa.big4 ? 20_000_000 : 10_000_000) * eraM);
-    c.wage_budget_weekly = boom ? (sa.big4 ? 3_500_000 : 1_200_000) : Math.round(240_000 * eraM);
+    c.transfer_budget = boom ? (sa.big4 ? 190_000_000 : 45_000_000) : Math.round((sa.big4 ? 20_000_000 : 10_000_000) * eraM);
+    c.wage_budget_weekly = boom ? (sa.big4 ? 3_500_000 : 900_000) : Math.round(240_000 * eraM);
     c.balance = Math.round(c.transfer_budget * 1.4);
     return;
   }
@@ -240,107 +240,138 @@ function evaluateIncomingConsent(
   return { accepted, score: clamped, label, reason: primaryReason, expected_wage: expectedWage, min_role: minRole };
 }
 
-function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, offeredWage: number) {
+function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, offeredWage: number, fee = 0) {
   const season = Number(save.meta.current_season);
   const age = season - p.birth_year;
   const myRep = myClub.reputation || 75;
   const buyerRep = buyer.reputation || 70;
   const buyerLg = buyer.league_code || 'OTHER';
   const wageRatio = offeredWage / Math.max(1500, p.wage);
+  const mv = Math.max(200_000, p.market_value || 1_000_000);
+  const feeRatio = fee > 0 ? fee / mv : 1.0;
+  const isGenerational = (p.ovr >= 88 && age <= 27) || (age <= 23 && p.potential >= 89);
+  const role: RolePromise = (p.squad_role as RolePromise) || 'rotation';
 
-  let score = 58;
+  let score = 56;
   let stance = '对转会持开放态度';
 
-  // Destination league & era psychology
+  // Destination league & era psychology (continuous by age, tier, fee premium & salary!)
   if (buyerLg === 'SA1' && season >= 2023) {
     if (age >= 29) {
-      score = 86;
+      score = 78;
       stance = '沙特开出天价免税大合同，老将非常愿意前往淘金';
-    } else if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
-      score = 22;
-      stance = '年纪尚轻，不愿过早离开欧洲主流联赛';
-    } else if (p.ovr >= 86) {
-      score = 44;
-      stance = '天价薪水诱人，但仍渴望留在欧洲冲击欧冠与金球';
+    } else if (isGenerational) {
+      score = 16;
+      stance = '正处冲击金球与欧冠的黄金期，不愿离开欧洲顶级豪门';
+    } else if (age <= 23) {
+      // Young European players (e.g. Jhon Durán / Gabri Veiga): resist normal bids, tempted only by massive overpay + non-key role
+      score = 26;
+      stance = feeRatio >= 1.35 && wageRatio >= 2.8
+        ? '虽然年纪尚轻，但沙特砸出的超高转会费与年薪令人难以拒绝'
+        : '年纪尚轻，更倾向继续留在欧洲主流联赛磨练';
     } else {
-      score = 68;
-      stance = '沙特高额年薪极具诱惑力，愿意前往效力';
+      // Prime non-Ballon-d'Or stars (24-28, e.g. Darwin Núñez, Ruben Neves, Milinkovic-Savic)
+      score = 54;
+      stance = feeRatio >= 1.25 || wageRatio >= 2.5
+        ? '沙特开出远超身价的诚意报价与高额年薪，球员认真考虑接受'
+        : '在欧洲竞技抱负与沙特高薪之间权衡';
     }
   } else if (buyerLg === 'CSL' && season >= 2014 && season <= 2019) {
-    if (age <= 23 && (p.potential >= 80 || p.ovr >= 76)) {
-      score = 22;
-      stance = '年纪尚轻，希望继续在欧洲顶级赛场成长';
-    } else if (age >= 27 || (age >= 25 && ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality))) {
-      score = 80;
-      stance = '中超金元时代高薪诚意十足，球员愿意加盟';
+    if (age >= 28) {
+      score = 74;
+      stance = '中超金元时代高薪诚意十足，老将愿意加盟';
+    } else if (isGenerational) {
+      score = 16;
+      stance = '正值欧洲巅峰争冠期，不愿离开顶级联赛';
+    } else if (age <= 23) {
+      score = 24;
+      stance = feeRatio >= 1.35 && wageRatio >= 2.6
+        ? '报价与薪资远超市场预期，开始动心考虑中超'
+        : '年纪尚轻，希望继续在欧洲顶级赛场成长';
     } else {
-      score = 60;
-      stance = '薪资涨幅可观，可以考虑前往中超';
+      const saBonus = ['巴西', '阿根廷', '哥伦比亚'].includes(p.nationality) ? 10 : 0;
+      score = 50 + saBonus;
+      stance = '中超金元报价溢价明显，结合高薪很有吸引力';
     }
   } else if (buyerLg === 'MLS1') {
     if (age >= 30) {
-      score = 88;
+      score = 84;
       stance = '向往美职联生活与核心地位，非常愿意加盟';
     } else if (age <= 24 && p.ovr >= 78) {
-      score = 30;
+      score = 26;
       stance = '正值当打之年，不愿过早离开欧洲';
     } else {
-      score = 64;
+      score = 58;
       stance = '对美职联邀约持开放态度';
     }
   } else if (buyerLg === 'BRA1' || buyerLg === 'ARG1') {
     const isHome = (buyerLg === 'BRA1' && p.nationality === '巴西') || (buyerLg === 'ARG1' && p.nationality === '阿根廷');
     if (isHome && age >= 29) {
-      score = 89;
+      score = 86;
       stance = '渴望落叶归根回到祖国豪门效力';
     } else if (isHome) {
-      score = 72;
+      score = 68;
       stance = '愿意回到南美寻找主力位置';
     } else {
-      score = 35;
+      score = 32;
       stance = '不太适应前往南美联赛踢球';
     }
   } else if (BIG5_CODES.includes(buyerLg)) {
     const gap = buyerRep - myRep;
-    if (gap >= 3 || buyer.euro_comp === 'UCL' || buyerRep >= 86) {
-      score = 84;
+    if (gap >= 3 || (buyerRep >= 90 && gap >= -3)) {
+      score = 78;
       stance = '渴望加盟欧洲顶级豪门开启新挑战';
-    } else if (gap >= -6 || buyerRep >= 82) {
-      score = 72;
+    } else if (gap >= -5 && (buyer.euro_comp === 'UCL' || buyerRep >= 84)) {
+      score = 64;
       stance = '认同对方竞技水平与薪资待遇';
+    } else if (gap >= -8) {
+      score = 50;
+      stance = '对方具备欧战竞争力，但仍在权衡是否离开现东家';
     } else {
-      score = 44;
+      score = 36;
       stance = '认为对方平台低于现东家，不太情愿离开';
     }
   } else if (['PO1', 'NL1', 'TR1', 'SC1', 'BE1', 'RU1'].includes(buyerLg)) {
     if (buyerRep >= myRep - 5 || age >= 29 || p.ovr <= 77) {
-      score = 74;
+      score = 70;
       stance = '对方能提供稳定出场与欧战机会，愿意考虑';
     } else {
-      score = 42;
+      score = 40;
       stance = '更希望留在五大联赛效力';
     }
   } else {
-    score = p.ovr <= 75 ? 70 : 34;
+    score = p.ovr <= 75 ? 68 : 32;
     stance = p.ovr <= 75 ? '愿意离队争取更多比赛时间' : '不愿加盟级别较低的俱乐部';
   }
 
-  // Modifiers: wage, transfer listed, benched, low morale
-  if (wageRatio >= 2.0) score += 14;
-  else if (wageRatio >= 1.2) score += 7;
+  // Continuous price-to-value premium & salary temptation modifiers!
+  if (feeRatio >= 1.45) score += 13;
+  else if (feeRatio >= 1.25) score += 7;
+  else if (feeRatio < 0.85) score -= 8;
+
+  if (wageRatio >= 3.0) score += 20;
+  else if (wageRatio >= 2.0) score += 13;
+  else if (wageRatio >= 1.25) score += 7;
   else if (wageRatio < 0.9) score -= 12;
+
+  // Squad role & happiness modifiers (e.g. rotation/benched prime striker like Núñez is much more open to Saudi!)
+  if (role === 'key' && !p.transfer_listed && (p.missed_matches || 0) === 0 && (p.morale ?? 75) >= 76 && buyerRep < myRep) {
+    score -= 12;
+  } else if ((role === 'rotation' || role === 'prospect') && age >= 21) {
+    score += 10;
+  }
 
   if (p.transfer_listed) {
     score += 24;
     if (score >= 65) stance = '已被球队挂牌，愿意接受转会寻找新起点';
   }
   if ((p.missed_matches || 0) >= 2) {
-    score += 18;
-    if (score >= 68) stance = '在队内缺少出场机会，渴望离队踢主力';
+    score += 16;
+    if (score >= 68) stance = '在队内缺少稳定首发机会，愿意离队寻求核心地位';
   }
   if ((p.morale ?? 75) < 55) score += 12;
-  else if ((p.morale ?? 75) >= 86 && !p.transfer_listed && (p.missed_matches || 0) === 0 && buyerRep < myRep) {
-    score -= 16;
+  else if ((p.morale ?? 75) >= 86 && !p.transfer_listed && (p.missed_matches || 0) === 0 && buyerRep < myRep && wageRatio < 2.2) {
+    score -= 14;
     if (score < 55) stance = '在球队过得很开心且是绝对主力，不愿离队';
   }
 
@@ -1342,7 +1373,7 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
   const fee = Math.min(Math.round(buyer.transfer_budget * 0.92), Math.round(target.market_value * feeMult));
   if (fee < 500_000) return;
   const offeredWage = Math.round(target.wage * wageMult);
-  const consent = evaluateOutgoingConsent(save, target, myClub, buyer, offeredWage);
+  const consent = evaluateOutgoingConsent(save, target, myClub, buyer, offeredWage, fee);
 
   save.next_offer_id = (save.next_offer_id || 0) + 1;
   save.transfer_offers.unshift({
@@ -2373,7 +2404,7 @@ export const localApi = {
       const myClub = save.clubs[String(cid)];
       const buyer = save.clubs[String(offer.from_club_id)];
       if (p && buyer) {
-        const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15));
+        const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15), offer.fee);
         const agrees = consent.willingness_pct >= 75 || Math.random() * 100 < consent.willingness_pct;
         if (!agrees) {
           offer.status = 'COLLAPSED';
@@ -2442,7 +2473,7 @@ export const localApi = {
       const rawFee = Math.round((mv * feeMult * jitter) / 50_000) * 50_000;
       const fee = Math.max(100_000, Math.min(Math.round((buyer.transfer_budget || 30_000_000) * 1.15), rawFee));
       const offeredWage = Math.max(2000, Math.round((p.wage * wageMult * (0.95 + Math.random() * 0.12)) / 500) * 500);
-      const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offeredWage);
+      const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offeredWage, fee);
       offers.push({
         club_id: buyer.club_id,
         club_name: buyer.name,
@@ -2456,11 +2487,18 @@ export const localApi = {
       });
     };
 
-    // 1. Saudi Pro League high-money bid (2023+ boom for stars/known players; or smaller Saudi bid earlier)
+    // 1. Saudi Pro League high-money bid (2023+ boom for stars/known players; PIF Big-4 lead €35M+ mega-deals!)
     if (season >= 2023 && (p.ovr >= 75 || age >= 25)) {
-      const saPool = shuffle(allClubs.filter((c) => c.league_code === 'SA1' && c.transfer_budget >= mv * 0.7));
+      let saPool = allClubs.filter((c) => c.league_code === 'SA1' && c.transfer_budget >= mv * 0.7);
+      if (mv >= 35_000_000) {
+        const big4 = saPool.filter((c) => SAUDI_CLUBS[String(c.club_id)]?.big4);
+        if (big4.length) saPool = big4;
+      }
+      saPool = shuffle(saPool);
       if (saPool.length) {
-        pushOffer(saPool[0], age >= 26 ? 1.38 : 1.28, 3.1, '沙特金元高价');
+        const saFeeMult = age >= 26 ? 1.42 : 1.38;
+        const saWageMult = age >= 28 ? 3.3 : 3.0;
+        pushOffer(saPool[0], saFeeMult, saWageMult, '沙特金元高价');
       }
     }
 
@@ -2544,7 +2582,7 @@ export const localApi = {
     if (!buyer) throw new Error('买家俱乐部不存在');
 
     // Player personal terms agreement check!
-    const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15));
+    const consent = evaluateOutgoingConsent(save, p, myClub, buyer, offer.offered_wage || Math.round(p.wage * 1.15), offer.fee);
     const agrees = consent.willingness_pct >= 76 || Math.random() * 100 < consent.willingness_pct;
     if (!agrees) {
       return {
