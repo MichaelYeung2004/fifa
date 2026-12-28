@@ -3,9 +3,11 @@
 import gzip
 import json
 import os
+import random
 import sqlite3
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
+from datetime import date, timedelta
 
 BASE_DIR = r"C:\Users\HP\.gemini\antigravity\scratch\football-manager"
 sys.path.insert(0, os.path.join(BASE_DIR, "scripts"))
@@ -95,6 +97,39 @@ def write_gz(filename: str, obj):
     return len(raw), os.path.getsize(path)
 
 
+def generate_clean_berger(club_ids, season: int, lg: str):
+    rng = random.Random(season * 1000 + sum(ord(c) for c in lg))
+    teams = list(club_ids)
+    rng.shuffle(teams)
+    if len(teams) % 2 == 1:
+        teams.append(None)
+    n = len(teams)
+    half = n // 2
+    arr = list(teams)
+    first_half = []
+    for r in range(n - 1):
+        pairs = []
+        for i in range(half):
+            t1, t2 = arr[i], arr[n - 1 - i]
+            if t1 is not None and t2 is not None:
+                pairs.append((t1, t2) if r % 2 == 0 else (t2, t1))
+        first_half.append(pairs)
+        last = arr.pop()
+        arr.insert(1, last)
+    all_rounds = first_half + [[(b, a) for (a, b) in rd] for rd in first_half]
+    start_dt = date(season, 8, 16)
+    end_dt = date(season + 1, 5, 19)
+    total_days = (end_dt - start_dt).days
+    out = []
+    for idx, pairs in enumerate(all_rounds):
+        frac = idx / max(1, len(all_rounds) - 1)
+        dt = start_dt + timedelta(days=round(frac * total_days))
+        ds = dt.isoformat()
+        for h, a in pairs:
+            out.append([lg, idx + 1, ds, h, a])
+    return out
+
+
 def main():
     cache = {"clubs": {}, "players": {}}
     if os.path.exists(CACHE_PATH):
@@ -164,11 +199,42 @@ def main():
             xi_ovr, stars_by_sc.get(k, [])
         ])
 
-    fixtures_by_season = defaultdict(list)
+    raw_fixtures = defaultdict(list)
     for r in conn.execute("SELECT season, league_code, matchday, match_date, home_club_id, away_club_id FROM fixtures_template ORDER BY season, match_date, matchday").fetchall():
-        fixtures_by_season[str(r["season"])].append([
+        raw_fixtures[(r["season"], r["league_code"])].append([
             r["league_code"], r["matchday"], r["match_date"], r["home_club_id"], r["away_club_id"]
         ])
+
+    cs_clubs_by_sl = defaultdict(list)
+    for row in club_seasons:
+        cs_clubs_by_sl[(row[1], row[2])].append(row[0])
+
+    fixtures_by_season = defaultdict(list)
+    fixed_count = 0
+    for s in range(2010, 2026):
+        for lg in ("GB1", "ES1", "IT1", "L1", "FR1"):
+            expected_clubs = cs_clubs_by_sl.get((s, lg), [])
+            expected_set = set(expected_clubs)
+            n = len(expected_clubs)
+            cand = raw_fixtures.get((s, lg), [])
+            cnt = Counter()
+            valid = len(cand) == n * (n - 1)
+            if valid:
+                for f in cand:
+                    if f[3] == f[4] or f[3] not in expected_set or f[4] not in expected_set:
+                        valid = False
+                        break
+                    cnt[f[3]] += 1
+                    cnt[f[4]] += 1
+                if valid and (len(cnt) != n or any(v != 2 * (n - 1) for v in cnt.values())):
+                    valid = False
+            if valid:
+                fixtures_by_season[str(s)].extend(cand)
+            else:
+                fixed_count += 1
+                fixtures_by_season[str(s)].extend(generate_clean_berger(expected_clubs, s, lg))
+        fixtures_by_season[str(s)].sort(key=lambda x: (x[2], x[1], x[0]))
+    print(f"Validated all 80 Big-5 league schedules (auto-repaired {fixed_count} corrupted/incomplete schedules)", flush=True)
 
     total_players = conn.execute("SELECT COUNT(*) FROM players").fetchone()[0]
 

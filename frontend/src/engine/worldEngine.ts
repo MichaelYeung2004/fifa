@@ -735,13 +735,30 @@ function recordFinalTrophy(save: any, m: any) {
   }
 }
 
+function rollSeasonForm(): number {
+  // Approximate bounded normal [-1.4, +1.4] modeling season-long tactical cohesion / injury fortune
+  const u = (Math.random() + Math.random() + Math.random() - 1.5) * 1.25;
+  return Math.max(-1.4, Math.min(1.4, Math.round(u * 100) / 100));
+}
+
 function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache: Map<number, any[]>) {
   const getOvr = (cid: number) => {
     if (ovrCache.has(cid)) return ovrCache.get(cid)!;
+    const club = save.clubs[String(cid)];
     const ps = save.players.filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth).sort((a: any, b: any) => b.ovr - a.ovr).slice(0, 11);
-    const val = ps.length ? ps.reduce((s: number, p: any) => s + p.ovr, 0) / ps.length : 66;
-    ovrCache.set(cid, val);
-    return val;
+    let val: number;
+    if (ps.length >= 8) {
+      val = ps.reduce((s: number, p: any) => s + p.ovr, 0) / ps.length;
+    } else if (club?.reputation) {
+      // Fallback anchor to club historical reputation if raw dataset snapshot has <8 senior players (e.g. Atalanta 2023)
+      val = Math.max(66, Math.min(86, club.reputation - 2));
+    } else {
+      val = ps.length ? ps.reduce((s: number, p: any) => s + p.ovr, 0) / ps.length : 66;
+    }
+    if (club && typeof club.season_form !== 'number') club.season_form = rollSeasonForm();
+    const eff = val + (club?.season_form || 0);
+    ovrCache.set(cid, eff);
+    return eff;
   };
   const getAtts = (cid: number) => {
     if (attCache.has(cid)) return attCache.get(cid)!;
@@ -2495,6 +2512,7 @@ export const localApi = {
       c.ucl_status = 'NONE';
       c.euro_comp = 'NONE';
       c.euro_stage = 'NONE';
+      c.season_form = rollSeasonForm();
 
       if (c.club_id === myCid) {
         const euroSummary = eComp !== 'NONE' ? `${EURO_META[eComp]?.name || eComp} ${eStage}` : '无欧战';

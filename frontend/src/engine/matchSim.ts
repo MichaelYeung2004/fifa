@@ -509,11 +509,12 @@ export class LiveMatchSession {
 
     let [hAtt, hMid, hDef, hGk] = strengthProfile(this.home, this.minute);
     const [aAtt, aMid, aDef, aGk] = strengthProfile(this.away, this.minute);
-    hAtt *= 1.025;
-    hMid *= 1.025;
-    hDef *= 1.02;
+    hAtt += 1.2;
+    hMid += 1.2;
+    hDef += 1.0;
+    hGk += 0.4;
 
-    const homePossProb = Math.max(0.24, Math.min(0.76, 1 / (1 + Math.exp(-(hMid - aMid) / 8.5))));
+    const homePossProb = Math.max(0.30, Math.min(0.70, 1 / (1 + Math.exp(-(hMid - aMid) / 13.5))));
     let attTeam: TeamMatchState;
     let defTeam: TeamMatchState;
     let attStr: number;
@@ -546,10 +547,10 @@ export class LiveMatchSession {
     const attPlayers = attTeam.starters.filter((p) => p.red === 0);
     const defPlayers = defTeam.starters.filter((p) => p.red === 0);
 
-    const tempoBoost = 1 + (attTeam.tempo - 1) * 0.08 + attTeam.mentality * 0.05;
-    const edge = (attStr - defStr) / 16;
-    const chanceProb = Math.max(0.06, Math.min(0.24, (0.125 + edge * 0.042) * tempoBoost));
-    const foulProb = 0.045 + defTeam.pressing * 0.012;
+    const tempoBoost = 1 + (attTeam.tempo - 1) * 0.06 + attTeam.mentality * 0.04;
+    const edge = Math.max(-14, Math.min(14, attStr - defStr));
+    const chanceProb = Math.max(0.15, Math.min(0.35, (0.245 + edge * 0.0042) * tempoBoost));
+    const foulProb = 0.042 + defTeam.pressing * 0.011;
 
     const roll = Math.random();
     let eventType = 'buildup';
@@ -571,13 +572,16 @@ export class LiveMatchSession {
       this.ball_y = randRange(28, 72);
 
       attTeam.shots += 1;
-      const shotQ = Math.max(0.04, Math.min(0.52, 0.12 + (shooter.sho - gkStr) * 0.0045 + (attStr - defStr) * 0.005 + ((shooter.morale - 72) * 0.0008) + randRange(-0.04, 0.08)));
+      const shotQ = Math.max(
+        0.06,
+        Math.min(0.38, 0.132 + (shooter.sho - gkStr) * 0.0022 + edge * 0.002 + ((shooter.morale - 72) * 0.0006) + randRange(-0.03, 0.05))
+      );
       attTeam.xg += shotQ;
 
-      const onTargetProb = Math.max(0.28, Math.min(0.66, 0.42 + (shooter.sho - 70) * 0.006));
+      const onTargetProb = Math.max(0.34, Math.min(0.58, 0.43 + (shooter.sho - 78) * 0.003));
       if (Math.random() < onTargetProb) {
         attTeam.sot += 1;
-        const goalProb = Math.max(0.07, Math.min(0.36, shotQ * 1.08 * (1 - (gkStr - 75) * 0.01)));
+        const goalProb = Math.max(0.15, Math.min(0.44, shotQ * 1.9 * (1 - (gkStr - 78) * 0.004)));
         if (Math.random() < goalProb) {
           attTeam.goals += 1;
           shooter.goals += 1;
@@ -802,9 +806,9 @@ export class LiveMatchSession {
 }
 
 export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false): [number, number] {
-  const diff = homeOvr + 1.8 - awayOvr;
-  const lamH = Math.max(0.35, Math.min(3.6, 1.35 * Math.exp(diff * 0.055)));
-  const lamA = Math.max(0.28, Math.min(3.2, 1.1 * Math.exp(-diff * 0.055)));
+  const diff = Math.max(-15, Math.min(15, homeOvr + 1.6 - awayOvr));
+  const lamH = Math.max(0.35, Math.min(3.2, 1.38 * Math.exp(diff * 0.054)));
+  const lamA = Math.max(0.30, Math.min(2.9, 1.12 * Math.exp(-diff * 0.054)));
   const pois = (lam: number) => {
     const L = Math.exp(-lam);
     let k = 0;
