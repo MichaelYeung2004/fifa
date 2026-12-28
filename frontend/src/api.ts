@@ -143,3 +143,15 @@ export function moraleStatus(morale: number): { label: string; badgeCls: string;
   if (m >= 44) return { label: '略显焦虑', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', dotCls: 'bg-amber-500', textCls: 'text-amber-700' };
   return { label: '情绪低迷', badgeCls: 'bg-rose-50 text-rose-700 border-rose-200', dotCls: 'bg-rose-500', textCls: 'text-rose-700' };
 }
+
+export function boardConfidenceStatus(confidence: number, hasUltimatum = false): { label: string; badgeCls: string; barCls: string; textCls: string } {
+  if (hasUltimatum) {
+    return { label: '最后通牒', badgeCls: 'bg-rose-600 text-white border-rose-700', barCls: 'bg-rose-600', textCls: 'text-rose-700' };
+  }
+  const c = Math.round(confidence ?? 68);
+  if (c >= 82) return { label: '非常稳固', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200', barCls: 'bg-emerald-600', textCls: 'text-emerald-700' };
+  if (c >= 64) return { label: '信任良好', badgeCls: 'bg-green-50 text-green-800 border-green-200', barCls: 'bg-green-600', textCls: 'text-green-700' };
+  if (c >= 45) return { label: '表现平稳', badgeCls: 'bg-slate-100 text-slate-700 border-slate-200', barCls: 'bg-slate-500', textCls: 'text-slate-700' };
+  if (c >= 30) return { label: '压力上升', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', barCls: 'bg-amber-500', textCls: 'text-amber-700' };
+  return { label: '帅位告急', badgeCls: 'bg-rose-50 text-rose-800 border-rose-200', barCls: 'bg-rose-600', textCls: 'text-rose-700' };
+}

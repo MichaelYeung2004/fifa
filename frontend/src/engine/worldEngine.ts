@@ -1116,6 +1116,22 @@ function recordFinalTrophy(save: any, m: any) {
       `${meta.name}冠军诞生：${wClub.name} 登顶`,
       `${wClub.name} 在${meta.name}决赛中夺冠，斩获 ${fmtEurLocal(meta.prizes.WINNER)} 冠军奖金！${qualNote}`
     );
+    const myCid = Number(save.meta.player_club_id);
+    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+      ensureBoardAndCareer(save);
+      const boost = m.competition === 'UCL' ? 25 : m.competition === 'UEL' ? 18 : 13;
+      save.board.confidence = Math.min(99, (save.board.confidence || 70) + boost);
+      save.board.ultimatum = null;
+      save.board.warning_sent = false;
+      save.board.last_note = `率队勇夺${meta.name}冠军，董事会与球迷对你高度信任`;
+      if (m.competition === 'UCL') save.manager_career.trophies_ucl += 1;
+      else if (m.competition === 'UEL') save.manager_career.trophies_uel += 1;
+      else save.manager_career.trophies_uecl += 1;
+      save.manager_career.reputation = Math.min(99, save.manager_career.reputation + (m.competition === 'UCL' ? 5 : m.competition === 'UEL' ? 3 : 2));
+      const curStint = save.manager_career.history[0];
+      if (curStint && curStint.club_id === myCid) curStint.trophies += 1;
+      save.board.season_won_cup = true;
+    }
   } else if (m.competition === 'CUP' || m.competition === 'LCUP') {
     const myCid = Number(save.meta.player_club_id);
     const myLg = save.clubs[String(myCid)]?.league_code || 'GB1';
@@ -1128,6 +1144,18 @@ function recordFinalTrophy(save: any, m: any) {
       `${cupName}夺冠：${wClub.name} 问鼎冠军`,
       `${wClub.name} 赢得${cupName}冠军，斩获 ${fmtEurLocal(prize)} 冠军奖金！`
     );
+    if (winnerId === myCid && save.meta.is_unemployed !== '1') {
+      ensureBoardAndCareer(save);
+      save.board.confidence = Math.min(99, (save.board.confidence || 70) + 12);
+      save.board.ultimatum = null;
+      save.board.warning_sent = false;
+      save.board.last_note = `斩获${cupName}冠军，帅位更加稳固`;
+      save.manager_career.trophies_cup += 1;
+      save.manager_career.reputation = Math.min(99, save.manager_career.reputation + 2);
+      const curStint = save.manager_career.history[0];
+      if (curStint && curStint.club_id === myCid) curStint.trophies += 1;
+      save.board.season_won_cup = true;
+    }
   }
 }
 
@@ -1397,6 +1425,862 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
     `转会报价：${buyer.name} 报价求购 ${target.name}`,
     `${buyer.name} 提交了 ${fmtEurLocal(fee)} 报价（开出周薪 ${fmtEurLocal(offeredWage)}）求购 ${target.name}。球员态度：${consent.willingness_label}（${consent.player_stance}）。`
   );
+}
+
+// -------------------- Board Confidence, Ultimatum, Sacking & Manager Job Market --------------------
+
+const STRICT_BOARD_CLUBS = new Set(['418', '131', '27', '631', '583', '506', '985', '5', '46', '281']);
+const PATIENT_BOARD_CLUBS = new Set(['1148', '1237', '60', '89', '621', '681', '800', '1050']);
+
+function getClubPatience(clubId: number): 'strict' | 'normal' | 'patient' {
+  const s = String(clubId);
+  if (STRICT_BOARD_CLUBS.has(s)) return 'strict';
+  if (PATIENT_BOARD_CLUBS.has(s)) return 'patient';
+  return 'normal';
+}
+
+function getLeagueClubsSortedByStrength(save: any, lg: string): any[] {
+  return (Object.values(save.clubs) as any[])
+    .filter((c) => c.league_code === lg)
+    .sort((a, b) => (b.reputation || 65) - (a.reputation || 65) || (b.transfer_budget || 0) - (a.transfer_budget || 0));
+}
+
+function computeBoardObjective(save: any, clubId: number, _season: number) {
+  const club = save.clubs[String(clubId)];
+  const lg = club?.league_code || 'GB1';
+  const sorted = getLeagueClubsSortedByStrength(save, lg);
+  const nTeams = Math.max(18, sorted.length);
+  const idx = sorted.findIndex((c) => c.club_id === clubId);
+  const expRank = idx >= 0 ? idx + 1 : Math.ceil(nTeams / 2);
+  const isTier1 = BIG5_CODES.includes(lg);
+
+  let obj: { code: string; label: string; expected_rank: number; target_rank: number; safe_rank: number; danger_rank: number; euro_goal: string };
+  if (isTier1) {
+    if (expRank <= 2) {
+      obj = { code: 'title', label: '争夺联赛冠军', expected_rank: expRank, target_rank: 2, safe_rank: 4, danger_rank: 7, euro_goal: '' };
+    } else if (expRank <= 5 || (club?.reputation || 0) >= 88) {
+      obj = { code: 'ucl', label: '锁定欧冠席位（前 4）', expected_rank: expRank, target_rank: 4, safe_rank: 6, danger_rank: 10, euro_goal: '' };
+    } else if (expRank <= 8) {
+      obj = { code: 'euro', label: '冲击欧战席位（前 7）', expected_rank: expRank, target_rank: 7, safe_rank: 10, danger_rank: 14, euro_goal: '' };
+    } else if (expRank <= Math.min(14, nTeams - 4)) {
+      obj = { code: 'midtable', label: '稳居联赛中游（前 12）', expected_rank: expRank, target_rank: 12, safe_rank: Math.max(14, nTeams - 4), danger_rank: nTeams - 2, euro_goal: '' };
+    } else {
+      obj = { code: 'survival', label: '成功保级（脱离降级区）', expected_rank: expRank, target_rank: nTeams - 3, safe_rank: nTeams - 3, danger_rank: nTeams - 1, euro_goal: '' };
+    }
+  } else {
+    if (expRank <= 4) {
+      obj = { code: 'promotion', label: '全力冲击升级（前 3）', expected_rank: expRank, target_rank: 3, safe_rank: 6, danger_rank: 12, euro_goal: '' };
+    } else if (expRank <= 10) {
+      obj = { code: 'top_half', label: '争取次级联赛上半区（前 10）', expected_rank: expRank, target_rank: 10, safe_rank: 14, danger_rank: 18, euro_goal: '' };
+    } else {
+      obj = { code: 'tier2_stay', label: '立足次级联赛（前 16）', expected_rank: expRank, target_rank: 16, safe_rank: 18, danger_rank: 20, euro_goal: '' };
+    }
+  }
+
+  const eComp = club?.euro_comp || 'NONE';
+  if (eComp === 'UCL') obj.euro_goal = expRank <= 3 ? '欧冠冲击四强' : '欧冠小组出线';
+  else if (eComp === 'UEL') obj.euro_goal = '欧联杯打入淘汰赛';
+  else if (eComp === 'UECL') obj.euro_goal = '欧协联争取佳绩';
+  else obj.euro_goal = '专注国内联赛与杯赛';
+
+  return obj;
+}
+
+function ensureBoardAndCareer(save: any) {
+  const cid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const club = save.clubs[String(cid)];
+  if (!save.meta.is_unemployed) save.meta.is_unemployed = '0';
+
+  if (!save.board) {
+    save.board = {
+      confidence: 68,
+      patience: getClubPatience(cid),
+      objective: computeBoardObjective(save, cid, season),
+      matches_managed_at_club: 0,
+      recent_results: [],
+      winless_streak: 0,
+      loss_streak: 0,
+      warning_sent: false,
+      ultimatum: null,
+      last_note: '董事会认可你的执教蓝图，期待球队按目标稳步前进',
+      season_won_cup: false,
+      sacked: false,
+      sack_reason: '',
+      sack_date: '',
+      last_sacked_club_id: 0,
+    };
+  }
+  if (!save.board.objective) {
+    save.board.objective = computeBoardObjective(save, cid, season);
+  }
+
+  if (!save.manager_career) {
+    const initRep = Math.max(54, Math.min(86, Math.round((club?.reputation || 72) - 4)));
+    save.manager_career = {
+      reputation: initRep,
+      total_matches: 0,
+      total_wins: 0,
+      total_draws: 0,
+      total_losses: 0,
+      trophies_league: 0,
+      trophies_ucl: 0,
+      trophies_uel: 0,
+      trophies_uecl: 0,
+      trophies_cup: 0,
+      times_sacked: 0,
+      resignations: 0,
+      history: [
+        {
+          club_id: cid,
+          club_name: club?.name || '俱乐部',
+          league_code: club?.league_code || 'GB1',
+          from_season: season,
+          to_season: season,
+          matches: 0,
+          wins: 0,
+          draws: 0,
+          losses: 0,
+          best_rank: 99,
+          trophies: 0,
+          status: '执教中',
+        },
+      ],
+    };
+  }
+}
+
+function generateJobOffers(save: any) {
+  ensureBoardAndCareer(save);
+  const season = Number(save.meta.current_season);
+  const mgrRep = save.manager_career.reputation || 68;
+  const bannedCid = Number(save.board?.last_sacked_club_id || 0);
+  const curCid = Number(save.meta.player_club_id || 0);
+
+  // Build standings cache across Big-5 & Tier-2 leagues
+  const standingMap = new Map<number, { rank: number; pts: number; p: number; total: number }>();
+  const allLeagues = [...BIG5_CODES, ...Object.values(SECOND_TIER_MAP)];
+  for (const lg of allLeagues) {
+    const st = computeStandings(save, lg, season);
+    st.forEach((r) => standingMap.set(r.club_id, { rank: r.rank, pts: r.pts, p: r.p, total: st.length }));
+  }
+
+  const eligible = (Object.values(save.clubs) as any[]).filter((c) => {
+    if (!allLeagues.includes(c.league_code)) return false;
+    if (c.club_id === bannedCid || c.club_id === curCid) return false;
+    const minRep = Math.max(52, mgrRep - 16);
+    const maxRep = Math.min(96, mgrRep + 6);
+    return c.reputation >= minRep && c.reputation <= maxRep;
+  });
+
+  const scored = eligible.map((c) => {
+    const obj = computeBoardObjective(save, c.club_id, season);
+    const st = standingMap.get(c.club_id) || { rank: obj.expected_rank, pts: 0, p: 0, total: 20 };
+    const isTier1 = BIG5_CODES.includes(c.league_code);
+    const underperf = st.p >= 5 ? Math.max(0, st.rank - obj.expected_rank) : 0;
+    const repFit = 20 - Math.abs(c.reputation - (mgrRep - 1));
+    const tierBonus = isTier1 ? (mgrRep >= 70 ? 24 : mgrRep >= 63 ? 12 : 4) : 0;
+    const score = repFit + tierBonus + Math.min(16, underperf * 2.0) + Math.random() * 8;
+    return { club: c, obj, st, underperf, isTier1, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+
+  // Balanced portfolio: prioritize Big-5 clubs for high-rep managers (at most 1-2 Tier-2), mixed for rebuilding managers
+  const picks: typeof scored = [];
+  const usedLeagues = new Map<string, number>();
+  const maxTier2 = mgrRep >= 74 ? 1 : mgrRep >= 66 ? 2 : 4;
+  let tier2Cnt = 0;
+  for (const item of scored) {
+    if (picks.length >= 6) break;
+    if (!item.isTier1 && tier2Cnt >= maxTier2) continue;
+    const lgCnt = usedLeagues.get(item.club.league_code) || 0;
+    if (lgCnt >= 2) continue;
+    picks.push(item);
+    usedLeagues.set(item.club.league_code, lgCnt + 1);
+    if (!item.isTier1) tier2Cnt++;
+  }
+  if (picks.length < 5) {
+    for (const item of scored) {
+      if (picks.length >= 6) break;
+      if (picks.some((p) => p.club.club_id === item.club.club_id)) continue;
+      picks.push(item);
+    }
+  }
+  picks.sort((a, b) => Number(b.isTier1) - Number(a.isTier1) || b.club.reputation - a.club.reputation);
+
+  return picks.map(({ club, obj, st, underperf }) => {
+    const ps = save.players
+      .filter((p: any) => p.club_id === club.club_id && !p.retired && !p.is_youth)
+      .sort((a: any, b: any) => b.ovr - a.ovr)
+      .slice(0, 11);
+    const avgOvr = ps.length ? Math.round((ps.reduce((s: number, p: any) => s + p.ovr, 0) / ps.length) * 10) / 10 : club.reputation - 4;
+    const isTier2 = Object.values(SECOND_TIER_MAP).includes(club.league_code);
+    let offerTag = '重建邀约';
+    let pitch = `俱乐部高层欣赏你的执教履历，希望你带队实现「${obj.label}」`;
+    if (club.reputation >= 86) {
+      offerTag = '豪门邀约';
+      pitch = `豪门董事会期待你率队重返争冠行列，目标「${obj.label}」`;
+    } else if (underperf >= 4 && st.p >= 6) {
+      offerTag = st.rank > st.total - 4 ? '保级救火' : '中途救火';
+      pitch = `球队目前仅排第 ${st.rank} 位（低于预期），急需你迅速止血反弹`;
+    } else if (isTier2 && obj.code === 'promotion') {
+      offerTag = '冲超重任';
+      pitch = `球队具备升级实力，董事会愿提供充足预算支持你带队升入顶级联赛`;
+    } else if (obj.code === 'euro' || obj.code === 'ucl') {
+      offerTag = '欧战雄心';
+      pitch = `俱乐部正处于上升期，希望由你掌舵冲击欧战资格`;
+    }
+    return {
+      club_id: club.club_id,
+      club_name: club.name,
+      logo_url: club.logo_url || '',
+      league_code: club.league_code,
+      reputation: club.reputation,
+      transfer_budget: club.transfer_budget,
+      current_rank: st.rank,
+      played_games: st.p,
+      total_teams: st.total,
+      avg_ovr: avgOvr,
+      objective_label: obj.label,
+      euro_goal: obj.euro_goal,
+      offer_tag: offerTag,
+      pitch,
+    };
+  });
+}
+
+function triggerSacking(save: any, curDate: string, reason: string, isResign = false) {
+  ensureBoardAndCareer(save);
+  const cid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const club = save.clubs[String(cid)];
+  const mgrName = save.meta.manager_name || '主教练';
+
+  save.board.sacked = !isResign;
+  save.board.sack_reason = reason;
+  save.board.sack_date = curDate;
+  save.board.ultimatum = null;
+  save.board.last_sacked_club_id = cid;
+  save.board.last_note = reason;
+  save.meta.is_unemployed = '1';
+
+  if (isResign) {
+    save.manager_career.resignations = (save.manager_career.resignations || 0) + 1;
+    save.manager_career.reputation = Math.max(48, (save.manager_career.reputation || 68) - 2);
+  } else {
+    save.manager_career.times_sacked = (save.manager_career.times_sacked || 0) + 1;
+    save.manager_career.reputation = Math.max(46, (save.manager_career.reputation || 68) - 7);
+  }
+
+  const curStint = save.manager_career.history[0];
+  if (curStint && curStint.club_id === cid && curStint.status === '执教中') {
+    curStint.to_season = season;
+    curStint.status = isResign ? '主动辞职' : '解雇下课';
+  }
+
+  addInbox(
+    save, curDate, 'board',
+    isResign
+      ? `官方公告：${mgrName} 辞去 ${club?.name || '俱乐部'} 主教练职务`
+      : `官方公告：${club?.name || '俱乐部'} 宣布解除 ${mgrName} 主教练职务`,
+    isResign
+      ? `你已正式向 ${club?.name || '俱乐部'} 提交辞呈并获批准。目前进入自由执教市场，你可以评估其他俱乐部的执教邀约。`
+      : `经过董事会紧急会议决定，即日起解除 ${mgrName} 的主教练职务。\n下课原因：${reason}\n你的执教生涯并未结束，现在可前往「再就业市场」评估新东家的执教邀约。`
+  );
+
+  save.job_offers = generateJobOffers(save);
+}
+
+function evaluateBoardAfterMatch(save: any, m: any, res: number, goalDiff: number, myRep: number, oppRep: number) {
+  ensureBoardAndCareer(save);
+  if (save.meta.is_unemployed === '1') return;
+  const cid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const club = save.clubs[String(cid)];
+  const b = save.board;
+  const career = save.manager_career;
+
+  // Update career & stint W/D/L
+  career.total_matches += 1;
+  if (res > 0) career.total_wins += 1;
+  else if (res === 0) career.total_draws += 1;
+  else career.total_losses += 1;
+  const curStint = career.history[0];
+  if (curStint && curStint.club_id === cid) {
+    curStint.matches += 1;
+    curStint.to_season = season;
+    if (res > 0) curStint.wins += 1;
+    else if (res === 0) curStint.draws += 1;
+    else curStint.losses += 1;
+  }
+
+  b.matches_managed_at_club = (b.matches_managed_at_club || 0) + 1;
+  const sym = res > 0 ? 'W' : res === 0 ? 'D' : 'L';
+  b.recent_results = [sym, ...(b.recent_results || [])].slice(0, 6);
+  if (res > 0) {
+    b.loss_streak = 0;
+    b.winless_streak = 0;
+  } else if (res === 0) {
+    b.loss_streak = 0;
+    b.winless_streak = (b.winless_streak || 0) + 1;
+  } else {
+    b.loss_streak = (b.loss_streak || 0) + 1;
+    b.winless_streak = (b.winless_streak || 0) + 1;
+  }
+
+  // Compute match confidence delta calibrated to club objective tier!
+  const obj = b.objective || computeBoardObjective(save, cid, season);
+  const isUnderdogObj = ['midtable', 'survival', 'tier2_stay'].includes(obj.code);
+  const isGiantObj = ['title', 'ucl', 'promotion'].includes(obj.code);
+
+  let delta = 0;
+  if (res > 0) {
+    delta = (isUnderdogObj ? 3.8 : 2.6) + (oppRep >= myRep ? 2.2 : 0) + (goalDiff >= 3 ? 1.5 : 0) + (m.is_knockout ? 1.5 : 0);
+  } else if (res === 0) {
+    if (isUnderdogObj) {
+      delta = oppRep >= myRep + 3 ? 1.8 : 0.7;
+    } else {
+      delta = oppRep >= myRep + 5 ? 1.5 : myRep >= oppRep + 6 ? -1.8 : -0.4;
+    }
+  } else {
+    if (oppRep >= myRep + 4) {
+      // Expected tough loss vs stronger team
+      delta = (isUnderdogObj ? -0.9 : -1.8) - (goalDiff >= 3 ? (oppRep >= myRep + 8 ? 1.0 : 2.0) : 0);
+    } else if (myRep >= oppRep + 5) {
+      // Upset loss vs weaker team
+      delta = -4.0 - (goalDiff >= 3 ? 2.5 : 0) - (m.is_knockout ? 1.5 : 0);
+    } else {
+      delta = (isUnderdogObj ? -1.8 : -2.6) - (goalDiff >= 3 ? 2.0 : 0) - (m.is_knockout ? 1.2 : 0);
+    }
+  }
+
+  if (b.loss_streak >= 4) delta -= isUnderdogObj ? 2.2 : 3.8;
+  else if (b.loss_streak >= 3 && !isUnderdogObj) delta -= 2.2;
+  else if (b.winless_streak >= 5 && isGiantObj) delta -= 2.0;
+  else if (b.recent_results.slice(0, 4).length === 4 && b.recent_results.slice(0, 4).every((x: string) => x === 'W')) delta += 1.6;
+
+  // League standing pressure (activates after 10 league games for a fair quarter-season sample)
+  const standings = computeStandings(save, club.league_code, season);
+  const myRow = standings.find((r) => r.club_id === cid);
+  const nTeams = Math.max(18, standings.length);
+  if (myRow && myRow.p >= 1 && curStint && curStint.club_id === cid) {
+    curStint.best_rank = Math.min(curStint.best_rank || 99, myRow.rank);
+  }
+  if (myRow && myRow.p >= 10) {
+    const inRelZone = BIG5_CODES.includes(club.league_code) && myRow.rank > nTeams - 3;
+    if (myRow.rank <= obj.target_rank) {
+      if (b.confidence < 92) delta += 1.6;
+    } else if (myRow.rank <= obj.safe_rank) {
+      if (b.confidence < 66) delta += 0.6;
+    } else if (myRow.rank > obj.danger_rank || (inRelZone && obj.code !== 'survival')) {
+      delta -= myRow.rank > obj.danger_rank + 3 || (inRelZone && ['title', 'ucl', 'euro'].includes(obj.code)) ? 4.4 : 3.0;
+    } else if (myRow.rank > obj.safe_rank) {
+      delta -= 1.2;
+    }
+  }
+
+  // Dressing room morale & club financial health
+  const first = save.players.filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth);
+  const avgMorale = first.length ? first.reduce((s: number, p: any) => s + (p.morale ?? 75), 0) / first.length : 75;
+  if (avgMorale < 52) delta -= 2.0;
+  else if (avgMorale >= 82 && delta > 0) delta += 0.5;
+  if ((club?.balance || 0) < 0) delta -= 1.5;
+
+  // Club culture / patience modifier
+  if (b.patience === 'strict') {
+    delta = delta < 0 ? delta * 1.18 : delta * 0.92;
+  } else if (b.patience === 'patient') {
+    delta = delta < 0 ? delta * 0.78 : delta * 1.05;
+  }
+
+  b.confidence = Math.max(0, Math.min(99, Math.round((b.confidence ?? 68) + delta)));
+
+  // Update board commentary
+  if (b.confidence >= 84) b.last_note = '战绩出色，董事会与球迷对你高度满意';
+  else if (b.confidence >= 65) b.last_note = '整体表现符合预期，帅位稳固';
+  else if (b.confidence >= 45) b.last_note = '近期起伏较大，董事会希望尽快稳定拿分';
+  else if (b.confidence >= 28) b.last_note = '战绩明显落后赛季目标，高层耐心正在消耗';
+  else b.last_note = '帅位岌岌可危，董事会随时可能启动换帅程序';
+
+  // Active 3-match Ultimatum evaluation
+  if (b.ultimatum) {
+    const pts = res > 0 ? 3 : res === 0 ? 1 : 0;
+    b.ultimatum.points_earned += pts;
+    b.ultimatum.matches_left -= 1;
+    if (b.ultimatum.points_earned >= b.ultimatum.points_needed) {
+      b.ultimatum = null;
+      b.confidence = Math.max(b.confidence, 46);
+      b.warning_sent = false;
+      b.last_note = '顶住最后通牒压力带队反弹，暂时解除下课危机';
+      addInbox(
+        save, m.match_date, 'board',
+        `危机解除：${club.name} 董事会肯定你的临场反弹`,
+        `你在最后通牒期间顶住压力完成了拿分要求，董事会决定继续信任你（当前信任度恢复至 ${b.confidence}）。`
+      );
+      return;
+    }
+    const maxPossible = b.ultimatum.points_earned + b.ultimatum.matches_left * 3;
+    if (b.ultimatum.matches_left <= 0 || maxPossible < b.ultimatum.points_needed) {
+      triggerSacking(
+        save, m.match_date,
+        `未能完成董事会最后通牒考核（仅获 ${b.ultimatum.points_earned}/${b.ultimatum.points_needed} 分，当前联赛第 ${myRow?.rank || '-'} 名），俱乐部决定立即换帅`
+      );
+      return;
+    }
+    return;
+  }
+
+  // Honeymoon protection: first 8 matches at a club cannot trigger ultimatum or sacking
+  if (b.matches_managed_at_club < 8) return;
+
+  // Real-world guard: never issue ultimatum/sacking if currently AT OR ABOVE safe_rank (unless 5+ straight collapse)
+  const belowSafe = !myRow || myRow.rank > obj.safe_rank;
+
+  // Catastrophic direct collapse safety valve (e.g. losing 4+ straight with confidence <= 8)
+  if (b.confidence <= 8 && b.matches_managed_at_club >= 14 && b.loss_streak >= 4 && (belowSafe || b.loss_streak >= 5)) {
+    triggerSacking(
+      save, m.match_date,
+      `球队遭遇 ${b.loss_streak} 连败且排名跌至第 ${myRow?.rank || '-'} 名，更衣室与董事会全面失去信任`
+    );
+    return;
+  }
+
+  // Stage 2: Issue 3-Match Ultimatum when confidence drops to <= 25 (after >= 10 matches and underperforming)
+  if (b.confidence <= 25 && b.matches_managed_at_club >= 10 && (belowSafe || b.loss_streak >= 5)) {
+    const ptsNeeded = ['title', 'ucl', 'promotion'].includes(obj.code) ? 5 : ['euro', 'midtable', 'top_half'].includes(obj.code) ? 4 : 3;
+    b.ultimatum = {
+      matches_left: 3,
+      total_matches: 3,
+      points_needed: ptsNeeded,
+      points_earned: 0,
+      issued_date: m.match_date,
+      reason: `联赛第 ${myRow?.rank || '-'} 名（目标：${obj.label}）`,
+    };
+    b.warning_sent = true;
+    b.last_note = `董事会发出最后通牒：未来 3 场必须至少拿下 ${ptsNeeded} 分`;
+    addInbox(
+      save, m.match_date, 'board',
+      `最后通牒：${club.name} 董事会要求 3 场内至少拿 ${ptsNeeded} 分！`,
+      `由于近期战绩严重低于「${obj.label}」的赛季预期（目前联赛第 ${myRow?.rank || '-'} 名，信任度 ${b.confidence}），董事会已向你发出最后通牒：\n未来 3 场正式比赛必须至少取得 ${ptsNeeded} 分，否则将立即解除主教练职务！`
+    );
+    return;
+  }
+
+  // Stage 1: Formal Board Warning when confidence <= 40
+  if (!b.warning_sent && b.confidence <= 40) {
+    b.warning_sent = true;
+    addInbox(
+      save, m.match_date, 'board',
+      `董事会警告：${club.name} 近期战绩未达预期`,
+      `董事会对你目前的带队成绩表示担忧（当前联赛第 ${myRow?.rank || '-'} 名，赛季目标：${obj.label}，信任度 ${b.confidence}/100）。请尽快调整阵容与战术扭转颓势，避免触发下课危机。`
+    );
+  } else if (b.warning_sent && b.confidence >= 58) {
+    b.warning_sent = false;
+  }
+}
+
+function evaluateEndOfSeasonBoard(
+  save: any,
+  oldSeason: number,
+  oldLg: string,
+  oldRank: number,
+  nTeams: number,
+  newLg: string,
+  eComp: string,
+  eStage: string
+) {
+  ensureBoardAndCareer(save);
+  const cid = Number(save.meta.player_club_id);
+  const club = save.clubs[String(cid)];
+  const b = save.board;
+  const career = save.manager_career;
+  const obj = b.objective || computeBoardObjective(save, cid, oldSeason);
+  const wonLeague = BIG5_CODES.includes(oldLg) && oldRank === 1;
+  const wonMajorEuro = (eComp === 'UCL' || eComp === 'UEL') && eStage === 'WINNER';
+  const wonAnyTrophy = wonLeague || wonMajorEuro || Boolean(b.season_won_cup);
+  const relegated = BIG5_CODES.includes(oldLg) && !BIG5_CODES.includes(newLg);
+  const promoted = !BIG5_CODES.includes(oldLg) && BIG5_CODES.includes(newLg);
+
+  if (wonLeague) {
+    career.trophies_league += 1;
+    const curStint = career.history[0];
+    if (curStint && curStint.club_id === cid) curStint.trophies += 1;
+  }
+
+  // Grade S / A / B / C / D / F
+  let grade: 'S' | 'A' | 'B' | 'C' | 'D' | 'F' = 'B';
+  let summary = '';
+  if (wonLeague || (eComp === 'UCL' && eStage === 'WINNER') || promoted) {
+    grade = 'S';
+    summary = wonLeague ? '勇夺顶级联赛冠军，缔造辉煌赛季！' : promoted ? '成功带队冲上顶级联赛，圆满超额完成任务！' : '登顶欧洲之巅，俱乐部历史上浓墨重彩的一季！';
+  } else if (oldRank <= obj.target_rank || wonMajorEuro) {
+    grade = 'A';
+    summary = `圆满完成「${obj.label}」目标（联赛第 ${oldRank} 名），董事会高度认可。`;
+  } else if (oldRank <= obj.safe_rank || wonAnyTrophy) {
+    grade = 'B';
+    summary = `基本达到赛季及格线（联赛第 ${oldRank} 名），整体表现稳健。`;
+  } else if (!relegated && oldRank <= obj.danger_rank) {
+    grade = 'C';
+    summary = `联赛第 ${oldRank} 名略低于「${obj.label}」预期，新赛季需要尽快证明自己。`;
+  } else if (!relegated) {
+    grade = 'D';
+    summary = `联赛仅获第 ${oldRank} 名，远未达到「${obj.label}」要求，董事会深感失望。`;
+  } else {
+    grade = 'F';
+    summary = `球队不幸降级（第 ${oldRank}/${nTeams} 名），俱乐部声望与财政遭受重创。`;
+  }
+
+  // Reputation adjustment
+  const repDeltaMap: Record<string, number> = { S: 5, A: 3, B: 1, C: 0, D: -3, F: -6 };
+  const overperfBonus = BIG5_CODES.includes(oldLg) && obj.expected_rank - oldRank >= 5 ? 2 : 0;
+  career.reputation = Math.max(46, Math.min(99, (career.reputation || 68) + (repDeltaMap[grade] || 0) + overperfBonus));
+
+  // End-of-season sacking check!
+  let sacked = false;
+  let sackReason = '';
+  if (relegated && obj.code !== 'survival') {
+    sacked = true;
+    sackReason = `球队意外从顶级联赛降级（第 ${oldRank} 名，原目标：${obj.label}），董事会决定在赛季末解除主帅职务`;
+  } else if (['title', 'ucl'].includes(obj.code) && oldRank > 10 && !wonMajorEuro) {
+    sacked = true;
+    sackReason = `作为争冠/欧冠级别豪门仅获联赛第 ${oldRank} 名且无欧战锦标，董事会决定换帅重组`;
+  } else if (b.confidence < 26 && oldRank > obj.safe_rank && !wonAnyTrophy) {
+    sacked = true;
+    sackReason = `整个赛季未能完成「${obj.label}」且董事会信任度跌破底线（${b.confidence}/100），俱乐部决定不再续任`;
+  }
+
+  if (sacked) {
+    triggerSacking(save, `${oldSeason + 1}-06-15`, sackReason, false);
+    return { grade, summary, sacked: true, sack_reason: sackReason, new_reputation: career.reputation };
+  }
+
+  // Survived! Refresh board confidence & next-season objective
+  const gradeBoost: Record<string, number> = { S: 16, A: 10, B: 4, C: -4, D: -10, F: -14 };
+  const nextConf = Math.max(46, Math.min(92, Math.round((b.confidence || 68) * 0.55 + 32 + (gradeBoost[grade] || 0))));
+  b.confidence = nextConf;
+  b.patience = getClubPatience(cid);
+  b.objective = computeBoardObjective(save, cid, oldSeason + 1);
+  b.ultimatum = null;
+  b.warning_sent = nextConf <= 48;
+  b.loss_streak = 0;
+  b.winless_streak = 0;
+  b.recent_results = [];
+  b.season_won_cup = false;
+  b.last_note = `新赛季董事会目标：「${b.objective.label}」`;
+
+  if ((grade === 'S' || grade === 'A') && (club?.reputation || 75) < 86 && career.reputation >= 80) {
+    addInbox(
+      save, `${oldSeason + 1}-07-01`, 'board',
+      `执教声望飙升：多家欧洲豪门正在关注你的动向`,
+      `凭借在 ${club.name} 的出色执教表现，你的主帅声望已升至 ${career.reputation}！若有意接受更大豪门挑战，可随时在主帅主页选择离任进入执教市场。`
+    );
+  }
+
+  return {
+    grade,
+    summary,
+    sacked: false,
+    sack_reason: '',
+    new_confidence: nextConf,
+    new_objective: b.objective.label,
+    new_reputation: career.reputation,
+  };
+}
+
+function maybeGenerateAiManagerNews(save: any, curDate: string) {
+  const month = Number(curDate.slice(5, 7));
+  if (month >= 6 && month <= 9) return; // Don't sack AI coaches in summer/September
+  if (Math.random() > 0.22) return;
+  const season = Number(save.meta.current_season);
+  const myCid = Number(save.meta.player_club_id);
+  if (!save.ai_sacked_this_season) save.ai_sacked_this_season = [];
+
+  for (const lg of shuffle([...BIG5_CODES])) {
+    const st = computeStandings(save, lg, season);
+    if (!st.length || st[0].p < 9) continue;
+    const victim = st.find((r) => {
+      if (r.club_id === myCid) return false;
+      if (save.ai_sacked_this_season.includes(`${season}:${r.club_id}`)) return false;
+      const cl = save.clubs[String(r.club_id)];
+      if (!cl) return false;
+      return (cl.reputation >= 84 && r.rank >= 11) || (cl.reputation >= 78 && r.rank >= st.length - 3);
+    });
+    if (victim) {
+      const cl = save.clubs[String(victim.club_id)];
+      save.ai_sacked_this_season.push(`${season}:${victim.club_id}`);
+      // New-manager bounce effect on AI club form!
+      cl.season_form = Math.min(1.2, (cl.season_form || 0) + 0.8);
+      addInbox(
+        save, curDate, 'board',
+        `联赛换帅动态：${cl.name} 宣布解雇主教练`,
+        `由于本赛季战绩远低于预期（目前仅排联赛第 ${victim.rank} 位，${victim.w}胜${victim.d}平${victim.l}负），${cl.name} 董事会宣布立即换帅以图止颓。`
+      );
+      return;
+    }
+  }
+}
+
+const MANAGER_RIVAL_PAIRS = new Set([
+  '418:131', '131:418', '418:13', '13:418', // Real Madrid <-> Barca / Atletico
+  '985:31', '31:985', '985:281', '281:985', // Man Utd <-> Liverpool / Man City
+  '11:148', '148:11', // Arsenal <-> Tottenham
+  '46:5', '5:46', '46:506', '506:46', // Inter <-> AC Milan / Juventus
+  '27:16', '16:27', // Bayern <-> Dortmund
+]);
+
+function calcManagerBuyoutFee(myClub: any, mgrRep: number): number {
+  if (!myClub) return 0;
+  const base = (myClub.reputation || 72) >= 88 ? 8_000_000 : (myClub.reputation || 72) >= 80 ? 4_500_000 : 2_000_000;
+  const repMult = Math.max(0.7, Math.min(1.5, (mgrRep || 72) / 78));
+  return Math.max(500_000, Math.round((base * repMult) / 500_000) * 500_000);
+}
+
+function evaluateClubHireChance(
+  save: any,
+  targetClub: any,
+  myClub: any | null,
+  st: { rank: number; p: number; total: number },
+  obj: any
+) {
+  ensureBoardAndCareer(save);
+  const season = Number(save.meta.current_season);
+  const mgrRep = save.manager_career.reputation || 68;
+  const isUnemployed = save.meta.is_unemployed === '1';
+  const sackedHere = Number(save.board?.last_sacked_club_id || 0) === targetClub.club_id;
+  const isRival = Boolean(!isUnemployed && myClub && MANAGER_RIVAL_PAIRS.has(`${myClub.club_id}:${targetClub.club_id}`));
+  const isAiSacked = (save.ai_sacked_this_season || []).includes(`${season}:${targetClub.club_id}`);
+  const underperf = st.p >= 6 ? Math.max(0, st.rank - obj.expected_rank) : 0;
+  const vacancyStatus = isAiSacked ? '帅位空缺' : underperf >= 3 ? '帅位动摇' : '潜在机会';
+
+  const buyoutFee = isUnemployed ? 0 : calcManagerBuyoutFee(myClub, mgrRep);
+  const trophies =
+    (save.manager_career.trophies_league || 0) +
+    (save.manager_career.trophies_ucl || 0) * 2 +
+    (save.manager_career.trophies_uel || 0) +
+    (save.manager_career.trophies_cup || 0);
+
+  let score = 58 + (mgrRep - targetClub.reputation) * 3.4;
+  if (isAiSacked) score += 16;
+  else if (underperf >= 3) score += 10;
+  else score -= 12; // Incumbent manager is doing fine -> harder to pry job open!
+
+  if (trophies > 0) score += Math.min(14, trophies * 4);
+  if (save.manager_career.total_matches >= 15) {
+    const winRate = save.manager_career.total_wins / save.manager_career.total_matches;
+    if (winRate >= 0.62) score += 8;
+    else if (winRate < 0.35) score -= 12;
+  }
+  if (!isUnemployed && buyoutFee > (targetClub.transfer_budget || 10_000_000) * 0.35) {
+    score -= 10; // Target club hesitates to pay steep buyout
+  }
+  if (sackedHere) score = 5;
+  if (isRival) score -= 48;
+
+  const pct = Math.max(5, Math.min(95, Math.round(score)));
+  const label = pct >= 78 ? '极高' : pct >= 58 ? '较大' : pct >= 38 ? '有一定机会' : pct >= 20 ? '难度较大' : '几乎无望';
+  let assessment = '声望与执教履历符合俱乐部预期';
+  if (sackedHere) assessment = '近期刚被该俱乐部解雇，短期内无可能回归';
+  else if (isRival) assessment = `对方是 ${myClub?.name} 的百年死敌，直接跨阵营执教阻力极大`;
+  else if (mgrRep < targetClub.reputation - 8) assessment = `你的主帅声望(${mgrRep})暂低于该俱乐部要求(${targetClub.reputation})`;
+  else if (isAiSacked) assessment = '对方刚刚解雇主帅，正急于寻找新掌舵人';
+  else if (underperf >= 3) assessment = `对方目前仅排第 ${st.rank} 位，高层正在暗中考察换帅人选`;
+  else assessment = '现任主帅成绩尚可，需凭借高声望打动对方董事会';
+
+  return {
+    vacancy_status: vacancyStatus,
+    hire_chance_pct: pct,
+    hire_chance_label: label,
+    assessment,
+    is_rival: isRival,
+    buyout_fee: buyoutFee,
+  };
+}
+
+function maybeGeneratePoachingOffer(save: any, curDate: string, forceSummer = false) {
+  ensureBoardAndCareer(save);
+  if (!save.poaching_offers) save.poaching_offers = [];
+  // Expire outdated pending offers
+  for (const o of save.poaching_offers) {
+    if (o.status === 'PENDING' && o.expires_date && o.expires_date < curDate) {
+      o.status = 'EXPIRED';
+    }
+  }
+  if (save.meta.is_unemployed === '1') return;
+
+  const pending = save.poaching_offers.filter((o: any) => o.status === 'PENDING');
+  if (pending.length >= 2) return;
+
+  const cid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  const myClub = save.clubs[String(cid)];
+  const b = save.board;
+  const mgrRep = save.manager_career.reputation || 68;
+  const month = Number(curDate.slice(5, 7));
+
+  if (!forceSummer && (b.matches_managed_at_club || 0) < 7) return;
+  if (!forceSummer && (b.confidence || 0) < 66 && mgrRep < 80) return;
+
+  const chance = forceSummer ? 0.65 : (month >= 11 || month <= 2 || month === 5 || month === 6) ? 0.16 : 0.08;
+  if (Math.random() > chance) return;
+
+  const recentClubIds = new Set(save.poaching_offers.slice(0, 8).map((o: any) => o.club_id));
+  const standingMap = new Map<number, { rank: number; p: number; total: number }>();
+  for (const lg of BIG5_CODES) {
+    const st = computeStandings(save, lg, season);
+    st.forEach((r) => standingMap.set(r.club_id, { rank: r.rank, p: r.p, total: st.length }));
+  }
+
+  const candidates = (Object.values(save.clubs) as any[]).filter((c) => {
+    if (!BIG5_CODES.includes(c.league_code)) return false;
+    if (c.club_id === cid || recentClubIds.has(c.club_id)) return false;
+    if (MANAGER_RIVAL_PAIRS.has(`${cid}:${c.club_id}`)) return false;
+    // Target club wants a manager near or slightly below its reputation, and is a step up OR peer giant in need
+    const isStepUp = c.reputation >= (myClub?.reputation || 70) + 2;
+    const isPeerGiant = c.reputation >= 85 && (myClub?.reputation || 70) >= 82;
+    const repReachable = c.reputation <= mgrRep + 8 && c.reputation >= Math.max(72, mgrRep - 8);
+    if (!repReachable || (!isStepUp && !isPeerGiant)) return false;
+    const st = standingMap.get(c.club_id);
+    const obj = computeBoardObjective(save, c.club_id, season);
+    const isAiSacked = (save.ai_sacked_this_season || []).includes(`${season}:${c.club_id}`);
+    const struggling = st && st.p >= 6 && st.rank > obj.safe_rank;
+    return forceSummer || isAiSacked || struggling || (isStepUp && (b.confidence || 0) >= 78);
+  });
+
+  if (!candidates.length) return;
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  const obj = computeBoardObjective(save, target.club_id, season);
+  const st = standingMap.get(target.club_id) || { rank: obj.expected_rank, p: 0, total: 20 };
+  const buyout = calcManagerBuyoutFee(myClub, mgrRep);
+
+  save.next_poach_id = (save.next_poach_id || 0) + 1;
+  const offer = {
+    offer_id: save.next_poach_id,
+    club_id: target.club_id,
+    club_name: target.name,
+    logo_url: target.logo_url || '',
+    league_code: target.league_code,
+    reputation: target.reputation,
+    transfer_budget: target.transfer_budget,
+    current_rank: st.rank,
+    played_games: st.p,
+    total_teams: st.total,
+    objective_label: obj.label,
+    euro_goal: obj.euro_goal,
+    buyout_fee: buyout,
+    source: 'poach',
+    pitch:
+      target.reputation > (myClub?.reputation || 70)
+        ? `${target.name} 高层高度欣赏你在 ${myClub?.name} 的执教成绩，愿支付 ${fmtEurLocal(buyout)} 违约金挖角，并提供 ${fmtEurLocal(target.transfer_budget)} 转会预算！`
+        : `${target.name} 正在寻求顶级名帅重塑王朝，愿支付 ${fmtEurLocal(buyout)} 违约金邀请你立即接手！`,
+    created_date: curDate,
+    expires_date: addDays(curDate, 21),
+    status: 'PENDING',
+  };
+  save.poaching_offers.unshift(offer);
+  addInbox(
+    save, curDate, 'board',
+    `豪门挖角：${target.name} 正式邀请你跳槽执教`,
+    `${offer.pitch}\n本赛季目标：${obj.label}。你可以前往主帅主页的「换东家 / 跳槽市场」决定接受跳槽或拒绝邀约向现东家表忠心（有效期至 ${offer.expires_date}）。`
+  );
+}
+
+function switchManagerToClub(save: any, newClubId: number, switchMode: 'poach' | 'unemployed', buyoutFee = 0) {
+  ensureBoardAndCareer(save);
+  const newClub = save.clubs[String(newClubId)];
+  if (!newClub) throw new Error('目标俱乐部不存在');
+  const oldCid = Number(save.meta.player_club_id);
+  const oldClub = save.clubs[String(oldCid)];
+  const season = Number(save.meta.current_season);
+  const curDate = save.meta.current_date;
+  const mgrName = save.meta.manager_name || '主教练';
+
+  // Pay buyout compensation if poaching from an active job!
+  if (switchMode === 'poach' && oldClub && oldCid !== newClubId && buyoutFee > 0) {
+    oldClub.balance = (oldClub.balance || 0) + buyoutFee;
+    oldClub.transfer_budget = (oldClub.transfer_budget || 0) + Math.round(buyoutFee * 0.6);
+    newClub.balance = Math.max(0, (newClub.balance || 0) - buyoutFee);
+  }
+
+  // Close any open stint cleanly
+  const prevStint = save.manager_career.history[0];
+  if (prevStint && prevStint.status === '执教中') {
+    prevStint.to_season = season;
+    prevStint.status = '跳槽离任';
+  }
+
+  save.meta.player_club_id = String(newClubId);
+  save.meta.is_unemployed = '0';
+  save.job_offers = [];
+  save.transfer_offers = [];
+  if (save.poaching_offers) {
+    for (const o of save.poaching_offers) {
+      if (o.status === 'PENDING') o.status = o.club_id === newClubId ? 'ACCEPTED' : 'EXPIRED';
+    }
+  }
+
+  const newObj = computeBoardObjective(save, newClubId, season);
+  save.board = {
+    confidence: switchMode === 'poach' ? 74 : 70,
+    patience: getClubPatience(newClubId),
+    objective: newObj,
+    matches_managed_at_club: 0,
+    recent_results: [],
+    winless_streak: 0,
+    loss_streak: 0,
+    warning_sent: false,
+    ultimatum: null,
+    last_note:
+      switchMode === 'poach'
+        ? `重金挖角上任，董事会期待你率队实现「${newObj.label}」`
+        : `新官上任，董事会期待你率队实现「${newObj.label}」`,
+    season_won_cup: false,
+    sacked: false,
+    sack_reason: '',
+    sack_date: '',
+    last_sacked_club_id: save.board?.last_sacked_club_id || 0,
+  };
+
+  save.manager_career.history.unshift({
+    club_id: newClubId,
+    club_name: newClub.name,
+    league_code: newClub.league_code,
+    from_season: season,
+    to_season: season,
+    matches: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    best_rank: 99,
+    trophies: 0,
+    status: '执教中',
+  });
+
+  if ((save.meta.game_mode || 'pro') === 'beginner') {
+    aiAutoManageLineup(save, newClubId);
+    aiAutoManageTraining(save);
+  } else {
+    ensureClubLineup(save, newClubId);
+  }
+  assignDefaultSquadRoles(save, newClubId);
+
+  const remNew = save.fixtures.some(
+    (f: any) => f.season === season && !f.played && (f.home_club_id === newClubId || f.away_club_id === newClubId)
+  );
+  save.meta.season_finished = remNew ? '0' : '1';
+
+  addInbox(
+    save, curDate, 'board',
+    switchMode === 'poach'
+      ? `官宣跳槽：${newClub.name} 签下 ${mgrName}（违约金 ${fmtEurLocal(buyoutFee)}）`
+      : `正式上任：${mgrName} 出任 ${newClub.name} 主教练`,
+    switchMode === 'poach'
+      ? `${newClub.name} 向 ${oldClub?.name || '老东家'} 支付 ${fmtEurLocal(buyoutFee)} 违约金完成换帅！\n本赛季目标：${newObj.label}（${newObj.euro_goal}）。\n当前可用转会预算：${fmtEurLocal(newClub.transfer_budget)}，你享有前 8 场执教适应期。`
+      : `${newClub.name} 董事会热烈欢迎你的加盟！\n本赛季目标：${newObj.label}（${newObj.euro_goal}）。\n当前可用转会预算：${fmtEurLocal(newClub.transfer_budget)}，你享有前 8 场执教适应期，请带领球队开启新篇章！`
+  );
+
+  save.updated_at = Date.now();
+  return newObj;
 }
 
 // -------------------- Public API matching Backend Contract --------------------
@@ -1684,6 +2568,7 @@ export const localApi = {
         current_date: startDate,
         season_finished: '0',
         game_mode: gameMode,
+        is_unemployed: '0',
       },
       training_plan: { team_focus: 'balanced', intensity: 'normal', coach_level: 3 },
       clubs,
@@ -1716,6 +2601,7 @@ export const localApi = {
       ensureClubLineup(save, clubId);
     }
     assignDefaultSquadRoles(save, clubId);
+    ensureBoardAndCareer(save);
     const firstCnt = players.filter((p) => p.club_id === clubId && !p.is_youth).length;
     const youthCnt = players.filter((p) => p.club_id === clubId && p.is_youth).length;
     const modeNote =
@@ -1725,7 +2611,7 @@ export const localApi = {
     addInbox(
       save, startDate, 'board',
       `欢迎执教 ${myClub.name}（${season}/${String(season + 1).slice(-2)} 赛季）`,
-      `董事会正式任命 ${managerName} 为 ${myClub.name} 主教练。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。${modeNote}`
+      `董事会正式任命 ${managerName} 为 ${myClub.name} 主教练。\n本赛季董事会目标：${save.board.objective.label}（${save.board.objective.euro_goal}）。\n本赛季历史真实转会预算：${fmtEurLocal(myClub.transfer_budget)}，周薪预算：${fmtEurLocal(myClub.wage_budget_weekly)}/周。\n一线队现有 ${firstCnt} 名球员，青训梯队 ${youthCnt} 名小将。${modeNote}`
     );
     addInbox(
       save, startDate, 'scout',
@@ -1758,9 +2644,14 @@ export const localApi = {
 
   async getDashboard(saveId: string) {
     const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const club = save.clubs[String(cid)];
+    const isUnemployed = save.meta.is_unemployed === '1';
+    if (isUnemployed && (!save.job_offers || !save.job_offers.length)) {
+      save.job_offers = generateJobOffers(save);
+    }
     const standings = computeStandings(save, club.league_code, season);
     const myStanding = standings.find((s) => s.club_id === cid) || null;
 
@@ -1805,6 +2696,11 @@ export const localApi = {
       },
       top_players: first.slice(0, 6),
       season_finished: save.meta.season_finished === '1',
+      board: save.board,
+      manager_career: save.manager_career,
+      is_unemployed: isUnemployed,
+      job_offers: isUnemployed ? (save.job_offers || []) : [],
+      poaching_offers: (save.poaching_offers || []).filter((o: any) => o.status === 'PENDING'),
     };
   },
 
@@ -2730,7 +3626,9 @@ export const localApi = {
 
   async advance(saveId: string, maxDays = 45) {
     const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
     const cid = Number(save.meta.player_club_id);
+    const isUnemployed = save.meta.is_unemployed === '1';
     const season = Number(save.meta.current_season);
     let curDate = save.meta.current_date;
     const ovrCache = new Map<number, number>();
@@ -2739,9 +3637,11 @@ export const localApi = {
     let daysPassed = 0;
 
     for (let i = 0; i < maxDays; i++) {
-      const pm = save.fixtures.find(
-        (f: any) => f.season === season && !f.played && f.match_date <= curDate && (f.home_club_id === cid || f.away_club_id === cid)
-      );
+      const pm = isUnemployed
+        ? null
+        : save.fixtures.find(
+            (f: any) => f.season === season && !f.played && f.match_date <= curDate && (f.home_club_id === cid || f.away_club_id === cid)
+          );
       if (pm) {
         for (const m of save.fixtures) {
           if (m.season === season && !m.played && m.match_date <= curDate && m.home_club_id !== cid && m.away_club_id !== cid) {
@@ -2767,8 +3667,12 @@ export const localApi = {
       applyDailyRecovery(save, curDate);
 
       if (dayOfWeek(curDate) === 1) {
-        applyWeeklyTraining(save, curDate);
-        maybeGenerateAiOffer(save, curDate);
+        if (!isUnemployed) {
+          applyWeeklyTraining(save, curDate);
+          maybeGenerateAiOffer(save, curDate);
+          maybeGeneratePoachingOffer(save, curDate, false);
+        }
+        maybeGenerateAiManagerNews(save, curDate);
       }
 
       const rem = save.fixtures.some((f: any) => f.season === season && !f.played);
@@ -2852,6 +3756,9 @@ export const localApi = {
 
   async aiAdvanceAndPlayNext(saveId: string) {
     const save = await loadSave(saveId);
+    if (save.meta.is_unemployed === '1') {
+      return { status: 'unemployed', report: null };
+    }
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const curDate = save.meta.current_date;
@@ -3096,6 +4003,11 @@ export const localApi = {
       `射门 ${sess.home.shots}:${sess.away.shots} | 控球 ${st.home.possession}%:${st.away.possession}% | xG ${sess.home.xg.toFixed(2)}:${sess.away.xg.toFixed(2)}`
     );
 
+    const myResForBoard = sess.player_side === 'home' ? hRes : -hRes;
+    const myRepForBoard = sess.player_side === 'home' ? hRep : aRep;
+    const oppRepForBoard = sess.player_side === 'home' ? aRep : hRep;
+    evaluateBoardAfterMatch(save, m, myResForBoard, goalDiff, myRepForBoard, oppRepForBoard);
+
     save.meta.current_date = addDays(sess.match_date, 1);
     const remMine = save.fixtures.some((f: any) => f.season === season && !f.played && (f.home_club_id === cid || f.away_club_id === cid));
     if (!remMine) {
@@ -3291,7 +4203,11 @@ export const localApi = {
 
       if (c.club_id === myCid) {
         const euroSummary = eComp !== 'NONE' ? `${EURO_META[eComp]?.name || eComp} ${eStage}` : '无欧战';
-        playerFinReport = { old_rank: oldRank, new_budget: newBud, hist_base_budget: histBaseBud, ucl_result: euroSummary, new_rep: newRep, old_rep: oldRep, prize_money: totalPrize };
+        playerFinReport = {
+          old_lg: oldLg, new_lg: newLg, old_rank: oldRank, n_teams: nTeams,
+          e_comp: eComp, e_stage: eStage,
+          new_budget: newBud, hist_base_budget: histBaseBud, ucl_result: euroSummary, new_rep: newRep, old_rep: oldRep, prize_money: totalPrize,
+        };
         save.finance_history.push({
           season: newSeason, league_code: newLg, league_rank: oldRank, ucl_result: euroSummary,
           transfer_budget: newBud, hist_base_budget: histBaseBud, balance: newBal,
@@ -3452,13 +4368,35 @@ export const localApi = {
     save.meta.current_season = String(newSeason);
     save.meta.current_date = `${newSeason}-07-01`;
     save.meta.season_finished = '0';
+    save.ai_sacked_this_season = [];
     save.updated_at = Date.now();
 
-    addInbox(
-      save, save.meta.current_date, 'board',
-      `${newSeason}/${String(newSeason + 1).slice(-2)} 赛季董事会财政通报`,
-      `上赛季联赛第 ${playerFinReport.old_rank} 名 | 欧冠：${playerFinReport.ucl_result}\n本赛季动态转会预算：${fmtEurLocal(playerFinReport.new_budget)}（历史同年基准 ${fmtEurLocal(playerFinReport.hist_base_budget)}）！`
-    );
+    // End-of-season Board Review & Sacking Check (or refresh summer job market if already unemployed)
+    ensureBoardAndCareer(save);
+    let boardReview: any = null;
+    if (save.meta.is_unemployed !== '1') {
+      boardReview = evaluateEndOfSeasonBoard(
+        save,
+        oldSeason,
+        playerFinReport.old_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
+        playerFinReport.old_rank || 10,
+        playerFinReport.n_teams || 20,
+        playerFinReport.new_lg || save.clubs[String(myCid)]?.league_code || 'GB1',
+        playerFinReport.e_comp || 'NONE',
+        playerFinReport.e_stage || 'NONE'
+      );
+    } else {
+      save.job_offers = generateJobOffers(save);
+    }
+
+    if (save.meta.is_unemployed !== '1') {
+      maybeGeneratePoachingOffer(save, save.meta.current_date, true);
+      addInbox(
+        save, save.meta.current_date, 'board',
+        `${newSeason}/${String(newSeason + 1).slice(-2)} 赛季董事会总结与财政通报（评级 ${boardReview?.grade || 'B'}）`,
+        `${boardReview?.summary || ''}\n新赛季目标：${save.board?.objective?.label || ''} | 上赛季联赛第 ${playerFinReport.old_rank} 名 | 欧战：${playerFinReport.ucl_result}\n本赛季动态转会预算：${fmtEurLocal(playerFinReport.new_budget)}（历史同年基准 ${fmtEurLocal(playerFinReport.hist_base_budget)}）！`
+      );
+    }
     if (returnedToMe.length || departedLoans.length) {
       addInbox(
         save, save.meta.current_date, 'transfer',
@@ -3481,8 +4419,269 @@ export const localApi = {
       new_season: newSeason,
       current_date: save.meta.current_date,
       finance_report: playerFinReport,
+      board_review: boardReview,
+      is_unemployed: save.meta.is_unemployed === '1',
       new_youth_count: newYouthCnt,
       notable_wonderkids: notableWk.slice(0, 8),
+    };
+  },
+
+  async getJobMarket(saveId: string) {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    if (!save.job_offers || !save.job_offers.length) {
+      save.job_offers = generateJobOffers(save);
+      await persistSave(save);
+    }
+    return {
+      current_date: save.meta.current_date,
+      current_season: Number(save.meta.current_season),
+      season_finished: save.meta.season_finished === '1',
+      is_unemployed: save.meta.is_unemployed === '1',
+      board: save.board,
+      manager_career: save.manager_career,
+      offers: save.job_offers || [],
+    };
+  },
+
+  async advanceUnemployed(saveId: string, days = 14) {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    save.meta.is_unemployed = '1';
+    await persistSave(save);
+    const adv = await this.advance(saveId, days);
+    const refreshed = await loadSave(saveId);
+    refreshed.job_offers = generateJobOffers(refreshed);
+    await persistSave(refreshed);
+    return { ...adv, offers: refreshed.job_offers };
+  },
+
+  async resignManager(saveId: string) {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    if (save.meta.is_unemployed === '1') return { ok: true, offers: save.job_offers || [] };
+    triggerSacking(save, save.meta.current_date, '主教练主动提出辞职，寻求新的执教挑战', true);
+    await persistSave(save);
+    return { ok: true, offers: save.job_offers || [] };
+  },
+
+  async acceptJobOffer(saveId: string, newClubId: number) {
+    const save = await loadSave(saveId);
+    const newObj = switchManagerToClub(save, newClubId, 'unemployed', 0);
+    await persistSave(save);
+    return { ok: true, club_id: newClubId, club_name: save.clubs[String(newClubId)].name, objective: newObj };
+  },
+
+  async getCoachingMobility(saveId: string) {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const myClub = save.clubs[String(cid)] || null;
+    const mgrRep = save.manager_career.reputation || 68;
+
+    // Expire outdated offers
+    if (!save.poaching_offers) save.poaching_offers = [];
+    for (const o of save.poaching_offers) {
+      if (o.status === 'PENDING' && o.expires_date && o.expires_date < curDate) o.status = 'EXPIRED';
+    }
+    const pendingPoach = save.poaching_offers.filter((o: any) => o.status === 'PENDING');
+    const pendingClubIds = new Set(pendingPoach.map((o: any) => o.club_id));
+    const appliedMap = save.job_applications || {};
+
+    const standingMap = new Map<number, { rank: number; p: number; total: number }>();
+    const allLeagues = [...BIG5_CODES, ...Object.values(SECOND_TIER_MAP)];
+    for (const lg of allLeagues) {
+      const st = computeStandings(save, lg, season);
+      st.forEach((r) => standingMap.set(r.club_id, { rank: r.rank, p: r.p, total: st.length }));
+    }
+
+    const vacancies = (Object.values(save.clubs) as any[])
+      .filter((c) => allLeagues.includes(c.league_code) && c.club_id !== cid && !pendingClubIds.has(c.club_id))
+      .map((c) => {
+        const obj = computeBoardObjective(save, c.club_id, season);
+        const st = standingMap.get(c.club_id) || { rank: obj.expected_rank, p: 0, total: 20 };
+        const evalInfo = evaluateClubHireChance(save, c, myClub, st, obj);
+        const isTier1 = BIG5_CODES.includes(c.league_code);
+        const priority =
+          (evalInfo.vacancy_status === '帅位空缺' ? 42 : evalInfo.vacancy_status === '帅位动摇' ? 24 : 0) +
+          (isTier1 ? 18 : 0) +
+          (evalInfo.hire_chance_pct >= 35 ? 16 : 0) +
+          Math.max(0, 22 - Math.abs(c.reputation - (mgrRep + 1)));
+        return {
+          club_id: c.club_id,
+          club_name: c.name,
+          logo_url: c.logo_url || '',
+          league_code: c.league_code,
+          is_tier1: isTier1,
+          reputation: c.reputation,
+          transfer_budget: c.transfer_budget,
+          current_rank: st.rank,
+          played_games: st.p,
+          total_teams: st.total,
+          objective_label: obj.label,
+          euro_goal: obj.euro_goal,
+          already_applied: Boolean(appliedMap[`${season}:${c.club_id}`]),
+          priority,
+          ...evalInfo,
+        };
+      })
+      .sort((a, b) => b.priority - a.priority || b.reputation - a.reputation)
+      .slice(0, 28);
+
+    return {
+      current_date: curDate,
+      current_season: season,
+      current_club: myClub,
+      board: save.board,
+      manager_career: save.manager_career,
+      poaching_offers: pendingPoach,
+      vacancies,
+    };
+  },
+
+  async applyForClubJob(saveId: string, targetClubId: number) {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const isUnemployed = save.meta.is_unemployed === '1';
+    const myClub = save.clubs[String(cid)] || null;
+    const target = save.clubs[String(targetClubId)];
+    if (!target) throw new Error('目标俱乐部不存在');
+    if (!isUnemployed && targetClubId === cid) throw new Error('你目前正执教该俱乐部');
+
+    if (!save.job_applications) save.job_applications = {};
+    const appKey = `${season}:${targetClubId}`;
+    if (save.job_applications[appKey]) {
+      throw new Error(`本赛季已向 ${target.name} 投递过简历，请下赛季或待对方换帅后再试`);
+    }
+    save.job_applications[appKey] = curDate;
+
+    const stList = computeStandings(save, target.league_code, season);
+    const st = stList.find((r) => r.club_id === targetClubId) || { rank: 10, p: 0, total: stList.length || 20 };
+    const obj = computeBoardObjective(save, targetClubId, season);
+    const evalInfo = evaluateClubHireChance(save, target, myClub, { rank: st.rank, p: st.p, total: stList.length || 20 }, obj);
+
+    const roll = Math.random() * 100;
+    const hired = roll < evalInfo.hire_chance_pct;
+
+    if (hired) {
+      if (!save.poaching_offers) save.poaching_offers = [];
+      save.next_poach_id = (save.next_poach_id || 0) + 1;
+      const offer = {
+        offer_id: save.next_poach_id,
+        club_id: target.club_id,
+        club_name: target.name,
+        logo_url: target.logo_url || '',
+        league_code: target.league_code,
+        reputation: target.reputation,
+        transfer_budget: target.transfer_budget,
+        current_rank: st.rank,
+        played_games: st.p,
+        total_teams: stList.length || 20,
+        objective_label: obj.label,
+        euro_goal: obj.euro_goal,
+        buyout_fee: evalInfo.buyout_fee,
+        source: 'application',
+        pitch: `你的面试表现打动了 ${target.name} 董事会！对方正式发来主帅合同${evalInfo.buyout_fee > 0 ? `（愿向 ${myClub?.name} 支付 ${fmtEurLocal(evalInfo.buyout_fee)} 违约金）` : ''}，目标「${obj.label}」。`,
+        created_date: curDate,
+        expires_date: addDays(curDate, 14),
+        status: 'PENDING',
+      };
+      save.poaching_offers.unshift(offer);
+      addInbox(
+        save, curDate, 'board',
+        `面试通过：${target.name} 正式发来执教合同`,
+        `${offer.pitch}\n请尽快在「换东家 / 跳槽市场」中决定是否签约入主。`
+      );
+      await persistSave(save);
+      return {
+        hired: true,
+        leaked: false,
+        offer,
+        message: `面试成功！${target.name} 已正式向你发出主帅合同，可立即点击「签约跳槽」！`,
+      };
+    }
+
+    // Rejected: media leak risk while employed!
+    let leaked = false;
+    let confDrop = 0;
+    if (!isUnemployed && myClub) {
+      const leakChance = evalInfo.is_rival ? 1.0 : 0.72;
+      if (Math.random() < leakChance) {
+        leaked = true;
+        confDrop = evalInfo.is_rival ? 20 : 9;
+        save.board.confidence = Math.max(8, (save.board.confidence || 68) - confDrop);
+        save.board.last_note = evalInfo.is_rival
+          ? `秘密接触死敌 ${target.name} 被曝光，引发董事会与球迷震怒`
+          : `秘密面试 ${target.name} 遭媒体曝光，董事会对你的忠诚度产生怀疑`;
+        addInbox(
+          save, curDate, 'board',
+          `媒体爆料：你秘密接触 ${target.name} 遭曝光（信任度 -${confDrop}）`,
+          `你的应聘最终未获 ${target.name} 录用，且秘密面试消息被体育媒体公开。${myClub.name} 董事会对此表达强烈不满，当前信任度降至 ${save.board.confidence}/100。`
+        );
+      }
+    }
+    await persistSave(save);
+    return {
+      hired: false,
+      leaked,
+      conf_drop: confDrop,
+      new_confidence: save.board?.confidence,
+      message: leaked
+        ? `${target.name} 婉拒了你的申请（${evalInfo.assessment}），且秘密面试遭媒体曝光，现东家董事会信任度 -${confDrop}！`
+        : `${target.name} 经过评估后暂未录用你（${evalInfo.assessment}），本次接触未向外泄露。`,
+    };
+  },
+
+  async respondPoachingOffer(saveId: string, offerId: number, action: 'accept' | 'reject') {
+    const save = await loadSave(saveId);
+    ensureBoardAndCareer(save);
+    const offer = (save.poaching_offers || []).find((o: any) => o.offer_id === offerId && o.status === 'PENDING');
+    if (!offer) throw new Error('该执教邀约不存在或已过期');
+
+    if (action === 'accept') {
+      const isUnemployed = save.meta.is_unemployed === '1';
+      const newObj = switchManagerToClub(save, offer.club_id, isUnemployed ? 'unemployed' : 'poach', isUnemployed ? 0 : (offer.buyout_fee || 0));
+      await persistSave(save);
+      return {
+        ok: true,
+        accepted: true,
+        club_id: offer.club_id,
+        club_name: offer.club_name,
+        objective: newObj,
+        message: `跳槽成功！你已正式出任 ${offer.club_name} 主教练！`,
+      };
+    }
+
+    // Reject poaching offer -> Loyalty boost to current club board & core squad!
+    offer.status = 'REJECTED';
+    const cid = Number(save.meta.player_club_id);
+    const myClub = save.clubs[String(cid)];
+    if (save.meta.is_unemployed !== '1' && myClub) {
+      const boost = offer.source === 'poach' ? 5 : 2;
+      save.board.confidence = Math.min(99, (save.board.confidence || 68) + boost);
+      save.board.last_note = `婉拒 ${offer.club_name} 挖角选择留队，赢得高层与更衣室尊重`;
+      for (const p of save.players) {
+        if (p.club_id === cid && !p.retired && !p.is_youth && ['key', 'starter'].includes(p.squad_role)) {
+          p.morale = Math.min(99, (p.morale ?? 75) + 2);
+        }
+      }
+      addInbox(
+        save, save.meta.current_date, 'board',
+        `公开表忠心：你婉拒 ${offer.club_name} 邀约，宣布留任 ${myClub.name}`,
+        `你的留队决定极大鼓舞了俱乐部上下，董事会信任度 +${boost}（当前 ${save.board.confidence}/100），核心球员士气提升！`
+      );
+    }
+    await persistSave(save);
+    return {
+      ok: true,
+      accepted: false,
+      new_confidence: save.board?.confidence,
+      message: `你已婉拒 ${offer.club_name} 的执教邀约并向现东家表忠心！`,
     };
   },
 };

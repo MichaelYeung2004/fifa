@@ -13,6 +13,8 @@ import { TrainingView } from './components/TrainingView';
 import { CompetitionsView } from './components/CompetitionsView';
 import { FinancesView } from './components/FinancesView';
 import { LiveMatchView } from './components/LiveMatchView';
+import { JobMarketView } from './components/JobMarketView';
+import { CoachingMobilityModal } from './components/CoachingMobilityModal';
 
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
@@ -30,6 +32,7 @@ export function App() {
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
   const [aiReport, setAiReport] = useState<any>(null);
+  const [showMobility, setShowMobility] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -152,6 +155,20 @@ export function App() {
     try {
       const res = await api.seasonRollover(saveId);
       setRolloverBanner(res);
+      await loadDashboard(saveId);
+      setTab('dashboard');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const handleResign = async () => {
+    if (!saveId) return;
+    setAdvancing(true);
+    try {
+      await api.resignManager(saveId);
+      setActiveMatchId(null);
+      setAiReport(null);
       await loadDashboard(saveId);
       setTab('dashboard');
     } finally {
@@ -370,8 +387,14 @@ export function App() {
               <div className="text-xs space-y-0.5">
                 <div className="font-bold text-slate-900">
                   已进入 {fmtSeason(rolloverBanner.new_season)} 新赛季 · 新增 {rolloverBanner.new_youth_count} 名历史青训
+                  {rolloverBanner.board_review?.grade && (
+                    <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[11px]">
+                      上季评级 {rolloverBanner.board_review.grade}
+                    </span>
+                  )}
                 </div>
                 <div className="text-slate-600">
+                  {rolloverBanner.board_review?.summary && <>{rolloverBanner.board_review.summary} · </>}
                   新赛季预算 <strong>{fmtEur(rolloverBanner.finance_report?.new_budget)}</strong>（历史基准 {fmtEur(rolloverBanner.finance_report?.hist_base_budget)}）
                   {rolloverBanner.notable_wonderkids?.length > 0 && (
                     <> · 新星：{rolloverBanner.notable_wonderkids.slice(0, 4).map((w: any) => `${w.name}(${w.club})`).join('、')}</>
@@ -387,7 +410,19 @@ export function App() {
             </div>
           )}
 
-          {activeMatchId ? (
+          {dash.is_unemployed ? (
+            <JobMarketView
+              saveId={saveId}
+              dash={dash}
+              onAcceptedJob={async () => {
+                setActiveMatchId(null);
+                setAiReport(null);
+                await loadDashboard(saveId);
+                setTab('dashboard');
+              }}
+              onSeasonRollover={handleSeasonRollover}
+            />
+          ) : activeMatchId ? (
             <LiveMatchView
               saveId={saveId}
               matchId={activeMatchId}
@@ -409,6 +444,8 @@ export function App() {
               onAiPlayNext={handleAiPlayNext}
               onDismissReport={() => setAiReport(null)}
               onSeasonRollover={handleSeasonRollover}
+              onResign={handleResign}
+              onOpenMobility={() => setShowMobility(true)}
               onNavigate={(t, sub) => selectTab(t as NavTab, sub as any)}
             />
           ) : tab === 'squad' ? (
@@ -426,6 +463,21 @@ export function App() {
       </div>
 
       {/* Mobile Native-Style Bottom Tab Bar */}
+      {showMobility && saveId && (
+        <CoachingMobilityModal
+          saveId={saveId}
+          onClose={() => setShowMobility(false)}
+          onClubChanged={async () => {
+            setActiveMatchId(null);
+            setAiReport(null);
+            await loadDashboard(saveId);
+            setTab('dashboard');
+          }}
+          onRefreshDashboard={async () => {
+            await loadDashboard(saveId);
+          }}
+        />
+      )}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 pb-safe">
         <div className={isBeginner ? 'grid grid-cols-5' : 'grid grid-cols-6'}>
           {navItems.map((item) => {
