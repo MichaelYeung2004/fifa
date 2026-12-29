@@ -177,6 +177,12 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
           ? await api.submitLoanBid(saveId, target.player_id, Math.round(loanFee), wageShare, includeBuyOpt ? Math.round(buyOptionFee) : 0, rolePromise)
           : await api.submitBid(saveId, target.player_id, Math.round(bidFee), Math.round(offeredWage), rolePromise, contractYears);
       if (res.accepted) {
+        const signedPid = target.player_id;
+        setResults((prev: any) => ({
+          ...prev,
+          total: Math.max(0, prev.total - 1),
+          players: prev.players.filter((x: any) => x.player_id !== signedPid),
+        }));
         setBidFeedback({ ok: true, text: res.message || '签约成功' });
         onRefreshGlobal();
         runSearch(page);

@@ -4437,7 +4437,7 @@ export const localApi = {
       return ask;
     };
     for (const p of save.players) {
-      if (p.retired || p.club_id === cid) continue;
+      if (p.retired || Number(p.club_id) === cid || Number(p.loan_parent_club_id || 0) === cid) continue;
       if (pos) {
         const secs: string[] = Array.isArray(p.secondary_positions) ? p.secondary_positions : [];
         if (p.pos !== pos && !secs.includes(pos)) continue;
@@ -4556,7 +4556,10 @@ export const localApi = {
     const myClub = save.clubs[String(cid)];
     const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
     if (!p) throw new Error('球员不存在');
-    if (p.club_id === cid) throw new Error('该球员已在本队');
+    if (Number(p.club_id) === cid) throw new Error('该球员已在本队');
+    if (Number(p.loan_parent_club_id || 0) === cid) {
+      return { accepted: false, reason: '该球员所有权已属本队（目前正外租锻炼），无需重复购买；如需归队请前往阵容页「外租」列表直接召回。' };
+    }
     const tw = getTransferWindowStatus(curDate);
     if (p.club_id > 0 && !tw.is_open) {
       return { accepted: false, stage: 'window_closed', reason: `${tw.closed_reason}自由球员免签不受转会窗限制。` };
@@ -4712,7 +4715,10 @@ export const localApi = {
     const myClub = save.clubs[String(cid)];
     const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
     if (!p) throw new Error('球员不存在');
-    if (p.club_id === cid) return { accepted: false, reason: '该球员已经在本队阵中。' };
+    if (Number(p.club_id) === cid) return { accepted: false, reason: '该球员已经在本队阵中。' };
+    if (Number(p.loan_parent_club_id || 0) === cid) {
+      return { accepted: false, reason: '该球员所有权已属本队（目前正外租锻炼），请在阵容页「外租」列表直接召回。' };
+    }
     if (p.club_id === 0) return { accepted: false, reason: '自由球员无需租借，请直接使用永久免签。' };
     const tw = getTransferWindowStatus(curDate);
     if (!tw.is_open) {
