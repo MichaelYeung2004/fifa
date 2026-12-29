@@ -243,6 +243,7 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
   ensurePlayersInitialized(st, sim);
 
   const minute = Number(st.minute ?? 0);
+  const tickKey = Number(st.total_ticks ?? minute);
   const lp = st.last_play || {};
   const newPossSide: 'home' | 'away' = lp.poss_side === 'away' ? 'away' : 'home';
   const isAway = newPossSide === 'away';
@@ -255,7 +256,7 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
     sim.script = [];
     sim.phaseIdx = 0;
     sim.phaseElapsed = 0;
-    sim.lastScriptMinute = minute;
+    sim.lastScriptMinute = tickKey;
     return;
   }
 
@@ -316,11 +317,11 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
     curPhaseNow &&
     !(curPhaseNow.kind === 'hold' && curPhaseNow.outcome === 'goal')
   ) {
-    sim.lastScriptMinute = minute;
+    sim.lastScriptMinute = tickKey;
     return;
   }
   if (curPhaseNow && (curPhaseNow.kind === 'kickoff_reset' || (curPhaseNow.kind === 'hold' && curPhaseNow.outcome === 'goal')) && eventType === 'buildup') {
-    sim.lastScriptMinute = minute;
+    sim.lastScriptMinute = tickKey;
     return;
   }
 
@@ -569,7 +570,7 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
   sim.phaseElapsed = 0;
   sim.phaseStartX = sim.ball.x;
   sim.phaseStartY = sim.ball.y;
-  sim.lastScriptMinute = minute;
+  sim.lastScriptMinute = tickKey;
 }
 
 /**
@@ -812,7 +813,7 @@ function stepBroadcastSubTick(
     if (sim.ballTrail[i].alpha <= 0) sim.ballTrail.splice(i, 1);
   }
 
-  // Compute cohesive, smooth 4-line defensive & attacking blocks (ZERO step-function jumping!)
+  // Compute cohesive, full-pitch 4-line defensive & attacking blocks (ZERO step-function jumping!)
   const bx = sim.ball.x;
   const by = sim.ball.y;
   const homeHasBall = sim.ball.possSide === 'home';
@@ -821,16 +822,16 @@ function stepBroadcastSubTick(
   const hPress = st.home?.pressing ?? 1;
   const aPress = st.away?.pressing ?? 1;
 
-  // Back line tracks ball smoothly with realistic 28-36m team compactness
+  // Back line pushes past halfway when pinning opponent in, and drops onto own 18-yard box when defending deep!
   const homeDefLineX = homeHasBall
-    ? clamp(16 + (bx - 12) * 0.44 + hMent * 2.5, 14, 52)
-    : clamp(14 + (bx - 14) * 0.46 + (hPress - 1) * 3.5 + hMent * 1.8, 13, 46);
+    ? clamp(15 + (bx - 12) * 0.54 + hMent * 2.8, 13, 58)
+    : clamp(10.5 + (bx - 10) * 0.55 + (hPress - 1) * 3.8 + hMent * 1.6, 11.5, 45);
 
   const awayDefLineX = !homeHasBall
-    ? clamp(84 - (88 - bx) * 0.44 - aMent * 2.5, 48, 86)
-    : clamp(86 - (86 - bx) * 0.46 - (aPress - 1) * 3.5 - aMent * 1.8, 54, 87);
+    ? clamp(85 - (88 - bx) * 0.54 - aMent * 2.8, 42, 87)
+    : clamp(89.5 - (90 - bx) * 0.55 - (aPress - 1) * 3.8 - aMent * 1.6, 55, 88.5);
 
-  // Identify 1 disciplined ball-side presser (+ optional 2nd screening cover on high press)
+  // Identify 1 disciplined ball-side presser (+ 2nd cover presser on medium/high press)
   const isResetting = activePhase?.kind === 'kickoff_reset';
   const defSideList = homeHasBall ? awayPlayers : homePlayers;
   const defPressLevel = homeHasBall ? aPress : hPress;
@@ -844,12 +845,31 @@ function stepBroadcastSubTick(
         return { id: p.player_id, d: Math.hypot((sp?.x ?? p.x) - bx, (sp?.y ?? p.y) - by) };
       })
       .sort((a, b) => a.d - b.d);
-    if (scored[0] && scored[0].d < 30) primaryPresserId = scored[0].id;
-    if (defPressLevel === 2 && scored[1] && scored[1].d < 24) coverPresserId = scored[1].id;
+    const pressRange = defPressLevel === 2 ? 36 : defPressLevel === 1 ? 28 : 22;
+    if (scored[0] && scored[0].d < pressRange) primaryPresserId = scored[0].id;
+    if (defPressLevel >= 1 && scored[1] && scored[1].d < (defPressLevel === 2 ? 26 : 19)) {
+      coverPresserId = scored[1].id;
+    }
   }
 
-  // Compute realistic, smooth tactical target for each of the 22 players
-  const targets: Record<number, { tx: number; ty: number; sprint: boolean }> = {};
+  // Pre-index paired roles (e.g. 2 strikers / 2 CMs) so partners split channels & never stack on top of each other!
+  const slotPeerIndex = new Map<number, { idx: number; count: number }>();
+  for (const sideArr of [homePlayers, awayPlayers]) {
+    const byRole = new Map<string, BroadcastPlayer[]>();
+    for (const p of sideArr) {
+      const s = getSlotPos(p);
+      let arr = byRole.get(s);
+      if (!arr) { arr = []; byRole.set(s, arr); }
+      arr.push(p);
+    }
+    for (const arr of byRole.values()) {
+      arr.sort((a, b) => (a.base_y ?? a.y) - (b.base_y ?? b.y));
+      arr.forEach((p, idx) => slotPeerIndex.set(p.player_id, { idx, count: arr.length }));
+    }
+  }
+
+  // Compute realistic, dynamic full-pitch tactical target for each of the 22 players
+  const targets: Record<number, { tx: number; ty: number; sprint: boolean; isAway: boolean }> = {};
 
   for (const { p, isAway } of allPlayers) {
     const teamObj = isAway ? st.away : st.home;
@@ -858,12 +878,18 @@ function stepBroadcastSubTick(
     const slot = getSlotPos(p);
     const { bx: baseX, by: baseY } = baseCoords(p, isAway);
     const widthPref = teamObj?.width ?? 1;
+    const pressPref = teamObj?.pressing ?? 1;
+    const mentPref = teamObj?.mentality ?? 0;
     const myDefLine = isAway ? awayDefLineX : homeDefLineX;
     const oppDefLine = isAway ? homeDefLineX : awayDefLineX;
-    // Smooth 0..1 ball progression in this team's attacking direction (eliminates ALL sudden snaps!)
+    const peer = slotPeerIndex.get(p.player_id) || { idx: 0, count: 1 };
+
+    // Smooth 0..1 progression in attacking direction & defensive deepness (0 = opponent in own third, 1 = defending own box!)
     const attProg = isAway ? (100 - bx) / 100 : bx / 100;
-    const midBlend = smoothstep(0.24, 0.58, attProg);
-    const finalThirdBlend = smoothstep(0.55, 0.80, attProg);
+    const defDeepness = isAway ? smoothstep(38, 82, bx) : smoothstep(62, 18, bx);
+    const midBlend = smoothstep(0.22, 0.56, attProg);
+    const finalThirdBlend = smoothstep(0.54, 0.80, attProg);
+    const isCornerOrBoxSiege = !hasBall && (isAway ? bx > 80 : bx < 20);
 
     let tx = baseX;
     let ty = baseY;
@@ -886,9 +912,9 @@ function stepBroadcastSubTick(
         ty = sp.diveTargetY;
         sprint = true;
       } else {
-        const gkPush = smoothstep(0.45, 0.80, attProg) * (hasBall ? 5.5 : 1.5);
-        tx = isAway ? 95.0 - gkPush : 5.0 + gkPush;
-        ty = clamp(50 + (by - 50) * 0.20, 42.5, 57.5);
+        const gkPush = smoothstep(0.42, 0.78, attProg) * (hasBall ? 8.0 : 2.2);
+        tx = isAway ? 95.2 - gkPush : 4.8 + gkPush;
+        ty = clamp(50 + (by - 50) * 0.24, 42, 58);
       }
     } else if (activePhase && activePhase.fromId === p.player_id && (activePhase.kind === 'carry' || activePhase.kind === 'intercept')) {
       tx = activePhase.toX;
@@ -907,82 +933,142 @@ function stepBroadcastSubTick(
       const dx = ownGoalX - bx;
       const dy = 50 - by;
       const len = Math.max(1, Math.hypot(dx, dy));
-      tx = clamp(bx + (dx / len) * 2.8, 7, 93);
-      ty = clamp(by + (dy / len) * 2.4, 7, 93);
+      tx = clamp(bx + (dx / len) * 2.9, 7, 93);
+      ty = clamp(by + (dy / len) * 2.5, 7, 93);
       sprint = true;
     } else if (p.player_id === coverPresserId) {
       const ownGoalX = isAway ? 98 : 2;
-      tx = clamp(bx + (ownGoalX - bx) * 0.16, 12, 88);
-      ty = clamp(by + (baseY > by ? 6.5 : -6.5), 12, 88);
+      tx = clamp(bx + (ownGoalX - bx) * 0.18, 12, 88);
+      ty = clamp(by + (baseY > by ? 7.5 : -7.5), 11, 89);
       sprint = false;
     } else {
-      // Smooth lateral shift toward ball-side while keeping realistic formation spacing
-      const latShift = (by - 50) * (hasBall ? 0.18 : 0.30);
+      // Strong ball-oriented zonal shifting when defending; dynamic width expansion in possession
+      const latShift = (by - 50) * (hasBall ? 0.22 : 0.38);
       const widthScale = hasBall
         ? widthPref === 2
-          ? 1.08
+          ? 1.12
           : widthPref === 0
-          ? 0.88
-          : 1.0
-        : 0.76;
+          ? 0.86
+          : 1.02
+        : lerp(0.76, 0.62, defDeepness);
+
+      const runPhase = (p.player_id * 1.73) % 6.28;
+      const runCycle = isPlaying ? Math.sin(sim.matchTimeSec * 0.34 + runPhase) : 0;
+      const crossCycle = isPlaying ? Math.cos(sim.matchTimeSec * 0.27 + runPhase * 1.3) : 0;
 
       if (isDefender(slot)) {
         if (slot === 'CB') {
-          tx = myDefLine + (baseX - (isAway ? 78 : 22)) * 0.18;
-          ty = 50 + (baseY - 50) * (hasBall ? 0.92 : 0.72) + latShift * 0.85;
+          tx = myDefLine + (baseX - (isAway ? 78 : 22)) * 0.14;
+          // In deep defense, CBs compact tightly inside penalty-box width; in possession, split wide to build out!
+          const cbSpread = hasBall ? lerp(1.12, 0.92, midBlend) : lerp(0.76, 0.56, defDeepness);
+          ty = 50 + (baseY - 50) * cbSpread + latShift * 0.78;
         } else {
-          // Smooth fullback overlap proportional to ball progression & flank alignment (ZERO snapping!)
+          // Dynamic Fullbacks: bomb down the touchline on ball-side overlap; tuck in as inverted rest-defense on weak side!
           const isLeftSide = baseY < 50;
-          const flankFactor = isLeftSide ? smoothstep(68, 28, by) : smoothstep(32, 72, by);
-          const overlapPush = hasBall ? midBlend * (4.5 + 8.5 * flankFactor) : 1.5;
-          tx = clamp(myDefLine + dir * overlapPush, 14, 86);
-          const wideY = isLeftSide ? 12.5 : 87.5;
-          const baseWingY = 50 + (baseY - 50) * (hasBall ? 0.94 : 0.78) + latShift * 0.75;
-          ty = lerp(baseWingY, wideY, hasBall ? midBlend * flankFactor * 0.65 : 0);
+          const onBallFlank = isLeftSide ? smoothstep(66, 26, by) : smoothstep(34, 74, by);
+          if (hasBall) {
+            const overlapPush = midBlend * (8.5 + 17.5 * onBallFlank) + finalThirdBlend * (6.0 * onBallFlank + 2.5);
+            tx = clamp(myDefLine + dir * overlapPush, 14, 88);
+            const touchlineY = isLeftSide ? 10.5 : 89.5;
+            const invertedY = isLeftSide ? 30 : 70;
+            const normalY = 50 + (baseY - 50) * 0.96 + latShift * 0.55;
+            // Overlap goes ultra-wide; weak-side fullback tucks inside slightly to protect transitions!
+            ty = lerp(lerp(normalY, invertedY, finalThirdBlend * 0.38), touchlineY, midBlend * onBallFlank * 0.85);
+          } else {
+            // Defending: drop compactly into the back-4/5 line and tuck weak-side fullback into the box!
+            const defFbPush = lerp(3.5, 0.5, defDeepness) * onBallFlank;
+            tx = clamp(myDefLine + dir * defFbPush, 12, 88);
+            const boxTuckY = isLeftSide ? 24 : 76;
+            const rawDefY = 50 + (baseY - 50) * lerp(0.82, 0.66, defDeepness) + latShift * 0.75;
+            ty = lerp(rawDefY, boxTuckY, defDeepness * (1 - onBallFlank) * 0.45);
+          }
         }
       } else if (isMidfielder(slot)) {
-        // Connected midfield block: bridges defense and attack cleanly (~10-20m ahead of back line)
-        const baseOffset = slot === 'DM' ? 9.5 : slot === 'AM' ? 19.5 : 14.5;
-        const attPull = hasBall ? midBlend * 3.5 : 0;
-        tx = myDefLine + dir * (baseOffset + attPull);
-        // Keep AM in pocket just in front of opponent back line (never offside!)
-        if (hasBall && slot === 'AM') {
-          const pocketLimit = oppDefLine - dir * 3.5;
-          tx = isAway ? Math.max(pocketLimit, tx) : Math.min(pocketLimit, tx);
-        }
-        ty = 50 + (baseY - 50) * widthScale + latShift;
-      } else {
         if (!hasBall) {
-          // Compact defensive shape: forwards sit 18-24m ahead of back line ready to counter
-          const frontDefOffset = slot === 'ST' ? 23 : 18.5;
-          tx = myDefLine + dir * frontDefOffset;
-          ty = 50 + (baseY - 50) * 0.76 + latShift;
-        } else if (slot === 'ST') {
-          // Striker connects with midfield when ball is deep, then stretches opponent's back line as ball advances!
-          const linkUpX = myDefLine + dir * 24;
-          const shoulderX = oppDefLine - dir * 1.4;
-          tx = lerp(linkUpX, shoulderX, smoothstep(0.18, 0.56, attProg));
-          tx = isAway ? clamp(tx, 11, 66) : clamp(tx, 34, 89);
-          ty = clamp(50 + (by - 50) * 0.22 + (baseY - 50) * 0.50, 28, 72);
+          // Compact defending midfield screen: compresses to 7-12m ahead of back line in own third!
+          const baseDefGap = slot === 'DM' ? 7.2 : slot === 'AM' ? 14.5 : 10.5;
+          const compressedGap = lerp(baseDefGap + 3.5, Math.max(5.5, baseDefGap - 2.5), defDeepness);
+          tx = myDefLine + dir * compressedGap;
+          ty = 50 + (baseY - 50) * widthScale + latShift * 0.95;
+        } else if (slot === 'DM') {
+          // Deep-lying playmaker / pivot: connects CBs & final third, shifts laterally to offer safe passing triangle!
+          tx = myDefLine + dir * (10.5 + midBlend * 8.5 + finalThirdBlend * 4.5);
+          ty = clamp(50 + (by - 50) * 0.42 + (baseY - 50) * 0.45, 24, 76);
+        } else if (slot === 'AM') {
+          // #10 roams pockets between opponent lines & makes late box runs!
+          const pocketX = oppDefLine - dir * (4.2 - finalThirdBlend * 2.2);
+          tx = lerp(myDefLine + dir * 21, pocketX, smoothstep(0.20, 0.62, attProg)) + runCycle * 2.8;
+          // Drift toward half-space opposite the ball or central slot
+          const halfSpaceY = by < 50 ? 58 : 42;
+          ty = lerp(50 + (baseY - 50) * widthScale + latShift, halfSpaceY, finalThirdBlend * 0.55) + crossCycle * 3.0;
         } else {
-          // Wingers hold natural width in buildup, then smoothly tuck into half-spaces in the final third!
-          const buildWingX = myDefLine + dir * 20;
-          const finalWingX = oppDefLine - dir * 2.0;
-          tx = lerp(buildWingX, finalWingX, smoothstep(0.22, 0.65, attProg));
-          tx = isAway ? clamp(tx, 12, 68) : clamp(tx, 32, 88);
-          const isLeftWing = baseY < 50;
-          const wideY = isLeftWing ? 13.5 : 86.5;
-          const insideY = isLeftWing ? clamp(26 + latShift * 0.25, 18, 38) : clamp(74 + latShift * 0.25, 62, 82);
-          ty = lerp(wideY, insideY, finalThirdBlend);
+          // Box-to-box CMs: ball-side CM crashes forward into final third / box, partner holds central balance!
+          const isBallSideCm = (baseY < 50 && by < 52) || (baseY >= 50 && by >= 48);
+          const surge = isBallSideCm ? (midBlend * 11 + finalThirdBlend * 10) : (midBlend * 6 + finalThirdBlend * 4);
+          tx = myDefLine + dir * (12.5 + surge) + runCycle * 2.6;
+          const maxBoxX = oppDefLine - dir * (isBallSideCm ? 2.5 : 7.5);
+          tx = isAway ? Math.max(maxBoxX, tx) : Math.min(maxBoxX, tx);
+          ty = 50 + (baseY - 50) * widthScale + latShift * 0.85 + crossCycle * 2.4;
         }
-      }
+      } else {
+        // FORWARDS & WINGERS — TRUE TWO-WAY FOOTBALL!
+        if (!hasBall) {
+          if (slot === 'ST') {
+            // Strikers ACTUALLY DEFEND!
+            // - When opponent builds up deep & pressing >= 1: press opponent's CBs / deep playmaker!
+            // - When defending mid-block or own third: drop back into own half (13-19m ahead of back line) to screen midfield & block the D!
+            // - On corner / deep box siege: drop near own box edge!
+            const isDeeperSt = peer.count >= 2 && ((peer.idx === 0 && by < 50) || (peer.idx === 1 && by >= 50));
+            const pressHighFactor = (1 - defDeepness) * (pressPref === 2 ? 1.0 : pressPref === 1 ? 0.55 : 0.15);
+            const highPressX = clamp(bx - dir * 5.5, 16, 84);
+            const blockGap = isCornerOrBoxSiege
+              ? (isDeeperSt ? 10.5 : 15.5)
+              : lerp(21.5, isDeeperSt ? 12.5 : 16.5, defDeepness) - (pressPref === 0 ? 2.8 : 0);
+            const blockX = myDefLine + dir * blockGap;
+            tx = lerp(blockX, highPressX, pressHighFactor * 0.65);
+            // Keep pair clearly separated horizontally & laterally (never stacked on top of each other!)
+            const stLane = peer.count >= 2 ? (peer.idx === 0 ? -10 : 10) : 0;
+            ty = clamp(50 + stLane + (by - 50) * 0.34, 24, 76);
+            if (defDeepness > 0.55) sprint = true;
+          } else {
+            // Defending Wingers (LW/RW/LM/RM) track ALL THE WAY BACK into a compact 4-4-2 / 4-5-1 bank!
+            const isLeftWing = baseY < 50;
+            const onBallSide = (isLeftWing && by < 50) || (!isLeftWing && by >= 50);
+            const wingDefGap = isCornerOrBoxSiege
+              ? (onBallSide ? 6.0 : 9.0)
+              : lerp(18.5, onBallSide ? 7.5 : 10.5, defDeepness) - (pressPref === 0 ? 2.5 : 0);
+            tx = myDefLine + dir * wingDefGap;
+            const narrowY = isLeftWing ? 22 : 78;
+            ty = lerp(50 + (baseY - 50) * 0.80 + latShift, narrowY + (by - 50) * 0.25, defDeepness * 0.65);
+            if (defDeepness > 0.55 && onBallSide) sprint = true;
+          }
+        } else if (slot === 'ST') {
+          // Attacking Strikers: split channels! In 2-ST systems, one drops into False-9 pocket while partner stretches back line!
+          const dropsDeep = peer.count >= 2 ? peer.idx === 0 : attProg < 0.48;
+          const linkUpX = myDefLine + dir * (22 + midBlend * 6);
+          const shoulderX = oppDefLine - dir * (dropsDeep ? 5.2 - finalThirdBlend * 2.5 : 0.8);
+          tx = lerp(linkUpX, shoulderX, smoothstep(0.16, 0.58, attProg)) + runCycle * 3.2;
+          tx = isAway ? clamp(tx, 9.5, 68) : clamp(tx, 32, 90.5);
 
-      // Subtle, match-time-synced off-ball channel breathing (NO fast artificial buzzing circles!)
-      if (isPlaying) {
-        const phase = (p.player_id * 1.73) % 6.28;
-        const driftAmp = isMidfielder(slot) || isAttacker(slot) ? 0.95 : 0.55;
-        tx += Math.sin(sim.matchTimeSec * 0.22 + phase) * driftAmp;
-        ty += Math.cos(sim.matchTimeSec * 0.18 + phase * 1.3) * driftAmp * 1.1;
+          // Split left/right channels & near-post/far-post runs cleanly!
+          const channelBase =
+            peer.count >= 2
+              ? (peer.idx === 0 ? 37 : 63)
+              : 50 + (by < 50 ? 6 : -6); // Solo ST subtly peels to far-channel for diagonal through-ball!
+          ty = clamp(channelBase + (by - 50) * 0.16 + crossCycle * 4.0, 24, 76);
+        } else {
+          // Attacking Wingers: hold width during buildup, cut into half-space on ball-side, crash far post on weak-side!
+          const isLeftWing = baseY < 50;
+          const onBallSide = (isLeftWing && by < 50) || (!isLeftWing && by >= 50);
+          const buildWingX = myDefLine + dir * (20 + mentPref * 2);
+          const finalWingX = oppDefLine - dir * (onBallSide ? 3.0 : 0.9);
+          tx = lerp(buildWingX, finalWingX, smoothstep(0.20, 0.64, attProg)) + runCycle * 2.8;
+          tx = isAway ? clamp(tx, 10, 70) : clamp(tx, 30, 90);
+          const wideY = isLeftWing ? 12.5 : 87.5;
+          const halfSpaceY = isLeftWing ? 29 : 71;
+          const farPostY = isLeftWing ? 36 : 64;
+          ty = lerp(wideY, onBallSide ? halfSpaceY : farPostY, finalThirdBlend) + crossCycle * 2.2;
+        }
       }
     }
 
@@ -990,28 +1076,37 @@ function stepBroadcastSubTick(
       tx: clamp(tx, 4.5, 95.5),
       ty: clamp(ty, 6, 94),
       sprint,
+      isAway,
     };
   }
 
-  // Gentle spacing repulsion so players keep realistic lanes
+  // Strong target-level spacing repulsion: teammates keep wide passing lanes (6.4u), opponents avoid stacking (3.8u)!
   const ids = allPlayers.map((x) => x.p.player_id);
   for (let i = 0; i < ids.length; i++) {
     const idA = ids[i];
     const tA = targets[idA];
-    if (tA.sprint) continue;
+    const aIsBallActor =
+      (activePhase && (activePhase.fromId === idA || activePhase.toId === idA)) || idA === primaryPresserId;
     for (let j = i + 1; j < ids.length; j++) {
       const idB = ids[j];
       const tB = targets[idB];
+      const bIsBallActor =
+        (activePhase && (activePhase.fromId === idB || activePhase.toId === idB)) || idB === primaryPresserId;
+      const sameTeam = tA.isAway === tB.isAway;
+      const minSep = sameTeam ? 6.4 : 3.8;
       const dx = tA.tx - tB.tx;
       const dy = tA.ty - tB.ty;
       const d = Math.hypot(dx, dy);
-      if (d > 0.01 && d < 4.6) {
-        const push = (4.6 - d) * 0.42;
-        const ux = dx / d;
-        const uy = dy / d;
-        tA.tx = clamp(tA.tx + ux * push, 4.5, 95.5);
-        tA.ty = clamp(tA.ty + uy * push, 6, 94);
-        if (!tB.sprint) {
+      if (d < minSep) {
+        const safeD = Math.max(0.05, d);
+        const ux = d > 0.05 ? dx / safeD : (idA % 2 === 0 ? 0.7 : -0.7);
+        const uy = d > 0.05 ? dy / safeD : (idB % 2 === 0 ? 0.7 : -0.7);
+        const push = (minSep - d) * (sameTeam ? 0.56 : 0.45);
+        if (!aIsBallActor) {
+          tA.tx = clamp(tA.tx + ux * push, 4.5, 95.5);
+          tA.ty = clamp(tA.ty + uy * push, 6, 94);
+        }
+        if (!bIsBallActor) {
           tB.tx = clamp(tB.tx - ux * push, 4.5, 95.5);
           tB.ty = clamp(tB.ty - uy * push, 6, 94);
         }
@@ -1030,13 +1125,13 @@ function stepBroadcastSubTick(
     const dy = tgt.ty - sp.y;
     const dist = Math.hypot(dx, dy);
     const isCarrierNow = sim.ball.carrierId === p.player_id;
-    const maxSpd = isCarrierNow ? 6.2 : tgt.sprint ? 7.8 : 5.0;
-    const desiredSpd = Math.min(maxSpd, dist * 1.85);
+    const maxSpd = isCarrierNow ? 6.4 : tgt.sprint ? 8.2 : 5.6;
+    const desiredSpd = Math.min(maxSpd, dist * 1.95);
     const dvx = dist > 0.02 ? (dx / dist) * desiredSpd : 0;
     const dvy = dist > 0.02 ? (dy / dist) * desiredSpd : 0;
 
     // Critically damped steering blend (silky inertia, zero jerky snaps!)
-    const blend = 1 - Math.exp(-5.4 * Math.min(0.4, effDt));
+    const blend = 1 - Math.exp(-5.8 * Math.min(0.4, effDt));
     sp.vx += (dvx - sp.vx) * blend;
     sp.vy += (dvy - sp.vy) * blend;
 
@@ -1050,6 +1145,39 @@ function stepBroadcastSubTick(
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     sp.angle += diff * Math.min(1, dtRealSub * 10);
+  }
+
+  // Post-integration soft collision separation so player discs NEVER visually stack on top of each other!
+  for (let i = 0; i < allPlayers.length; i++) {
+    const a = allPlayers[i];
+    const spA = sim.players[a.p.player_id];
+    if (!spA) continue;
+    for (let j = i + 1; j < allPlayers.length; j++) {
+      const b = allPlayers[j];
+      const spB = sim.players[b.p.player_id];
+      if (!spB) continue;
+      const sameTeam = a.isAway === b.isAway;
+      const minBody = sameTeam ? 3.8 : 2.8;
+      const dx = spA.x - spB.x;
+      const dy = spA.y - spB.y;
+      const d = Math.hypot(dx, dy);
+      if (d < minBody) {
+        const safeD = Math.max(0.05, d);
+        const ux = d > 0.05 ? dx / safeD : 0.7;
+        const uy = d > 0.05 ? dy / safeD : 0.7;
+        const sep = (minBody - d) * 0.35;
+        const aCarry = sim.ball.carrierId === a.p.player_id;
+        const bCarry = sim.ball.carrierId === b.p.player_id;
+        if (!aCarry) {
+          spA.x = clamp(spA.x + ux * sep, 3.5, 96.5);
+          spA.y = clamp(spA.y + uy * sep, 5, 95);
+        }
+        if (!bCarry) {
+          spB.x = clamp(spB.x - ux * sep, 3.5, 96.5);
+          spB.y = clamp(spB.y - uy * sep, 5, 95);
+        }
+      }
+    }
   }
 }
 
@@ -1070,8 +1198,9 @@ export function stepBroadcastSimulation(
     ...awayPlayers.map((p) => ({ p, isAway: true })),
   ];
 
-  // Rebuild script whenever engine advances to a new minute
-  if (sim.lastScriptMinute !== Number(st.minute ?? 0) && !st.halftime && !st.finished) {
+  // Rebuild script whenever engine advances to a new tick (including stoppage minutes 45+1, 90+3!)
+  const curTickKey = Number(st.total_ticks ?? st.minute ?? 0);
+  if (sim.lastScriptMinute !== curTickKey && !st.halftime && !st.finished) {
     buildMinuteChoreography(st, sim);
   }
 

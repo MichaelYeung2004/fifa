@@ -1,5 +1,6 @@
 import { FORMATIONS, posFit } from './formations';
 import {
+  AiCareerMemory,
   computeTacticalMatchupMod,
   selectRlInMatchAction,
   scoreFormationFit,
@@ -307,9 +308,23 @@ export class LiveMatchSession {
   opp_scouted_formation = '';
   opp_surprise_note = '';
   opp_surprise_switched = false;
+  career_memory?: AiCareerMemory;
+  player_history_setup?: TacticalSetup;
+  kickoff_setup: { home: TacticalSetup; away: TacticalSetup };
+  kickoff_ovr: { home: number; away: number };
+  rl_decision_trace: {
+    home: Array<{ stateKey: string; action: InMatchActionId; xgAt: number; gdAt: number }>;
+    away: Array<{ stateKey: string; action: InMatchActionId; xgAt: number; gdAt: number }>;
+  } = { home: [], away: [] };
   match_form_h = 0;
   match_form_a = 0;
   minute = 0;
+  total_ticks = 0;
+  stoppage_added = 0;
+  stoppage_elapsed = 0;
+  half_stoppage_score = 0;
+  ht_done = false;
+  et1_done = false;
   finished = false;
   halftime_paused = false;
   committed = false;
@@ -355,11 +370,22 @@ export class LiveMatchSession {
     this.is_knockout = is_knockout;
     this.ai_coach_both = ai_coach_both;
     if (aggregate_before) this.aggregate_before = aggregate_before;
+    this.kickoff_setup = {
+      home: { formation: home.formation, mentality: home.mentality, pressing: home.pressing, tempo: home.tempo, width: home.width },
+      away: { formation: away.formation, mentality: away.mentality, pressing: away.pressing, tempo: away.tempo, width: away.width },
+    };
+    const avgStOvr = (t: TeamMatchState) =>
+      t.starters.length ? t.starters.reduce((s, p) => s + p.ovr, 0) / t.starters.length : 72;
+    this.kickoff_ovr = { home: avgStOvr(home), away: avgStOvr(away) };
     // Matchday tactical/form variance in [-1.6, +1.6] so super-teams have realistic occasional off-days
     this.match_form_h = (Math.random() + Math.random() - 1) * 1.6;
     this.match_form_a = (Math.random() + Math.random() - 1) * 1.6;
     this.last_event_text = `双方球员已在球场就位，点击「开球」吹响本场开场哨！（${home.club_name} vs ${away.club_name}）`;
-    this.events.push({ minute: 0, type: 'kickoff', side: 'home', text: this.last_event_text });
+    this.events.push({ minute: 0, minute_label: `0'`, type: 'kickoff', side: 'home', text: this.last_event_text });
+  }
+
+  getMinuteLabel(): string {
+    return this.stoppage_elapsed > 0 ? `${this.minute}+${this.stoppage_elapsed}'` : `${this.minute}'`;
   }
 
   private pickPlayer(players: PitchPlayer[], roleW: Record<string, number>, stat: keyof PitchPlayer, statPow = 1, statFloor = 0): PitchPlayer {
@@ -571,13 +597,26 @@ export class LiveMatchSession {
     }
     team.last_ai_eval_min = this.minute;
 
-    const defaultAction = selectRlInMatchAction(this.minute, this.extra_time, diff, myReds, oppReds);
+    const defaultAction = selectRlInMatchAction(
+      this.minute,
+      this.extra_time,
+      diff,
+      myReds,
+      oppReds,
+      this.career_memory
+    );
     const phaseKey = this.extra_time || this.minute > 90 ? 'et' : this.minute >= 80 ? 'crunch' : this.minute >= 65 ? 'late' : 'mid';
     const diffKey = diff <= -2 ? 'trail_2plus' : diff === -1 ? 'trail_1' : diff === 0 ? 'level' : diff === 1 ? 'lead_1' : 'lead_2plus';
     const manKey = myReds > oppReds ? 'down_men' : oppReds > myReds ? 'up_men' : 'even_men';
     const stateKey = `${phaseKey}|${diffKey}|${manKey}`;
     const overrideFn = this.rl_action_override?.[side];
     const action: InMatchActionId = overrideFn ? overrideFn(stateKey, defaultAction) : defaultAction;
+    this.rl_decision_trace[side].push({
+      stateKey,
+      action,
+      xgAt: team.xg - opp.xg,
+      gdAt: team.goals - opp.goals,
+    });
 
     const oppThreeAtb = opp.formation === '3-5-2' || opp.formation === '3-4-2-1' || opp.formation === '5-3-2';
     // Choose best formation from candidate list for active players
@@ -723,6 +762,7 @@ export class LiveMatchSession {
       team.starters = reassigned.filter(Boolean);
       this.events.push({
         minute: this.minute,
+        minute_label: this.getMinuteLabel(),
         type: 'tactic',
         side,
         text: `${team.club_name} 临场变阵为 ${formation}（${MENTALITY_LABELS[team.mentality]}）！`,
@@ -760,7 +800,7 @@ export class LiveMatchSession {
     if (key === 'berate' && diff > 0) {
       positiveNote = '球队领先时遭遇严厉训斥，部分球员显得有些困惑和不满。';
     }
-    this.events.push({ minute: this.minute, type: 'shout', side, text: `【场边喊话·${label}】${positiveNote}` });
+    this.events.push({ minute: this.minute, minute_label: this.getMinuteLabel(), type: 'shout', side, text: `【场边喊话·${label}】${positiveNote}` });
   }
 
   makeSubstitution(side: 'home' | 'away', outPid: number, inPid: number): boolean {
@@ -804,8 +844,10 @@ export class LiveMatchSession {
     team.subbed_out.push(outP);
     team.starters[outIdx] = newP;
     team.subs_used += 1;
+    this.half_stoppage_score += 0.36;
     this.events.push({
       minute: this.minute,
+      minute_label: this.getMinuteLabel(),
       type: 'sub',
       side,
       text: `【换人】${team.club_name}：${newP.name} 替补登场，换下 ${outP.name}。`,
@@ -815,12 +857,24 @@ export class LiveMatchSession {
 
   stepMinute(): any {
     if (this.finished) return this.getState();
-    this.minute += 1;
+    if (this.halftime_paused) this.halftime_paused = false;
 
-    if (this.minute === 1 && this.opp_surprise_note) {
+    if (this.stoppage_added > 0 && this.stoppage_elapsed < this.stoppage_added) {
+      this.stoppage_elapsed += 1;
+      this.total_ticks += 1;
+    } else {
+      this.stoppage_added = 0;
+      this.stoppage_elapsed = 0;
+      this.minute += 1;
+      this.total_ticks += 1;
+    }
+    const minLbl = this.getMinuteLabel();
+
+    if (this.minute === 1 && this.stoppage_elapsed === 0 && this.opp_surprise_note) {
       const oppSide: 'home' | 'away' = this.player_side === 'home' ? 'away' : 'home';
       this.events.push({
         minute: 1,
+        minute_label: `1'`,
         type: 'tactic',
         side: oppSide,
         text: this.opp_surprise_note,
@@ -861,8 +915,10 @@ export class LiveMatchSession {
               p.injured_days_added = 7 + Math.floor(Math.random() * 18);
               p.morale = Math.max(25, p.morale - 6);
               const reasonTxt = p.stamina < 56 ? '体能透支导致肌肉拉伤' : '拼抢中意外受伤';
+              this.half_stoppage_score += 1.0;
               this.events.push({
                 minute: this.minute,
+                minute_label: minLbl,
                 type: 'injury',
                 side,
                 text: `【伤病】${team.club_name} 的 ${p.name} ${reasonTxt}，预计缺阵 ${p.injured_days_added} 天。`,
@@ -884,21 +940,6 @@ export class LiveMatchSession {
           }
         }
       }
-    }
-
-    if (this.minute === 45 && !this.halftime_paused) {
-      this.halftime_paused = true;
-      this.ball_x = 50;
-      this.ball_y = 50;
-      this.last_event_type = 'halftime';
-      this.last_event_text = `半场结束！${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`;
-      this.events.push({ minute: 45, type: 'halftime', side: 'neutral', text: this.last_event_text });
-      for (const team of [this.home, this.away]) {
-        team.starters.forEach((p) => {
-          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 5.5);
-        });
-      }
-      return this.getState();
     }
 
     let [hAtt, hMid, hDef, hGk] = strengthProfile(this.home, this.away, this.minute);
@@ -948,8 +989,9 @@ export class LiveMatchSession {
     const lgMult = getLeagueGoalMult(this.competition);
     const tempoBoost = 1 + (attTeam.tempo - 1) * 0.05 + attTeam.mentality * 0.035;
     const edge = Math.max(-12, Math.min(12, attStr - defStr));
-    const chanceProb = Math.max(0.16, Math.min(0.34, (0.244 + edge * 0.0032) * tempoBoost * Math.sqrt(lgMult)));
-    const foulProb = 0.042 + defTeam.pressing * 0.011;
+    // Scaled by 90/95.5 to preserve exact real-world goals/game with realistic injury time ticks included
+    const chanceProb = Math.max(0.15, Math.min(0.32, (0.230 + edge * 0.0030) * tempoBoost * Math.sqrt(lgMult)));
+    const foulProb = 0.040 + defTeam.pressing * 0.010;
 
     const roll = Math.random();
     let eventType = 'buildup';
@@ -1006,10 +1048,12 @@ export class LiveMatchSession {
           this.ball_x = attackDir > 0 ? 97.5 : 2.5;
           this.ball_y = playGoalY;
           eventType = 'goal';
+          this.half_stoppage_score += 0.45;
           const assistTxt = hasAssist ? `（${assister.name} 送出精准助攻）` : '';
-          eventText = `【进球】第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}，比分 ${this.home.goals}-${this.away.goals}！`;
+          eventText = `【进球】第 ${minLbl.replace("'", '')} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}，比分 ${this.home.goals}-${this.away.goals}！`;
           this.goal_scorers.push({
             minute: this.minute,
+            minute_label: minLbl,
             side: this.poss_side,
             club_id: attTeam.club_id,
             player_id: shooter.player_id,
@@ -1049,15 +1093,18 @@ export class LiveMatchSession {
         if (fouler.yellow >= 2) {
           fouler.red = 1;
           fouler.rating = Math.max(3.5, fouler.rating - 1.2);
+          this.half_stoppage_score += 0.80;
           eventType = 'red';
           eventText = `【红牌】两黄变一红，${defTeam.club_name} 的 ${fouler.name} 被罚出场。`;
         } else {
+          this.half_stoppage_score += 0.16;
           eventType = 'yellow';
           eventText = `【黄牌】${defTeam.club_name} 的 ${fouler.name} 战术犯规，吃到黄牌。`;
         }
       } else if (cr < 0.265) {
         fouler.red = 1;
         fouler.rating = Math.max(3.5, fouler.rating - 1.5);
+        this.half_stoppage_score += 0.85;
         eventType = 'red';
         eventText = `【直红】严重犯规，主裁判直接向 ${defTeam.club_name} 的 ${fouler.name} 出示红牌。`;
       } else {
@@ -1085,37 +1132,132 @@ export class LiveMatchSession {
     if (eventText) {
       this.last_event_text = eventText;
       this.last_event_type = eventType;
-      this.events.push({ minute: this.minute, type: eventType, side: this.poss_side, text: eventText });
+      this.events.push({ minute: this.minute, minute_label: minLbl, type: eventType, side: this.poss_side, text: eventText });
     } else {
       // Clear transient event type (e.g. 'goal') on quiet buildup minutes so notifications never repeat!
       this.last_event_type = 'buildup';
     }
 
+    // Authentic FIFA Stoppage Time & Half/Full-Time Transitions
     const tied = this.home.goals + this.aggregate_before.home === this.away.goals + this.aggregate_before.away;
-    if (this.minute === 90 && this.is_knockout && tied) {
-      this.extra_time = true;
-      // FIFA rule: +1 extra substitution in Extra Time (max 6) & brief pre-ET breather
-      this.home.max_subs = Math.max(this.home.max_subs, 6);
-      this.away.max_subs = Math.max(this.away.max_subs, 6);
-      for (const team of [this.home, this.away]) {
-        team.starters.forEach((p) => {
-          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 4.0);
-        });
+
+    // 1. End of 1st Half (45' -> 1-5 min stoppage -> Halftime!)
+    if (this.minute === 45 && !this.ht_done) {
+      if (this.stoppage_added === 0) {
+        const added = Math.max(1, Math.min(5, Math.round(1 + this.half_stoppage_score + Math.random() * 1.15)));
+        this.stoppage_added = added;
+        this.stoppage_elapsed = 0;
+        const msg = `【伤停补时】第四官员举牌示意：上半场伤停补时 ${added} 分钟。`;
+        this.events.push({ minute: 45, minute_label: `45'`, type: 'stoppage', side: 'neutral', text: msg });
+        if (this.last_event_type === 'buildup') this.last_event_text = msg;
+      } else if (this.stoppage_elapsed >= this.stoppage_added) {
+        this.ht_done = true;
+        this.halftime_paused = true;
+        this.half_stoppage_score = 0;
+        this.stoppage_added = 0;
+        this.stoppage_elapsed = 0;
+        this.ball_x = 50;
+        this.ball_y = 50;
+        this.last_event_type = 'halftime';
+        this.last_event_text = `半场结束！${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`;
+        this.events.push({ minute: 45, minute_label: minLbl, type: 'halftime', side: 'neutral', text: this.last_event_text });
+        for (const team of [this.home, this.away]) {
+          team.starters.forEach((p) => {
+            if (p.red === 0) p.stamina = Math.min(100, p.stamina + 5.5);
+          });
+        }
       }
-      this.last_event_type = 'extra_time';
-      this.events.push({ minute: 90, type: 'extra_time', side: 'neutral', text: '【加时赛】90分钟晋级比分战平，进入30分钟加时赛（双方各获1个额外换人名额）。' });
-      this.last_event_text = this.events[this.events.length - 1].text;
-    } else if (this.minute === 105 && this.extra_time) {
-      for (const team of [this.home, this.away]) {
-        team.starters.forEach((p) => {
-          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 3.0);
-        });
-      }
-      this.last_event_type = 'et_halftime';
-      this.events.push({ minute: 105, type: 'extra_time', side: 'neutral', text: `【加时半场】加时赛上半场结束，当前比分 ${this.home.goals}-${this.away.goals}，双方交换场地。` });
-      this.last_event_text = this.events[this.events.length - 1].text;
+      return this.getState();
     }
-    if (this.minute >= (this.extra_time ? 120 : 90)) {
+
+    // 2. End of 2nd Half (90' -> 2-8 min stoppage -> Extra Time or Full Time!)
+    if (this.minute === 90 && !this.extra_time) {
+      if (this.stoppage_added === 0) {
+        const added = Math.max(2, Math.min(8, Math.round(2 + this.half_stoppage_score + Math.random() * 1.45)));
+        this.stoppage_added = added;
+        this.stoppage_elapsed = 0;
+        const msg = `【伤停补时】第四官员举牌示意：下半场伤停补时 ${added} 分钟。`;
+        this.events.push({ minute: 90, minute_label: `90'`, type: 'stoppage', side: 'neutral', text: msg });
+        if (this.last_event_type === 'buildup') this.last_event_text = msg;
+        return this.getState();
+      }
+      if (this.stoppage_elapsed < this.stoppage_added) {
+        return this.getState();
+      }
+      // 2nd half stoppage complete!
+      this.half_stoppage_score = 0;
+      this.stoppage_added = 0;
+      this.stoppage_elapsed = 0;
+      if (this.is_knockout && tied) {
+        this.extra_time = true;
+        this.home.max_subs = Math.max(this.home.max_subs, 6);
+        this.away.max_subs = Math.max(this.away.max_subs, 6);
+        for (const team of [this.home, this.away]) {
+          team.starters.forEach((p) => {
+            if (p.red === 0) p.stamina = Math.min(100, p.stamina + 4.0);
+          });
+        }
+        this.last_event_type = 'extra_time';
+        this.events.push({ minute: 90, minute_label: minLbl, type: 'extra_time', side: 'neutral', text: '【加时赛】90分钟晋级比分战平，进入30分钟加时赛（双方各获1个额外换人名额）。' });
+        this.last_event_text = this.events[this.events.length - 1].text;
+        return this.getState();
+      }
+      this.events.push({
+        minute: 90,
+        minute_label: minLbl,
+        type: 'fulltime',
+        side: 'neutral',
+        text: `【终场】全场比赛结束，${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
+      });
+      this.finished = true;
+      this.last_event_type = 'fulltime';
+      this.last_event_text = this.events[this.events.length - 1].text;
+      return this.getState();
+    }
+
+    // 3. Extra Time 1st Half (105' -> 1-2 min stoppage -> ET Halftime!)
+    if (this.minute === 105 && this.extra_time && !this.et1_done) {
+      if (this.stoppage_added === 0) {
+        const added = Math.max(1, Math.min(2, Math.round(1 + this.half_stoppage_score * 0.6 + Math.random() * 0.6)));
+        this.stoppage_added = added;
+        this.stoppage_elapsed = 0;
+        const msg = `【伤停补时】加时赛上半场补时 ${added} 分钟。`;
+        this.events.push({ minute: 105, minute_label: `105'`, type: 'stoppage', side: 'neutral', text: msg });
+        if (this.last_event_type === 'buildup') this.last_event_text = msg;
+      } else if (this.stoppage_elapsed >= this.stoppage_added) {
+        this.et1_done = true;
+        this.half_stoppage_score = 0;
+        this.stoppage_added = 0;
+        this.stoppage_elapsed = 0;
+        for (const team of [this.home, this.away]) {
+          team.starters.forEach((p) => {
+            if (p.red === 0) p.stamina = Math.min(100, p.stamina + 3.0);
+          });
+        }
+        this.last_event_type = 'et_halftime';
+        this.events.push({ minute: 105, minute_label: minLbl, type: 'extra_time', side: 'neutral', text: `【加时半场】加时赛上半场结束，当前比分 ${this.home.goals}-${this.away.goals}，双方交换场地。` });
+        this.last_event_text = this.events[this.events.length - 1].text;
+      }
+      return this.getState();
+    }
+
+    // 4. Extra Time 2nd Half (120' -> 1-3 min stoppage -> Penalties or Full Time!)
+    if (this.minute >= 120 && this.extra_time) {
+      if (this.stoppage_added === 0) {
+        const added = Math.max(1, Math.min(3, Math.round(1 + this.half_stoppage_score * 0.75 + Math.random() * 0.9)));
+        this.stoppage_added = added;
+        this.stoppage_elapsed = 0;
+        const msg = `【伤停补时】加时赛下半场补时 ${added} 分钟。`;
+        this.events.push({ minute: 120, minute_label: `120'`, type: 'stoppage', side: 'neutral', text: msg });
+        if (this.last_event_type === 'buildup') this.last_event_text = msg;
+        return this.getState();
+      }
+      if (this.stoppage_elapsed < this.stoppage_added) {
+        return this.getState();
+      }
+      this.half_stoppage_score = 0;
+      this.stoppage_added = 0;
+      this.stoppage_elapsed = 0;
       if (this.is_knockout && tied) {
         let hp = 3 + Math.floor(Math.random() * 3);
         let ap = 3 + Math.floor(Math.random() * 3);
@@ -1123,21 +1265,22 @@ export class LiveMatchSession {
           hp += Math.random() < 0.5 ? 1 : 0;
           ap += Math.random() < 0.5 ? 1 : 0;
         }
-        // Keep regular-time score exact (always matches goal_scorers count!) and store penalty shootout separately
         this.penalties = { home: hp, away: ap };
         const wn = hp > ap ? this.home.club_name : this.away.club_name;
         this.events.push({
-          minute: this.minute,
+          minute: 120,
+          minute_label: minLbl,
           type: 'fulltime',
           side: 'neutral',
           text: `【点球大战】加时赛后晋级比分仍战平，本场 ${this.home.goals}-${this.away.goals}，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
         });
       } else {
         this.events.push({
-          minute: this.minute,
+          minute: 120,
+          minute_label: minLbl,
           type: 'fulltime',
           side: 'neutral',
-          text: `【终场】全场比赛结束，${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
+          text: `【终场】加时赛结束，${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
         });
       }
       this.finished = true;
@@ -1208,6 +1351,10 @@ export class LiveMatchSession {
       leg: this.leg,
       round_label: this.round_label,
       minute: this.minute,
+      total_ticks: this.total_ticks,
+      stoppage_added: this.stoppage_added,
+      stoppage_elapsed: this.stoppage_elapsed,
+      clock_label: this.getMinuteLabel(),
       finished: this.finished,
       halftime: this.minute === 45 && this.halftime_paused,
       player_side: this.player_side,

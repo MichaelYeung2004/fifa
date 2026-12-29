@@ -86,7 +86,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts' | 'opponent'>('opponent');
   const [selectedOut, setSelectedOut] = useState<number | null>(null);
   const [goalBanner, setGoalBanner] = useState<{
-    minute: number;
+    minute: number | string;
     scorer: string;
     assister: string;
     club: string;
@@ -113,9 +113,25 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     speedRef.current = speed;
   }, [speed]);
 
-  const syncClockDom = (sec: number) => {
+  const formatLiveBroadcastClock = (sec: number, st?: any): string => {
+    const s = st || targetRef.current;
+    const subSec = Math.max(0, Math.min(59, Math.floor(sec) % 60));
+    const secStr = String(subSec).padStart(2, '0');
+    if (s && s.stoppage_added > 0) {
+      return `${s.minute}+${s.stoppage_elapsed}:${secStr}`;
+    }
+    if (s) {
+      if (s.halftime) return '45:00';
+      if (s.finished) return `${s.minute}:00`;
+      const baseMin = Math.max(0, Math.min(s.extra_time ? 120 : 90, s.minute || 0));
+      return `${String(baseMin).padStart(2, '0')}:${secStr}`;
+    }
+    return formatMatchClock(sec);
+  };
+
+  const syncClockDom = (sec: number, st?: any) => {
     if (clockSpanRef.current) {
-      clockSpanRef.current.textContent = formatMatchClock(sec);
+      clockSpanRef.current.textContent = formatLiveBroadcastClock(sec, st);
     }
   };
 
@@ -127,8 +143,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       targetRef.current = s;
       setPreview(pv);
       shownGoalCountRef.current = Array.isArray(s.goal_scorers) ? s.goal_scorers.length : 0;
-      matchSecRef.current = (s.minute || 0) * 60;
-      syncClockDom(matchSecRef.current);
+      matchSecRef.current = (s.total_ticks ?? s.minute ?? 0) * 60;
+      syncClockDom(matchSecRef.current, s);
       buildMinuteChoreography(s, simRef.current);
       if (s.minute > 0) setCoachTab('tactics');
     });
@@ -151,7 +167,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         const latestGoal = scorersList[scorersList.length - 1];
         const clubName = latestGoal.side === 'home' ? next.home?.club_name : next.away?.club_name;
         setGoalBanner({
-          minute: latestGoal.minute,
+          minute: latestGoal.minute_label ? String(latestGoal.minute_label).replace("'", '') : latestGoal.minute,
           scorer: latestGoal.player_name || '',
           assister: latestGoal.assister_name || '',
           club: clubName || '',
@@ -162,13 +178,15 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         goalBannerTimerRef.current = window.setTimeout(() => setGoalBanner(null), dur);
       }
       if (next.halftime) {
-        matchSecRef.current = 45 * 60;
-        syncClockDom(45 * 60);
+        matchSecRef.current = (next.total_ticks ?? 45) * 60;
+        syncClockDom(matchSecRef.current, next);
         setPlaying(false);
       } else if (next.finished) {
-        matchSecRef.current = next.minute * 60;
-        syncClockDom(next.minute * 60);
+        matchSecRef.current = (next.total_ticks ?? next.minute) * 60;
+        syncClockDom(matchSecRef.current, next);
         setPlaying(false);
+      } else {
+        syncClockDom(matchSecRef.current, next);
       }
     } finally {
       steppingRef.current = false;
@@ -192,23 +210,20 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         const matchDtSec = isLive ? dtReal * 4 * speedRef.current : 0;
 
         if (isLive) {
-          const curMin = st.minute || 0;
-          const leadMins = speedRef.current >= 32 ? 2 : 1;
-          const maxAhead = Math.min((st.extra_time ? 120 : 90) * 60, (curMin + leadMins) * 60 + 8);
+          const curTick = st.total_ticks ?? st.minute ?? 0;
+          const inStoppageOrBoundary = st.stoppage_added > 0 || st.minute === 44 || st.minute === 45 || st.minute === 89 || st.minute === 90 || st.minute === 104 || st.minute === 105 || st.minute === 119 || st.minute === 120;
+          const leadTicks = speedRef.current >= 32 && !inStoppageOrBoundary ? 2 : 1;
+          const maxAhead = (curTick + leadTicks) * 60 + 8;
           matchSecRef.current = Math.min(maxAhead, matchSecRef.current + matchDtSec);
-          const desiredMin = Math.min(st.extra_time ? 120 : 90, Math.floor(matchSecRef.current / 60));
-          if (desiredMin > curMin && !steppingRef.current) {
-            // Clamp strictly at halftime (45') so 32x/64x still pauses cleanly for team talks & subs
-            const delta =
-              curMin < 45 && desiredMin >= 45
-                ? 45 - curMin
-                : Math.min(2, desiredMin - curMin);
+          const desiredTick = Math.floor(matchSecRef.current / 60);
+          if (desiredTick > curTick && !steppingRef.current) {
+            const delta = inStoppageOrBoundary ? 1 : Math.min(2, desiredTick - curTick);
             void stepMinutes(delta);
           }
           // Direct DOM text update (zero React re-renders during 60fps canvas animation!)
           if (now - lastClockSync > 60) {
             lastClockSync = now;
-            syncClockDom(matchSecRef.current);
+            syncClockDom(matchSecRef.current, st);
           }
         }
 
@@ -234,8 +249,9 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     }
     if (state.halftime) {
       await stepMinutes(1);
-      matchSecRef.current = 46 * 60;
-      syncClockDom(46 * 60);
+      const nextTick = (targetRef.current?.total_ticks ?? 46);
+      matchSecRef.current = nextTick * 60;
+      syncClockDom(matchSecRef.current, targetRef.current);
       setPlaying(true);
       return;
     }
@@ -253,8 +269,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     shownGoalCountRef.current = Array.isArray(fin.goal_scorers) ? fin.goal_scorers.length : 0;
     setState(fin);
     targetRef.current = fin;
-    matchSecRef.current = fin.minute * 60;
-    syncClockDom(fin.minute * 60);
+    matchSecRef.current = (fin.total_ticks ?? fin.minute) * 60;
+    syncClockDom(matchSecRef.current, fin);
   };
 
   const handleCommitAndReturn = async () => {
@@ -369,7 +385,12 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
               {playing && !state.finished && !state.halftime && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               )}
-              <span ref={clockSpanRef}>{state.finished ? formatMatchClock(state.minute * 60) : state.halftime ? '45:00' : formatMatchClock(matchSecRef.current)}</span>
+              <span ref={clockSpanRef}>{formatLiveBroadcastClock(matchSecRef.current, state)}</span>
+              {state.stoppage_added > 0 && !state.finished && !state.halftime && (
+                <span className="px-1.5 py-0.2 rounded bg-emerald-500/90 text-[10px] font-black text-slate-950 leading-tight">
+                  +{state.stoppage_added}'
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -463,14 +484,14 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 {homeScorers.map((g: any, idx: number) => (
                   <span key={idx} className="inline-flex items-center gap-1 font-medium">
                     <span className="font-semibold text-slate-800">{shortPlayerName(g.player_name)}</span>
-                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute}'</span>
+                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute_label || `${g.minute}'`}</span>
                   </span>
                 ))}
               </div>
               <div className="flex flex-wrap justify-start gap-x-3 gap-y-1 text-slate-600">
                 {awayScorers.map((g: any, idx: number) => (
                   <span key={idx} className="inline-flex items-center gap-1 font-medium">
-                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute}'</span>
+                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute_label || `${g.minute}'`}</span>
                     <span className="font-semibold text-slate-800">{shortPlayerName(g.player_name)}</span>
                   </span>
                 ))}
@@ -645,7 +666,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 <span className="leading-snug break-words">{state.last_event_text}</span>
               </div>
               <span className="font-mono text-[11px] font-bold text-slate-400 shrink-0 tabular-nums">
-                {state.minute}'
+                {state.clock_label || `${state.minute}'`}
               </span>
             </div>
           </div>
@@ -1006,6 +1027,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   className={`p-2.5 rounded-xl text-xs border-l-3 border border-slate-100 leading-relaxed flex items-start gap-2 ${
                     ev.type === 'goal'
                       ? 'bg-amber-50/90 border-l-amber-500 border-amber-200 text-amber-950 font-bold'
+                      : ev.type === 'stoppage'
+                      ? 'bg-indigo-50/80 border-l-indigo-500 border-indigo-200 text-indigo-950 font-semibold'
                       : ev.type === 'red' || ev.type === 'yellow'
                       ? 'bg-rose-50/80 border-l-rose-500 border-rose-200 text-rose-900 font-semibold'
                       : ev.type === 'sub' || ev.type === 'shout' || ev.type === 'tactic'
@@ -1014,7 +1037,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   }`}
                 >
                   <span className="px-1.5 py-0.5 rounded bg-white/90 border border-slate-200/70 font-mono font-bold text-[10px] text-slate-500 shrink-0 tabular-nums">
-                    {ev.minute}'
+                    {ev.minute_label || `${ev.minute}'`}
                   </span>
                   <span className="min-w-0 break-words">{ev.text}</span>
                 </div>

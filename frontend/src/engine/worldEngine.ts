@@ -20,10 +20,13 @@ import { LiveMatchSession, MENTALITY_LABELS, buildTeamMatchState, quickSimulateM
 import {
   calcTacticalStyleAffinity,
   computeTacticalMatchupMod,
+  ensureAiCareerMemory,
   findClubFormationNeed,
   getClubScoutedSetup,
   prepareAiMatchPlan,
+  updateAiCareerMemoryFromMatch,
 } from './aiTacticsBrain';
+import { reportMatchAiExperience } from './aiCloudEvolution';
 import {
   deleteCloudSave,
   downloadCloudSave,
@@ -276,8 +279,11 @@ function ensurePromotedClubSquad(save: any, clubId: number, season: number): voi
   const club = save.clubs[String(clubId)];
   const nat = club?.country || '英格兰';
   const needed = 18 - active.length;
+  const clubRep = Number(club?.reputation || 70);
+  const targetMaxOvr = Math.max(70, Math.min(82, Math.round(clubRep - 2)));
+  const targetMinOvr = Math.max(58, targetMaxOvr - 10);
   const freeAgents = (save.players || [])
-    .filter((p: any) => p.club_id === 0 && !p.retired && !p.is_youth && p.ovr >= 58 && p.ovr <= 70)
+    .filter((p: any) => p.club_id === 0 && !p.retired && !p.is_youth && p.ovr >= targetMinOvr && p.ovr <= targetMaxOvr)
     .sort((a: any, b: any) => b.ovr - a.ovr);
 
   let added = 0;
@@ -295,7 +301,8 @@ function ensurePromotedClubSquad(save: any, clubId: number, season: number): voi
         continue;
       }
       maxPid++;
-      const ovr = 62 + (maxPid % 6);
+      const fillBase = Math.max(62, Math.min(77, Math.round(clubRep - 6)));
+      const ovr = fillBase + (maxPid % 6);
       const pObj: any = {
         player_id: maxPid,
         name: `${club?.name?.slice(0, 2) || '梯队'}青训${maxPid % 99}`,
@@ -8714,7 +8721,8 @@ export const localApi = {
     const myBaseOvr = myBaseXi.length ? myBaseXi.reduce((s: number, p: any) => s + p.ovr, 0) / myBaseXi.length : 72;
     const oppBaseOvr = oppBaseXi.length ? oppBaseXi.reduce((s: number, p: any) => s + p.ovr, 0) / oppBaseXi.length : 72;
 
-    // 1. Prepare Smart RL Match Plan for Opponent AI (counter-tactics + schedule rotation + occasional surprise switch!)
+    // 1. Prepare Smart RL Match Plan for Opponent AI (counter-tactics + career adaptation + schedule rotation!)
+    const careerMem = ensureAiCareerMemory(save);
     const oppDaysNext = getDaysToNextClubMatch(save, oppClubId, m.match_date, m.match_id);
     const oppPlan = prepareAiMatchPlan({
       mySquad: oppSquadAll,
@@ -8728,6 +8736,8 @@ export const localApi = {
       isKnockout: Boolean(m.is_knockout),
       daysToNextMatch: oppDaysNext,
       respectUserFormation: false,
+      careerMemory: careerMem,
+      isVsHumanPlayer: true,
     });
     const oppLineup = aiAutoManageLineup(save, oppClubId, {
       formationOverride: oppPlan.setup.formation,
@@ -8781,6 +8791,8 @@ export const localApi = {
       m.round_label || ''
     );
     sess.opp_scouted_formation = oppHistoricalScout.setup.formation;
+    sess.career_memory = careerMem;
+    sess.player_history_setup = myHistoricalScout.setup;
     if (oppLineup.formation !== oppHistoricalScout.setup.formation) {
       sess.opp_surprise_switched = true;
       sess.opp_surprise_note = `【赛前变阵】${oppClubObj.name} 出人意料放弃近期常用的 ${oppHistoricalScout.setup.formation}，本场改打 ${oppLineup.formation}！`;
@@ -8937,6 +8949,30 @@ export const localApi = {
         width: sess.away.width,
         match_date: m.match_date,
       };
+    }
+
+    // Online RL Evolution: update per-career AI adaptive memory & queue silent anonymized cloud telemetry
+    const aiSide: 'home' | 'away' = sess.player_side === 'home' ? 'away' : 'home';
+    const plSide: 'home' | 'away' = sess.player_side;
+    const aiTeam = aiSide === 'home' ? sess.home : sess.away;
+    const plTeam = plSide === 'home' ? sess.home : sess.away;
+    const cloudExperience = sess.minute >= 85
+      ? updateAiCareerMemoryFromMatch(save, {
+          playerSetup: sess.kickoff_setup[plSide],
+          aiSetup: sess.kickoff_setup[aiSide],
+          playerHistorySetup: sess.player_history_setup || sess.kickoff_setup[plSide],
+          aiOvr: sess.kickoff_ovr[aiSide],
+          playerOvr: sess.kickoff_ovr[plSide],
+          aiIsHome: aiSide === 'home',
+          aiGoals: aiTeam.goals,
+          playerGoals: plTeam.goals,
+          aiXg: aiTeam.xg,
+          playerXg: plTeam.xg,
+          aiInMatchTrace: sess.rl_decision_trace[aiSide] || [],
+        })
+      : [];
+    if (cloudExperience.length) {
+      reportMatchAiExperience(cloudExperience);
     }
 
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));

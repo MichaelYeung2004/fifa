@@ -5,6 +5,7 @@ import {
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from './api';
 import { AuthUser, getActiveAuthUser, logoutUser, subscribeAuthChanges, updateAccountProfile } from './engine/authStore';
 import { CloudSyncState, flushPendingCloudUploads, listCloudSaves, subscribeCloudSyncStatus } from './engine/cloudSaveSync';
+import { hydrateGlobalAiPolicy } from './engine/aiCloudEvolution';
 import { AuthView } from './components/AuthView';
 import { StartScreen } from './components/StartScreen';
 import { DashboardView } from './components/DashboardView';
@@ -55,6 +56,7 @@ export function App() {
   };
 
   useEffect(() => {
+    void hydrateGlobalAiPolicy();
     let mounted = true;
     getActiveAuthUser()
       .then((u) => {

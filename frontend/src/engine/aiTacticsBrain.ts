@@ -327,6 +327,200 @@ export const RL_INMATCH_POLICY: Record<string, InMatchActionId> = {
 };
 
 /**
+ * Global Cloud-Evolved RL Policy Overrides (hydrated silently from Supabase `ai_policy_stats`).
+ * Merged via Bayesian shrinkage over the 54,000-episode offline baseline.
+ */
+const CLOUD_PREMATCH_OVERRIDES: Record<string, string> = {};
+const CLOUD_INMATCH_OVERRIDES: Record<string, InMatchActionId> = {};
+
+export function applyGlobalCloudPolicies(
+  prematch: Record<string, string>,
+  inmatch: Record<string, InMatchActionId>
+) {
+  for (const k of Object.keys(CLOUD_PREMATCH_OVERRIDES)) delete CLOUD_PREMATCH_OVERRIDES[k];
+  for (const k of Object.keys(CLOUD_INMATCH_OVERRIDES)) delete CLOUD_INMATCH_OVERRIDES[k];
+  Object.assign(CLOUD_PREMATCH_OVERRIDES, prematch);
+  Object.assign(CLOUD_INMATCH_OVERRIDES, inmatch);
+}
+
+export function getEffectivePrematchPresetId(stateKey: string): string {
+  return CLOUD_PREMATCH_OVERRIDES[stateKey] || RL_PREMATCH_POLICY[stateKey] || 'balanced';
+}
+
+export function getEffectiveInMatchAction(stateKey: string): InMatchActionId {
+  return CLOUD_INMATCH_OVERRIDES[stateKey] || RL_INMATCH_POLICY[stateKey] || 'hold_steady';
+}
+
+/**
+ * Per-career adaptive AI memory stored inside each save (`save.ai_career_memory`).
+ * Enables AI opponents across the league to gradually study and counter the player's
+ * favorite tactical patterns without leaking unplayed pre-kickoff switches.
+ */
+export interface AiCareerMemory {
+  version: 1;
+  matches_learned: number;
+  player_style_counts: Record<OppStyleBucket, number>;
+  vs_player_q: Record<string, Record<string, { sum: number; n: number }>>;
+  inmatch_q: Record<string, Record<string, { sum: number; n: number }>>;
+}
+
+export function ensureAiCareerMemory(save: any): AiCareerMemory {
+  if (!save.ai_career_memory || typeof save.ai_career_memory !== 'object') {
+    save.ai_career_memory = {
+      version: 1,
+      matches_learned: 0,
+      player_style_counts: { high_press: 0, possession: 0, counter_low: 0, wide_3atb: 0, balanced: 0 },
+      vs_player_q: {},
+      inmatch_q: {},
+    };
+  }
+  const m = save.ai_career_memory as AiCareerMemory;
+  if (!m.player_style_counts) m.player_style_counts = { high_press: 0, possession: 0, counter_low: 0, wide_3atb: 0, balanced: 0 };
+  if (!m.vs_player_q) m.vs_player_q = {};
+  if (!m.inmatch_q) m.inmatch_q = {};
+  return m;
+}
+
+/** Maps any tactical setup to the nearest canonical TacticalPreset ID for clean RL telemetry. */
+export function findNearestPresetId(setup: TacticalSetup): string {
+  let bestId = 'balanced';
+  let bestDist = 1e9;
+  for (const pr of TACTICAL_PRESETS) {
+    const dist =
+      Math.abs(pr.mentality - setup.mentality) * 1.4 +
+      Math.abs(pr.pressing - setup.pressing) * 1.2 +
+      Math.abs(pr.tempo - setup.tempo) * 1.2 +
+      Math.abs(pr.width - setup.width) * 0.7;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = pr.id;
+    }
+  }
+  return bestId;
+}
+
+/** Restricts legal in-match actions per man-count & score state so online learning stays football-authentic. */
+export function getLegalInMatchActions(stateKey: string): InMatchActionId[] {
+  const [, diff, man] = stateKey.split('|');
+  if (man === 'down_men') {
+    if (diff === 'trail_2plus' || diff === 'trail_1') return ['protect_10_men', 'hold_steady', 'push_attack', 'all_out_blitz'];
+    return ['protect_10_men', 'park_the_bus', 'tight_counter', 'hold_steady'];
+  }
+  if (man === 'up_men') {
+    if (diff === 'lead_2plus' || diff === 'lead_1') return ['hold_steady', 'tight_counter', 'park_the_bus', 'exploit_man_adv'];
+    return ['exploit_man_adv', 'push_attack', 'all_out_blitz', 'hold_steady'];
+  }
+  if (diff === 'trail_2plus' || diff === 'trail_1') return ['push_attack', 'all_out_blitz', 'hold_steady'];
+  if (diff === 'level') return ['hold_steady', 'tight_counter', 'push_attack'];
+  if (diff === 'lead_1') return ['hold_steady', 'tight_counter', 'park_the_bus'];
+  return ['tight_counter', 'park_the_bus', 'hold_steady'];
+}
+
+/**
+ * Updates per-career adaptive AI memory after a completed match (`matchCommit`).
+ * Uses gentle exponential decay so the AI forgets stale habits when the player evolves their tactics.
+ */
+export function updateAiCareerMemoryFromMatch(
+  save: any,
+  params: {
+    playerSetup: TacticalSetup;
+    aiSetup: TacticalSetup;
+    playerHistorySetup: TacticalSetup;
+    aiOvr: number;
+    playerOvr: number;
+    aiIsHome: boolean;
+    aiGoals: number;
+    playerGoals: number;
+    aiXg: number;
+    playerXg: number;
+    aiInMatchTrace: Array<{ stateKey: string; action: InMatchActionId; xgAt: number; gdAt: number }>;
+  }
+): Array<{ policy_type: 'prematch' | 'inmatch'; state_key: string; action_id: string; reward: number }> {
+  const mem = ensureAiCareerMemory(save);
+  const {
+    playerSetup, aiSetup, playerHistorySetup, aiOvr, playerOvr, aiIsHome,
+    aiGoals, playerGoals, aiXg, playerXg, aiInMatchTrace,
+  } = params;
+
+  const clampReward = (v: number) => Math.max(-1.0, Math.min(4.5, Math.round(v * 1000) / 1000));
+  const cloudEntries: Array<{ policy_type: 'prematch' | 'inmatch'; state_key: string; action_id: string; reward: number }> = [];
+
+  // Gentle exponential decay on historical style frequency so player tactical reinventions work!
+  for (const k of Object.keys(mem.player_style_counts) as OppStyleBucket[]) {
+    mem.player_style_counts[k] = Math.round(mem.player_style_counts[k] * 0.92 * 100) / 100;
+  }
+  const actualPlayerStyle = classifyOppStyle(playerSetup);
+  mem.player_style_counts[actualPlayerStyle] = (mem.player_style_counts[actualPlayerStyle] || 0) + 1;
+  mem.matches_learned += 1;
+
+  // Skip extreme mismatched blowouts (OVR diff > 12) from updating tactical Q-tables
+  if (Math.abs(aiOvr - playerOvr) > 12) return cloudEntries;
+
+  const aiGd = aiGoals - playerGoals;
+  const aiPts = aiGd > 0 ? 3 : aiGd === 0 ? 1 : 0;
+  const aiXgDiff = aiXg - playerXg;
+  const aiPreReward = clampReward(0.45 * aiPts + 0.55 * (1.35 + 1.15 * aiXgDiff) + 0.08 * aiGd);
+
+  // 1. Update Career & Cloud Pre-Match Q-table for how the AI opponent fared against this player
+  const aiStrB = classifyStrengthBucket(aiOvr - playerOvr);
+  const aiStateKey = `${aiStrB}|${aiIsHome ? 'home' : 'away'}|${classifyOppStyle(playerHistorySetup)}`;
+  const aiPresetId = findNearestPresetId(aiSetup);
+  if (!mem.vs_player_q[aiStateKey]) mem.vs_player_q[aiStateKey] = {};
+  const prevRec = mem.vs_player_q[aiStateKey][aiPresetId] || { sum: 0, n: 0 };
+  // Rolling decay cap (~25 effective matches) keeps career memory responsive
+  const decayedN = prevRec.n * 0.95;
+  const decayedSum = prevRec.sum * 0.95;
+  mem.vs_player_q[aiStateKey][aiPresetId] = {
+    sum: Math.round((decayedSum + aiPreReward) * 1000) / 1000,
+    n: Math.round((decayedN + 1) * 1000) / 1000,
+  };
+  cloudEntries.push({
+    policy_type: 'prematch',
+    state_key: aiStateKey,
+    action_id: aiPresetId,
+    reward: aiPreReward,
+  });
+
+  // Also record the player's own setup outcome symmetrically for global cloud learning!
+  const plPts = aiGd < 0 ? 3 : aiGd === 0 ? 1 : 0;
+  const plPreReward = clampReward(0.45 * plPts + 0.55 * (1.35 - 1.15 * aiXgDiff) - 0.08 * aiGd);
+  const plStateKey = `${classifyStrengthBucket(playerOvr - aiOvr)}|${aiIsHome ? 'away' : 'home'}|${classifyOppStyle(aiSetup)}`;
+  const plPresetId = findNearestPresetId(playerSetup);
+  cloudEntries.push({
+    policy_type: 'prematch',
+    state_key: plStateKey,
+    action_id: plPresetId,
+    reward: plPreReward,
+  });
+
+  // 2. Update Career & Cloud In-Match Q-table from live decision trace (deduplicated per stateKey, capped at 8 entries)
+  const seenInStates = new Set<string>();
+  for (let i = aiInMatchTrace.length - 1; i >= 0 && seenInStates.size < 8; i--) {
+    const tr = aiInMatchTrace[i];
+    if (seenInStates.has(tr.stateKey)) continue;
+    seenInStates.add(tr.stateKey);
+    const postXg = aiXgDiff - tr.xgAt;
+    const postGd = aiGd - tr.gdAt;
+    const inReward = clampReward(0.45 * aiPts + 0.55 * (1.2 + 2.2 * postXg) + 0.12 * postGd);
+
+    if (!mem.inmatch_q[tr.stateKey]) mem.inmatch_q[tr.stateKey] = {};
+    const prevIn = mem.inmatch_q[tr.stateKey][tr.action] || { sum: 0, n: 0 };
+    mem.inmatch_q[tr.stateKey][tr.action] = {
+      sum: Math.round((prevIn.sum * 0.95 + inReward) * 1000) / 1000,
+      n: Math.round((prevIn.n * 0.95 + 1) * 1000) / 1000,
+    };
+    cloudEntries.push({
+      policy_type: 'inmatch',
+      state_key: tr.stateKey,
+      action_id: tr.action,
+      reward: inReward,
+    });
+  }
+
+  return cloudEntries.slice(0, 12);
+}
+
+/**
  * Returns ONLY what scouts know about a club BEFORE kickoff:
  * its actual setup from its previous match (`last_match_setup`) if played,
  * otherwise its baseline historical club DNA (`formation` / `tactics`).
@@ -418,16 +612,49 @@ export function prepareAiMatchPlan(params: {
   daysToNextMatch: number;
   respectUserFormation?: boolean;
   fastMode?: boolean;
+  careerMemory?: AiCareerMemory;
+  isVsHumanPlayer?: boolean;
 }): { setup: TacticalSetup; rotationLevel: 0 | 1 | 2; surpriseSwitched: boolean; planSummary: string } {
   const {
     mySquad, myClub, oppSetup, myXiOvr, oppXiOvr, isHome,
     competition, roundNum, isKnockout, daysToNextMatch, respectUserFormation, fastMode,
+    careerMemory, isVsHumanPlayer,
   } = params;
 
   const strBucket = classifyStrengthBucket(myXiOvr - oppXiOvr);
   const oppStyle = classifyOppStyle(oppSetup);
   const key = `${strBucket}|${isHome ? 'home' : 'away'}|${oppStyle}`;
-  const presetId = RL_PREMATCH_POLICY[key] || 'balanced';
+  let presetId = getEffectivePrematchPresetId(key);
+
+  // Career-Local Opponent Adaptation: as the player plays more matches in this career,
+  // AI opponents learn from past results against this specific player and adapt counter-tactics!
+  if (isVsHumanPlayer && !respectUserFormation && careerMemory && careerMemory.matches_learned >= 3) {
+    const stateTbl = careerMemory.vs_player_q?.[key];
+    if (stateTbl) {
+      const priorN = 3.5;
+      const baseRec = stateTbl[presetId];
+      const basePost = (priorN * 1.58 + (baseRec?.sum || 0)) / (priorN + (baseRec?.n || 0));
+      // Only deviate from global RL optimum if the player has been beating it (basePost < 1.42) or another counter proved superior
+      const totalCareerN = Object.values(stateTbl).reduce((s, r) => s + r.n, 0);
+      if (totalCareerN >= 2 && (basePost < 1.44 || totalCareerN >= 5)) {
+        let bestId = presetId;
+        let bestScore = basePost;
+        for (const pr of TACTICAL_PRESETS) {
+          if (pr.id === presetId) continue;
+          const rec = stateTbl[pr.id];
+          const post = (priorN * 1.40 + (rec?.sum || 0)) / (priorN + (rec?.n || 0));
+          // Mild UCB bonus encourages trying fresh counters when the default preset keeps losing to the player
+          const explore = basePost < 1.32 ? 0.24 * Math.sqrt(Math.log(totalCareerN + 2) / ((rec?.n || 0) + 1)) : 0;
+          if (post + explore > bestScore + 0.03) {
+            bestScore = post + explore;
+            bestId = pr.id;
+          }
+        }
+        presetId = bestId;
+      }
+    }
+  }
+
   const preset = getPresetById(presetId);
 
   const baseForm = myClub?.formation || '4-3-3';
@@ -511,18 +738,44 @@ export function prepareAiMatchPlan(params: {
 
 /**
  * Selects optimal RL-learned in-match managerial action for live 2D matches.
+ * Combines offline 54k-episode baseline, Supabase global cloud overrides, and per-career adaptive memory.
  */
 export function selectRlInMatchAction(
   minute: number,
   extraTime: boolean,
   aggDiff: number,
   myReds: number,
-  oppReds: number
+  oppReds: number,
+  careerMemory?: AiCareerMemory
 ): InMatchActionId {
   const phase = classifyMinutePhase(minute, extraTime);
   const diffB = classifyDiffBucket(aggDiff);
   const manB = classifyManBucket(myReds, oppReds);
-  return RL_INMATCH_POLICY[`${phase}|${diffB}|${manB}`] || 'hold_steady';
+  const stateKey = `${phase}|${diffB}|${manB}`;
+  const baseAction = getEffectiveInMatchAction(stateKey);
+
+  if (careerMemory && careerMemory.matches_learned >= 4) {
+    const tbl = careerMemory.inmatch_q?.[stateKey];
+    if (tbl) {
+      const legal = getLegalInMatchActions(stateKey);
+      const priorN = 4.0;
+      const baseRec = tbl[baseAction];
+      let bestA = baseAction;
+      let bestPost = (priorN * 1.56 + (baseRec?.sum || 0)) / (priorN + (baseRec?.n || 0));
+      for (const a of legal) {
+        if (a === baseAction) continue;
+        const rec = tbl[a];
+        if (!rec || rec.n < 2) continue;
+        const post = (priorN * 1.40 + rec.sum) / (priorN + rec.n);
+        if (post > bestPost + 0.05) {
+          bestPost = post;
+          bestA = a;
+        }
+      }
+      return bestA;
+    }
+  }
+  return baseAction;
 }
 
 /**

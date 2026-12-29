@@ -72,16 +72,34 @@ try {
      }
    }
  });
- await check('live extra time uses aggregate, grants 6th sub, runs 105 halftime, clears transient goal type',()=>{
+ await check('live stoppage time & extra time use aggregate, grant 6th sub, run 105 halftime, clear transient goal type',()=>{
    const team=id=>engine.buildTeamMatchState(id,'Test','4-3-3',{},[],[],false);
    const make=(h,a)=>new engine.LiveMatchSession(1,'test','UCL','2025-05-01',team(1),team(2),'home',true,false,{home:h,away:a},'21:00',2,'半决赛 次回合');
-   const leading=make(2,0);leading.minute=89;leading.stepMinute();assert(leading.finished);assert.equal(leading.penalties,null);
-   const tied=make(0,1);tied.home.goals=1;tied.minute=89;tied.stepMinute();
+   // 1st half stoppage time check (45' -> 1-5 added mins -> halftime!)
+   const htSess=make(0,0);htSess.minute=44;htSess.stepMinute();
+   assert(htSess.stoppage_added>=1&&htSess.stoppage_added<=5,`1st half stoppage should be 1..5, got ${htSess.stoppage_added}`);
+   assert(!htSess.halftime_paused,'must play 1st half stoppage before halftime');
+   while(!htSess.halftime_paused)htSess.stepMinute();
+   assert.equal(htSess.minute,45);assert(htSess.ht_done);
+   // 2nd half stoppage time -> finish when leading on aggregate
+   const leading=make(2,0);leading.ht_done=true;leading.minute=89;leading.stepMinute();
+   assert(leading.stoppage_added>=2&&leading.stoppage_added<=8,`2nd half stoppage should be 2..8, got ${leading.stoppage_added}`);
+   assert(!leading.finished,'must play 2nd half stoppage before fulltime');
+   while(!leading.finished)leading.stepMinute();
+   assert.equal(leading.minute,90);assert.equal(leading.penalties,null);
+   // 2nd half stoppage -> tied aggregate enters Extra Time + 6th sub + 105' ET halftime + 120' stoppage + penalties
+   const tied=make(0,1);tied.ht_done=true;tied.home.goals=1;tied.minute=89;tied.stepMinute();
+   while(!tied.extra_time)tied.stepMinute();
    assert(tied.extra_time);assert(!tied.finished);assert.equal(tied.home.max_subs,6);assert.equal(tied.away.max_subs,6);
    assert.equal(tied.last_event_type,'extra_time');
-   let sawEtHt=false;
-   while(!tied.finished){const st=tied.stepMinute();if(st.minute===105&&st.last_event_type==='et_halftime')sawEtHt=true;}
+   let sawEtHt=false, sawEtStoppage=false;
+   while(!tied.finished){
+     const st=tied.stepMinute();
+     if(st.minute===105&&st.last_event_type==='et_halftime')sawEtHt=true;
+     if(st.minute===120&&st.stoppage_added>=1)sawEtStoppage=true;
+   }
    assert(sawEtHt,'must emit 105-minute extra time halftime');
+   assert(sawEtStoppage,'must run 120-minute extra time stoppage');
    assert.equal(tied.minute,120);assert(tied.penalties);assert.notEqual(tied.penalties.home,tied.penalties.away);
  });
  await check('schedule calendar: 100% kickoff_time, zero clashes, zero Dec 24/25, zero leg/round inversions',()=>{
@@ -188,6 +206,11 @@ try {
    const pvOnDay=await api.getMatchPreview(begId);
    const st=await api.matchStart(begId,pvOnDay.match.match_id);
    assert.equal(st.opp_scouted_formation,pvOnDay.opponent.formation,'matchStart opp_scouted_formation matches pre-match historical scout');
+   // Verify online per-career AI adaptive memory learned from played matches & persists cleanly
+   assert(snap.ai_career_memory&&snap.ai_career_memory.matches_learned>=3,`career AI memory should record played matches, got ${snap.ai_career_memory?.matches_learned}`);
+   assert(Object.keys(snap.ai_career_memory.vs_player_q||{}).length>=1,'career AI memory tracks vs_player_q tactical outcomes');
+   const roundtrip=await restore(structuredClone(snap));
+   assert.equal((await read(roundtrip)).ai_career_memory.matches_learned,snap.ai_career_memory.matches_learned,'career AI memory survives export/import roundtrip');
  });
  console.log(`ALL ${passed} REGRESSION GROUPS PASSED`);
 }finally{await cleanup();}
