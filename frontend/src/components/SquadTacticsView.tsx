@@ -636,7 +636,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 阵型 {preview.opponent.formation} · {preview.opponent.style_label}
               </span>
               <span className="hidden sm:inline text-slate-500 tabular-nums">
-                均分 {preview.opponent.avg_ovr} vs 我方 {preview.my_team.avg_ovr}
+                首发均分 {preview.opponent.avg_ovr} vs 我方 {preview.my_team.avg_ovr}
               </span>
               {scoutOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
             </div>

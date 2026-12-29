@@ -316,13 +316,15 @@ export const DashboardView: React.FC<Props> = ({
         </div>
 
         <div onClick={() => onNavigate('squad')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-sky-700 p-3.5 hover:shadow-sm transition">
-          <div className="text-[11px] font-semibold text-slate-500">{isBeginner ? '当前战术 / 均分' : '球队均分'}</div>
+          <div className="text-[11px] font-semibold text-slate-500">{isBeginner ? '当前战术 / 首发均分' : '首发 11 人均分'}</div>
           <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 font-display">
             {isBeginner ? `${club.formation || '4-3-3'} · ` : ''}
-            {squad_summary.avg_ovr ? Number(squad_summary.avg_ovr).toFixed(1) : '-'}
+            {(squad_summary.xi_ovr ?? squad_summary.avg_ovr) ? Number(squad_summary.xi_ovr ?? squad_summary.avg_ovr).toFixed(1) : '-'}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
-            <span>一线队 {squad_summary.total - squad_summary.youth_cnt}人 · 青训 {squad_summary.youth_cnt}人 · 伤病 {squad_summary.injured_cnt || 0}人</span>
+            <span>
+              一线队 {squad_summary.total - squad_summary.youth_cnt}人(均分{Number(squad_summary.avg_ovr || 0).toFixed(1)}) · 青训 {squad_summary.youth_cnt}人 · 伤病 {squad_summary.injured_cnt || 0}人
+            </span>
             {(squad_summary.expiring_cnt || 0) > 0 && (
               <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
                 合同剩1年 {squad_summary.expiring_cnt}人

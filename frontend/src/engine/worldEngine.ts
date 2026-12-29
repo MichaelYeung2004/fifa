@@ -2780,13 +2780,21 @@ function ensureClubYouthAcademies(save: any, isSeasonRollover = false): number {
     const curCnt = existingYouth.length;
     const curIntake = intakeThisSeasonByClub.get(cid) || 0;
 
-    const minRoster = isMy ? 8 : 5;
-    let toCreate = Math.max(0, minRoster - curCnt);
-    // On annual summer rollover, guarantee fresh local 16-17yo intake if historical intake was sparse and academy isn't already huge
-    if (isSeasonRollover && curCnt < 12) {
-      const desiredIntake = isMy ? 3 : 2;
-      toCreate = Math.max(toCreate, Math.max(0, desiredIntake - curIntake));
-      toCreate = Math.min(toCreate, Math.max(0, 14 - curCnt));
+    let toCreate = 0;
+    const isInitialSeason = Number(save.meta?.start_season || season) === season;
+    if (isSeasonRollover || !isInitialSeason) {
+      // Annual summer intake: strictly 3 local 16-17yo graduates for player club (2 for AI),
+      // minus any real historical youth already joining this season.
+      // Never bulk-refills back to 8 if the player liquidated their U19 squad (anti-farming!).
+      if (curCnt < 14) {
+        const annualQuota = isMy ? 3 : 2;
+        toCreate = Math.max(0, annualQuota - curIntake);
+        toCreate = Math.min(toCreate, Math.max(0, 14 - curCnt));
+      }
+    } else {
+      // Initial save creation (first season only): fill missing historical Transfermarkt U19 snapshots to baseline
+      const minRoster = isMy ? 8 : 5;
+      toCreate = Math.max(0, minRoster - curCnt);
     }
     if (toCreate <= 0) continue;
 
@@ -5364,6 +5372,17 @@ export const localApi = {
     const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
     const first = mySquad.filter((p: any) => !p.is_youth).sort((a: any, b: any) => b.ovr - a.ovr);
     const youthCnt = mySquad.length - first.length;
+    const myDashLineup = isUnemployed
+      ? { starters: [] as any[], formation: club?.formation || '4-3-3' }
+      : isBeginner
+      ? aiAutoManageLineup(save, cid)
+      : ensureClubLineup(save, cid);
+    const myXiOvr = myDashLineup.starters.length
+      ? Math.round((myDashLineup.starters.reduce((s: number, p: any) => s + p.ovr, 0) / myDashLineup.starters.length) * 10) / 10
+      : (first.length ? Math.round((first.reduce((s: number, p: any) => s + p.ovr, 0) / first.length) * 10) / 10 : 70);
+    const myFirstAvgOvr = first.length
+      ? Math.round((first.reduce((s: number, p: any) => s + p.ovr, 0) / first.length) * 10) / 10
+      : 70;
 
     const nextMatchRaw = myUnplayed[0] ? enrichFix(myUnplayed[0]) : null;
     let nextMatchEnriched = nextMatchRaw;
@@ -5410,7 +5429,8 @@ export const localApi = {
         unhappy_cnt: first.filter((p: any) => (p.morale ?? 75) < 55).length,
         expiring_cnt: first.filter((p: any) => (!p.loan_parent_club_id || p.loan_parent_club_id === 0) && Number(p.contract_until || 0) <= season + 1).length,
         weekly_wages: mySquad.reduce((s: number, p: any) => s + p.wage, 0),
-        avg_ovr: first.length ? first.reduce((s: number, p: any) => s + p.ovr, 0) / first.length : 70,
+        xi_ovr: myXiOvr,
+        avg_ovr: myFirstAvgOvr,
         avg_morale: first.length ? first.reduce((s: number, p: any) => s + p.morale, 0) / first.length : 75,
         avg_fitness: first.length ? first.reduce((s: number, p: any) => s + p.fitness, 0) / first.length : 95,
       },
