@@ -319,7 +319,7 @@ const WhitespaceBackdropCanvas: React.FC<{
         };
       };
 
-      // Photographic fine-filament chrysanthemum firework (long-exposure delicate glowing silk strands, like Image 1!)
+      // Photographic fine-filament chrysanthemum firework (lush multi-ring long-exposure silk strands + radiant glow!)
       const detonateFineChrysanthemum = (
         cx: number,
         cy: number,
@@ -331,15 +331,16 @@ const WhitespaceBackdropCanvas: React.FC<{
         const pRgb = hexToRgb(primaryHex);
         const sRgb = hexToRgb(secondaryHex);
 
-        halos.push({ x: cx, y: cy, r: 12 * scale, maxR: 135 * scale, rgb: pRgb, alpha: 0.45 });
+        halos.push({ x: cx, y: cy, r: 16 * scale, maxR: 175 * scale, rgb: pRgb, alpha: 0.68 });
+        halos.push({ x: cx, y: cy, r: 8 * scale, maxR: 92 * scale, rgb: sRgb, alpha: 0.56 });
 
-        const count = Math.round((isGrand ? 165 : 120) * (viewW < 640 ? 0.65 : 1));
+        const count = Math.round((isGrand ? 225 : 175) * (viewW < 640 ? 0.72 : 1));
         for (let i = 0; i < count; i++) {
           const theta = Math.random() * Math.PI * 2;
-          // 3D sphere projection for natural lush fullness
-          const shell = Math.pow(Math.random(), 0.46);
-          const speed = (1.1 + shell * 4.4) * scale;
-          const useSec = i % 3 === 0 || shell < 0.38;
+          // 3D sphere projection for natural lush fullness + bright outer ring
+          const shell = Math.pow(Math.random(), 0.42);
+          const speed = (1.2 + shell * 4.9) * scale;
+          const useSec = i % 3 === 0 || shell < 0.42;
           const f: FineFilament = {
             x: cx,
             y: cy,
@@ -347,12 +348,46 @@ const WhitespaceBackdropCanvas: React.FC<{
             vy: Math.sin(theta) * speed,
             trail: [{ x: cx, y: cy }],
             rgb: useSec ? sRgb : pRgb,
-            alpha: 0.94,
-            decay: 0.008 + Math.random() * 0.005,
-            width: 0.7 + shell * 0.7, // Delicate hair-thin photographic trails!
-            gravity: 0.032,
-            drag: 0.968,
-            twinkle: Math.random() < 0.45,
+            alpha: 0.98,
+            decay: 0.0052 + Math.random() * 0.0038,
+            width: 0.95 + shell * 0.95,
+            gravity: 0.028,
+            drag: 0.971,
+            twinkle: Math.random() < 0.50,
+          };
+          for (let s = 0; s < preSteps; s++) {
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > 28) f.trail.shift();
+            f.vx *= f.drag;
+            f.vy = f.vy * f.drag + f.gravity;
+            f.x += f.vx;
+            f.y += f.vy;
+            f.alpha -= f.decay * 0.28;
+          }
+          if (f.alpha > 0.12) filaments.push(f);
+        }
+      };
+
+      // Luminous bottom fan-shaped golden fountains in outer left & right bottom whitespace
+      const fireSideFountain = (baseX: number, preSteps = 0) => {
+        const colors = ['#FDE68A', '#F59E0B', '#FB7185', '#60A5FA', '#FFFFFF'];
+        const count = 36;
+        for (let i = 0; i < count; i++) {
+          const spread = -Math.PI / 2 + ((i / (count - 1)) - 0.5) * 1.05;
+          const speed = 5.8 + Math.random() * 4.4;
+          const f: FineFilament = {
+            x: baseX,
+            y: viewH,
+            vx: Math.cos(spread) * speed,
+            vy: Math.sin(spread) * speed,
+            trail: [{ x: baseX, y: viewH }],
+            rgb: hexToRgb(colors[i % colors.length]),
+            alpha: 0.95,
+            decay: 0.0085 + Math.random() * 0.004,
+            width: 1.25,
+            gravity: 0.105,
+            drag: 0.986,
+            twinkle: Math.random() < 0.35,
           };
           for (let s = 0; s < preSteps; s++) {
             f.trail.push({ x: f.x, y: f.y });
@@ -361,43 +396,9 @@ const WhitespaceBackdropCanvas: React.FC<{
             f.vy = f.vy * f.drag + f.gravity;
             f.x += f.vx;
             f.y += f.vy;
-            f.alpha -= f.decay * 0.36;
+            f.alpha -= f.decay * 0.28;
           }
-          if (f.alpha > 0.1) filaments.push(f);
-        }
-      };
-
-      // Subtle bottom fan-shaped golden fountains in outer left & right bottom whitespace
-      const fireSideFountain = (baseX: number, preSteps = 0) => {
-        const colors = ['#FDE68A', '#F59E0B', '#FB7185', '#FFFFFF'];
-        const count = 26;
-        for (let i = 0; i < count; i++) {
-          const spread = -Math.PI / 2 + ((i / (count - 1)) - 0.5) * 0.95;
-          const speed = 5.2 + Math.random() * 3.8;
-          const f: FineFilament = {
-            x: baseX,
-            y: viewH,
-            vx: Math.cos(spread) * speed,
-            vy: Math.sin(spread) * speed,
-            trail: [{ x: baseX, y: viewH }],
-            rgb: hexToRgb(colors[i % colors.length]),
-            alpha: 0.9,
-            decay: 0.012 + Math.random() * 0.005,
-            width: 1.0,
-            gravity: 0.11,
-            drag: 0.985,
-            twinkle: false,
-          };
-          for (let s = 0; s < preSteps; s++) {
-            f.trail.push({ x: f.x, y: f.y });
-            if (f.trail.length > 18) f.trail.shift();
-            f.vx *= f.drag;
-            f.vy = f.vy * f.drag + f.gravity;
-            f.x += f.vx;
-            f.y += f.vy;
-            f.alpha -= f.decay * 0.35;
-          }
-          if (f.alpha > 0.1) filaments.push(f);
+          if (f.alpha > 0.12) filaments.push(f);
         }
       };
 
@@ -469,29 +470,29 @@ const WhitespaceBackdropCanvas: React.FC<{
         }
       };
 
-      // Pre-seed lush photographic fireworks in the dark outer whitespace
+      // Pre-seed lush, balanced multi-layered fireworks across BOTH dark outer wings (scaled cleanly for 2K+ displays!)
+      const vpScale = viewW >= 1250 ? 1.28 : viewW >= 860 ? 1.04 : 0.88;
       if (viewW >= 860) {
-        const sBig = isGrand ? 1.18 : 0.98;
-        const sMid = isGrand ? 0.86 : 0.72;
-        const p0 = pickWhitespaceZone(0);
-        const p1 = pickWhitespaceZone(1);
-        const p2 = pickWhitespaceZone(2);
-        const p3 = pickWhitespaceZone(3);
-        detonateFineChrysanthemum(p0.x, p0.y, fwPalette[0], '#FFFFFF', sBig, 22);
-        detonateFineChrysanthemum(p1.x, p1.y, fwPalette[1], '#FEF08A', sBig, 19);
-        detonateFineChrysanthemum(p2.x, p2.y, fwPalette[2] || fwPalette[0], '#FDE68A', sMid, 16);
-        detonateFineChrysanthemum(p3.x, p3.y, fwPalette[3] || fwPalette[1], '#FFFFFF', sMid, 15);
-        fireSideFountain(viewW * 0.12, 16);
-        fireSideFountain(viewW * 0.88, 16);
-        fireElegantCannon('left', 18);
-        fireElegantCannon('right', 18);
+        const sBig = (isGrand ? 1.24 : 1.08) * vpScale;
+        const sMid = (isGrand ? 0.96 : 0.84) * vpScale;
+        const sAccent = (isGrand ? 0.78 : 0.68) * vpScale;
+        // Left wing: upper grand gold/primary, mid jewel bloom, lower-mid shimmer
+        detonateFineChrysanthemum(viewW * 0.125, viewH * 0.21, fwPalette[0], '#FFFFFF', sBig, 20);
+        detonateFineChrysanthemum(viewW * 0.185, viewH * 0.43, fwPalette[2] || '#FB7185', '#FEF08A', sMid, 15);
+        detonateFineChrysanthemum(viewW * 0.085, viewH * 0.58, fwPalette[3] || '#60A5FA', '#FFFFFF', sAccent, 12);
+        // Right wing: upper grand bloom, mid jewel bloom, lower-mid shimmer
+        detonateFineChrysanthemum(viewW * 0.875, viewH * 0.23, fwPalette[1] || '#F59E0B', '#FEF08A', sBig, 18);
+        detonateFineChrysanthemum(viewW * 0.815, viewH * 0.46, fwPalette[3] || '#60A5FA', '#FFFFFF', sMid, 14);
+        detonateFineChrysanthemum(viewW * 0.915, viewH * 0.60, fwPalette[2] || '#FB7185', '#FDE68A', sAccent, 11);
+        fireSideFountain(viewW * 0.11, 14);
+        fireSideFountain(viewW * 0.89, 14);
+        fireElegantCannon('left', 16);
+        fireElegantCannon('right', 16);
       } else {
-        const p0 = pickWhitespaceZone(0);
-        const p1 = pickWhitespaceZone(1);
-        const p2 = pickWhitespaceZone(2);
-        detonateFineChrysanthemum(p0.x, p0.y, fwPalette[0], '#FFFFFF', 0.74, 18);
-        detonateFineChrysanthemum(p1.x, p1.y, fwPalette[1], '#FEF08A', 0.74, 15);
-        detonateFineChrysanthemum(p2.x, p2.y, fwPalette[2] || fwPalette[0], '#FFFFFF', 0.62, 16);
+        // Mobile top dark-sky crown: 3 overlapping dazzling jewel blooms filling the night sky above the card!
+        detonateFineChrysanthemum(viewW * 0.20, viewH * 0.052, fwPalette[0], '#FFFFFF', 0.86, 17);
+        detonateFineChrysanthemum(viewW * 0.80, viewH * 0.050, fwPalette[1] || '#F59E0B', '#FEF08A', 0.86, 15);
+        detonateFineChrysanthemum(viewW * 0.50, viewH * 0.038, fwPalette[2] || '#60A5FA', '#FFFFFF', 0.74, 13);
       }
 
       let frame = 0;
@@ -499,16 +500,16 @@ const WhitespaceBackdropCanvas: React.FC<{
         frame++;
         ctx.clearRect(0, 0, viewW, viewH);
 
-        if (frame % (isGrand ? 46 : 64) === 0) {
+        if (frame % (isGrand ? 30 : 42) === 0) {
           const pt = pickWhitespaceZone();
           const c1 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
           const c2 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
-          detonateFineChrysanthemum(pt.x, pt.y, c1, c2 === c1 ? '#FFFFFF' : c2, (viewW < 640 ? 0.58 : 0.85 + Math.random() * 0.35), 0);
+          detonateFineChrysanthemum(pt.x, pt.y, c1, c2 === c1 ? '#FFFFFF' : c2, (viewW < 640 ? 0.72 : (0.90 + Math.random() * 0.36) * vpScale), 0);
         }
-        if (viewW >= 860 && frame % 120 === 45) {
-          fireSideFountain(Math.random() > 0.5 ? viewW * 0.13 : viewW * 0.87, 0);
+        if (viewW >= 860 && frame % 95 === 35) {
+          fireSideFountain(Math.random() > 0.5 ? viewW * 0.12 : viewW * 0.88, 0);
         }
-        if (viewW >= 860 && frame % 150 === 75) {
+        if (viewW >= 860 && frame % 125 === 60) {
           fireElegantCannon('left', 0);
           fireElegantCannon('right', 0);
         }
@@ -520,10 +521,10 @@ const WhitespaceBackdropCanvas: React.FC<{
         for (let i = halos.length - 1; i >= 0; i--) {
           const h = halos[i];
           h.r += (h.maxR - h.r) * 0.12;
-          h.alpha *= 0.945;
+          h.alpha *= 0.962;
           const g = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
-          g.addColorStop(0, `rgba(255, 255, 255, ${h.alpha * 0.5})`);
-          g.addColorStop(0.32, `rgba(${h.rgb}, ${h.alpha * 0.36})`);
+          g.addColorStop(0, `rgba(255, 255, 255, ${h.alpha * 0.58})`);
+          g.addColorStop(0.32, `rgba(${h.rgb}, ${h.alpha * 0.44})`);
           g.addColorStop(1, `rgba(${h.rgb}, 0)`);
           ctx.fillStyle = g;
           ctx.beginPath();
@@ -536,7 +537,7 @@ const WhitespaceBackdropCanvas: React.FC<{
         for (let i = filaments.length - 1; i >= 0; i--) {
           const f = filaments[i];
           f.trail.push({ x: f.x, y: f.y });
-          if (f.trail.length > 22) f.trail.shift();
+          if (f.trail.length > 28) f.trail.shift();
           f.vx *= f.drag;
           f.vy = f.vy * f.drag + f.gravity;
           f.x += f.vx;
