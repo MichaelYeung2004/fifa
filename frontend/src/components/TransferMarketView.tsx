@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, Check, X, AlertCircle } from 'lucide-react';
 import { api, clubLeagueLabel, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
 
@@ -59,8 +59,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
   const [bidFeedback, setBidFeedback] = useState<{ ok?: boolean; text: string; counter?: number; expectedWage?: number } | null>(null);
   const [offerMsg, setOfferMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const searchReqIdRef = useRef(0);
 
   const runSearch = async (targetPage = 1) => {
+    const reqId = ++searchReqIdRef.current;
     setLoading(true);
     try {
       const minOvrNum = Math.max(0, Number(minOvr) || 0);
@@ -85,10 +87,11 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
         sort_by: sortBy,
         page: targetPage,
       });
+      if (reqId !== searchReqIdRef.current) return;
       setResults(r);
       setPage(targetPage);
     } finally {
-      setLoading(false);
+      if (reqId === searchReqIdRef.current) setLoading(false);
     }
   };
 
@@ -497,15 +500,18 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         <span className="font-bold text-sm text-slate-900 truncate">{p.name}</span>
                         {p.is_youth === 1 && <span className="px-1 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 truncate tabular-nums">
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         {p.club_id > 0 && onInspectClub ? (
                           <button type="button" onClick={() => onInspectClub(p.club_id)} className="text-slate-700 hover:text-green-700 hover:underline font-medium cursor-pointer">
                             {p.club_name}
                           </button>
                         ) : (
                           <span>{p.club_name}</span>
-                        )}{' '}
-                        ({clubLeagueLabel(p.club_league, p.club_country)}) · {p.age}岁 · {p.nationality} · 要价 {fmtEur(p.asking_price)}
+                        )}
+                        <span className="text-slate-400">({clubLeagueLabel(p.club_league, p.club_country)})</span>
+                        <span>· {p.age}岁</span>
+                        <span>· {p.nationality}</span>
+                        <span className="font-semibold text-emerald-700 whitespace-nowrap">· 要价 {fmtEur(p.asking_price)}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

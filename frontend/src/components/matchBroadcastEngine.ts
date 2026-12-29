@@ -651,9 +651,17 @@ export function stepBroadcastSimulation(
     let urgent = false;
 
     if (st.halftime || st.finished || (Number(st.minute ?? 0) === 0 && !isPlaying)) {
-      // Crisp kickoff / formation positions
-      tx = p.x ?? baseX;
-      ty = p.y ?? baseY;
+      // Authentic kickoff formation: each team strictly in its own half!
+      if (slot === 'GK') {
+        tx = isAway ? 95.2 : 4.8;
+        ty = 50;
+      } else {
+        const ownX = isAway
+          ? 52 + (baseX - 10) * 0.44
+          : 48 - (90 - baseX) * 0.44;
+        tx = isAway ? clamp(ownX, 52.5, 92) : clamp(ownX, 8, 47.5);
+        ty = clamp(baseY, 12, 88);
+      }
     } else if (slot === 'GK') {
       const sp = sim.players[p.player_id];
       if (sp && sp.diveTimer > 0) {
@@ -1310,10 +1318,10 @@ export function renderBroadcastCanvas(
   }
   ctx.restore();
 
-  // 9. Zero-Overlap Smart Nameplate Collision Resolver (4 iterations)
-  const gapX = 4;
-  const gapY = 5;
-  for (let iter = 0; iter < 4; iter++) {
+  // 9. Zero-Overlap Smart Nameplate Collision Resolver (8 iterations: box-box + player disc clearance)
+  const gapX = 6;
+  const gapY = 7;
+  for (let iter = 0; iter < 8; iter++) {
     for (let i = 0; i < labelBoxes.length; i++) {
       const a = labelBoxes[i];
       for (let j = i + 1; j < labelBoxes.length; j++) {
@@ -1321,14 +1329,14 @@ export function renderBroadcastCanvas(
         const overlapX = (a.w + b.w) / 2 + gapX - Math.abs(a.cx - b.cx);
         const overlapY = (a.h + b.h) / 2 + gapY - Math.abs(a.cy - b.cy);
         if (overlapX > 0 && overlapY > 0) {
-          if (overlapY <= overlapX * 1.15) {
+          if (overlapY <= overlapX * 1.25) {
             const dirY = a.cy <= b.cy ? -1 : 1;
-            const shift = overlapY / 2 + 0.5;
+            const shift = overlapY / 2 + 0.8;
             a.cy += dirY * shift;
             b.cy -= dirY * shift;
           } else {
             const dirX = a.cx <= b.cx ? -1 : 1;
-            const shift = overlapX / 2 + 0.5;
+            const shift = overlapX / 2 + 0.8;
             a.cx += dirX * shift;
             b.cx -= dirX * shift;
           }

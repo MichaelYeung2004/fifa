@@ -139,6 +139,305 @@ function initPlayerDestiny(p: any, season: number, saveSeed: number) {
   }
 }
 
+const T2S_CHAR_MAP: Record<string, string> = {
+  '魯': '鲁', '約': '约', '歷': '历', '頓': '顿', '東': '东', '湯': '汤', '勞': '劳', '遜': '逊', '當': '当', '揚': '扬',
+  '謝': '谢', '積': '积', '連': '连', '賈': '贾', '歐': '欧', '賴': '赖', '賀': '贺', '瑪': '玛', '堅': '坚', '贊': '赞',
+  '寧': '宁', '莊': '庄', '鮑': '鲍', '競': '竞', '學': '学', '瓊': '琼', '許': '许', '錫': '锡', '紐': '纽', '龍': '龙',
+  '溫': '温', '葉': '叶', '劉': '刘', '動': '动', '鐵': '铁', '運': '运', '員': '员', '獲': '获', '紅': '红', '樸': '朴',
+  '軍': '军', '簡': '简', '書': '书', '農': '农', '藍': '蓝', '島': '岛', '協': '协', '曉': '晓', '貢': '贡', '欽': '钦',
+  '繆': '缪', '優': '优', '陽': '阳', '電': '电', '訥': '讷', '鎮': '镇', '徹': '彻', '軒': '轩', '祐': '佑', '寶': '宝',
+  '紹': '绍', '鄧': '邓', '畢': '毕', '懷': '怀', '陸': '陆', '榮': '荣', '濟': '济', '馮': '冯', '貴': '贵', '鈴': '铃',
+  '龐': '庞', '呂': '吕', '讓': '让', '黃': '黄', '輝': '辉', '楊': '杨', '鋼': '钢', '廠': '厂', '業': '业', '譚': '谭',
+  '鍾': '钟', '確': '确', '誇': '夸', '靈': '灵', '別': '别', '絲': '丝', '強': '强', '橋': '桥', '張': '张', '關': '关',
+  '禮': '礼', '樓': '楼', '麗': '丽', '吳': '吴', '宮': '宫', '發': '发', '機': '机', '灣': '湾', '魚': '鱼', '鳥': '鸟',
+  '尓': '尔', '卻': '却', '場': '场', '區': '区', '謙': '谦', '剛': '刚', '樹': '树', '鐘': '钟', '遠': '远', '氣': '气',
+  '記': '记', '實': '实', '紳': '绅', '昇': '升', '豐': '丰', '兒': '儿', '儂': '侬', '彌': '弥', '賢': '贤', '雙': '双',
+  '騎': '骑', '劍': '剑', '職': '职', '風': '风', '統': '统', '綠': '绿', '経': '经', '済': '济', '閃': '闪', '娛': '娱',
+  '獅': '狮', '獨': '独', '團': '团', '貓': '猫', '園': '园', '彥': '彦', '緬': '缅', '濃': '浓', '衞': '卫', '啟': '启',
+  '範': '范', '細': '细', '長': '长', '廣': '广', '遼': '辽', '螢': '萤', '侖': '仑', '錄': '录', '趙': '赵', '棟': '栋',
+  '針': '针', '紮': '扎', '載': '载', '駿': '骏', '鹽': '盐', '蘿': '萝', '龔': '龚', '貞': '贞', '紀': '纪', '淺': '浅',
+  '純': '纯', '鎌': '镰', '鎔': '镕', '鈕': '钮', '闊': '阔', '勢': '势', '瀨': '濑', '夢': '梦', '寬': '宽', '艷': '艳',
+  '薫': '薰', '抜': '拔', '偉': '伟', '權': '权', '綺': '绮', '規': '规', '現': '现', '譲': '让', '瑠': '琉', '鐸': '铎',
+  '徳': '德', '討': '讨', '鵝': '鹅', '輔': '辅', '輕': '轻', '訊': '讯', '筆': '笔', '額': '额', '擊': '击', '裏': '里',
+  '戰': '战', '單': '单', '鶴': '鹤', '捲': '卷', '渦': '涡', '壟': '垄', '飛': '飞', '裝': '装', '礦': '矿', '楨': '桢',
+  '臺': '台', '檳': '槟', '讃': '赞', '橫': '横', '濱': '滨', '幹': '干', '結': '结', '歡': '欢', '臨': '临', '養': '养',
+  '鄒': '邹', '準': '准', '備': '备', '撾': '挝', '轉': '转', '舊': '旧', '舖': '铺', '獵': '猎', '鷹': '鹰', '頭': '头',
+  '鍛': '锻', '勝': '胜', '創': '创', '櫚': '榈', '恆': '恒', '霧': '雾', '亞': '亚', '傑': '杰', '華': '华', '馬': '马',
+  '爾': '尔', '國': '国', '門': '门', '衛': '卫', '鋒': '锋', '萬': '万', '與': '与', '為': '为', '從': '从', '來': '来',
+  '開': '开', '問': '问', '間': '间', '時': '时', '體': '体', '對': '对', '會': '会', '過': '过', '進': '进', '還': '还',
+  '這': '这', '點': '点', '線': '线', '邊': '边', '賽': '赛', '隊': '队', '聯': '联', '級': '级', '獎': '奖', '韓': '韩',
+  '蘭': '兰', '義': '义', '臘': '腊', '奧': '奥',
+};
+
+function toSimplifiedZh(s: string): string {
+  if (!s) return s;
+  let out = '';
+  let changed = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const rep = T2S_CHAR_MAP[ch];
+    if (rep) {
+      out += rep;
+      changed = true;
+    } else {
+      out += ch;
+    }
+  }
+  return changed ? out : s;
+}
+
+interface CuratedLegendEntry {
+  player_id: number;
+  name: string;
+  en_name: string;
+  birth_year: number;
+  pos: string;
+  height: number;
+  nationality: string;
+  injury_proneness: number;
+  youth_entry_season: number;
+  potential: number;
+  retire_after: number;
+  // [club_id, is_youth, ovr, pac, sho, pas, dri, def, phy, mv_eur]
+  timeline: Record<number, [number, number, number, number, number, number, number, number, number, number]>;
+}
+
+const CURATED_MISSING_LEGENDS: CuratedLegendEntry[] = [
+  {
+    player_id: 225083,
+    name: '恩戈洛·坎特',
+    en_name: "N'Golo Kanté",
+    birth_year: 1991,
+    pos: 'DM',
+    height: 168,
+    nationality: '法国',
+    injury_proneness: 5,
+    youth_entry_season: 2010,
+    potential: 91,
+    retire_after: 2028,
+    timeline: {
+      2010: [7042, 1, 63, 72, 48, 60, 64, 66, 68, 250_000],
+      2011: [7042, 0, 67, 75, 51, 64, 68, 70, 72, 550_000],
+      2012: [7042, 0, 71, 78, 54, 68, 72, 75, 76, 1_300_000],
+      2013: [1162, 0, 75, 80, 58, 73, 76, 79, 80, 3_500_000],
+      2014: [1162, 0, 80, 82, 62, 77, 80, 84, 83, 9_000_000],
+      2015: [1003, 0, 86, 84, 66, 81, 83, 89, 86, 32_000_000],
+      2016: [631, 0, 88, 84, 68, 82, 84, 90, 87, 55_000_000],
+      2017: [631, 0, 89, 84, 69, 83, 84, 91, 87, 80_000_000],
+      2018: [631, 0, 90, 84, 70, 84, 85, 92, 87, 100_000_000],
+      2019: [631, 0, 90, 83, 70, 84, 85, 91, 86, 90_000_000],
+      2020: [631, 0, 89, 82, 69, 83, 84, 90, 85, 70_000_000],
+      2021: [631, 0, 89, 81, 69, 83, 84, 90, 84, 55_000_000],
+      2022: [631, 0, 86, 78, 67, 81, 82, 88, 81, 30_000_000],
+      2023: [8023, 0, 84, 77, 66, 80, 81, 86, 80, 18_000_000],
+      2024: [8023, 0, 83, 76, 66, 79, 80, 85, 79, 10_000_000],
+      2025: [8023, 0, 82, 74, 65, 79, 79, 84, 78, 6_000_000],
+    },
+  },
+  {
+    player_id: 339808,
+    name: '特奥·埃尔南德斯',
+    en_name: 'Theo Hernández',
+    birth_year: 1997,
+    pos: 'LB',
+    height: 184,
+    nationality: '法国',
+    injury_proneness: 4,
+    youth_entry_season: 2014,
+    potential: 90,
+    retire_after: 2033,
+    timeline: {
+      2014: [13, 1, 63, 78, 52, 58, 64, 61, 66, 800_000],
+      2015: [13, 1, 70, 84, 58, 65, 72, 68, 72, 3_500_000],
+      2016: [1108, 0, 77, 89, 64, 72, 78, 74, 78, 15_000_000],
+      2017: [418, 0, 79, 91, 66, 74, 80, 75, 80, 22_000_000],
+      2018: [418, 0, 80, 91, 68, 75, 81, 76, 81, 20_000_000],
+      2019: [5, 0, 83, 93, 72, 78, 83, 79, 83, 40_000_000],
+      2020: [5, 0, 86, 94, 75, 80, 85, 82, 85, 55_000_000],
+      2021: [5, 0, 87, 94, 76, 81, 86, 83, 86, 60_000_000],
+      2022: [5, 0, 88, 95, 77, 82, 87, 84, 87, 65_000_000],
+      2023: [5, 0, 88, 95, 77, 82, 87, 84, 87, 65_000_000],
+      2024: [5, 0, 87, 94, 76, 81, 86, 83, 86, 55_000_000],
+      2025: [1114, 0, 85, 92, 75, 80, 85, 81, 85, 40_000_000],
+    },
+  },
+  {
+    player_id: 4673,
+    name: '韦斯利·斯内德',
+    en_name: 'Wesley Sneijder',
+    birth_year: 1984,
+    pos: 'AM',
+    height: 170,
+    nationality: '荷兰',
+    injury_proneness: 6,
+    youth_entry_season: 2002,
+    potential: 90,
+    retire_after: 2018,
+    timeline: {
+      2010: [46, 0, 90, 79, 86, 92, 88, 56, 70, 45_000_000],
+      2011: [46, 0, 88, 77, 85, 90, 87, 55, 68, 38_000_000],
+      2012: [46, 0, 85, 75, 83, 88, 85, 54, 67, 22_000_000],
+      2013: [141, 0, 84, 73, 83, 87, 84, 53, 66, 18_000_000],
+      2014: [141, 0, 83, 72, 82, 87, 83, 52, 65, 16_000_000],
+      2015: [141, 0, 82, 70, 81, 86, 82, 50, 64, 12_000_000],
+      2016: [141, 0, 80, 68, 80, 85, 80, 48, 62, 7_000_000],
+      2017: [417, 0, 77, 65, 78, 83, 78, 46, 60, 3_000_000],
+    },
+  },
+  {
+    player_id: 4257,
+    name: '萨穆埃尔·埃托奥',
+    en_name: "Samuel Eto'o",
+    birth_year: 1981,
+    pos: 'ST',
+    height: 179,
+    nationality: '喀麦隆',
+    injury_proneness: 5,
+    youth_entry_season: 1998,
+    potential: 91,
+    retire_after: 2018,
+    timeline: {
+      2010: [46, 0, 90, 91, 90, 80, 88, 45, 78, 42_000_000],
+      2011: [2700, 0, 88, 88, 88, 79, 86, 44, 76, 35_000_000],
+      2012: [2700, 0, 86, 85, 86, 78, 84, 42, 75, 24_000_000],
+      2013: [631, 0, 83, 82, 84, 76, 82, 40, 72, 12_000_000],
+      2014: [29, 0, 80, 78, 81, 75, 80, 39, 70, 6_000_000],
+      2015: [589, 0, 78, 74, 80, 74, 78, 38, 68, 4_000_000],
+      2016: [589, 0, 76, 71, 78, 73, 76, 37, 66, 2_500_000],
+      2017: [589, 0, 74, 68, 76, 72, 74, 36, 64, 1_500_000],
+    },
+  },
+  {
+    player_id: 22202,
+    name: '迭戈·米利托',
+    en_name: 'Diego Milito',
+    birth_year: 1979,
+    pos: 'ST',
+    height: 183,
+    nationality: '阿根廷',
+    injury_proneness: 6,
+    youth_entry_season: 1999,
+    potential: 89,
+    retire_after: 2016,
+    timeline: {
+      2010: [46, 0, 88, 80, 90, 78, 85, 42, 79, 30_000_000],
+      2011: [46, 0, 86, 77, 88, 77, 83, 41, 77, 18_000_000],
+      2012: [46, 0, 84, 74, 86, 76, 81, 40, 75, 10_000_000],
+      2013: [46, 0, 80, 70, 82, 74, 78, 39, 72, 4_000_000],
+      2014: [1444, 0, 78, 68, 80, 73, 76, 38, 70, 2_000_000],
+      2015: [1444, 0, 76, 66, 78, 72, 74, 37, 68, 1_000_000],
+    },
+  },
+];
+
+function buildCuratedLegendPlayer(entry: CuratedLegendEntry, season: number, clubs: Record<string, any>, destinySeed: number): any | null {
+  if (season < entry.youth_entry_season || season > entry.retire_after) return null;
+  const years = Object.keys(entry.timeline).map(Number).sort((a, b) => a - b);
+  let pickY = years[0];
+  for (const y of years) {
+    if (y <= season) pickY = y;
+  }
+  const t = entry.timeline[pickY];
+  if (!t) return null;
+  const [rawCid, isYouth, ovr, pac, sho, pas, dri, def, phy, mv] = t;
+  const cid = clubs[String(rawCid)] ? rawCid : 0;
+  const pObj: any = {
+    player_id: entry.player_id,
+    name: entry.name,
+    en_name: entry.en_name,
+    birth_year: entry.birth_year,
+    pos: entry.pos,
+    height: entry.height,
+    nationality: entry.nationality,
+    injury_proneness: entry.injury_proneness,
+    youth_entry_season: entry.youth_entry_season,
+    potential: entry.potential,
+    club_id: cid,
+    is_youth: isYouth,
+    base_ovr: ovr,
+    dynamic_delta: 0,
+    ovr,
+    pac, sho, pas, dri, def, phy,
+    d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
+    market_value: mv,
+    wage: calcWage(mv, ovr),
+    contract_until: season + 2 + (entry.player_id % 3),
+    fitness: 95,
+    morale: 78,
+    morale_reason: isYouth ? '渴望证明自己，冲击一线队' : '赛季备战状态良好',
+    missed_matches: 0,
+    injured_days: 0,
+    season_injury_days: 0,
+    exp_ceiling_delta: 0,
+    transfer_listed: 0,
+    training_focus: 'balanced',
+    position_train: '',
+    position_train_progress: 0,
+    season_apps: 0,
+    season_starts: 0,
+    season_goals: 0,
+    season_assists: 0,
+    season_rating_sum: 0,
+    season_rating_cnt: 0,
+    retired: 0,
+  };
+  pObj.secondary_positions = computeSecondaryPositions(pObj);
+  initPlayerDestiny(pObj, season, destinySeed);
+  return pObj;
+}
+
+function fixLogoUrl(url?: string): string {
+  if (!url) return '';
+  return String(url).replace(/([^:]\/)\/+/g, '$1');
+}
+
+const CURATED_PLAYER_NAME_FIXES: Record<number, string> = {
+  288230: '奥斯曼·登贝莱',
+  462250: '若昂·菲利克斯',
+  196948: '安德烈亚斯·克里斯滕森',
+  411975: '朱尔·孔德',
+  294808: '弗兰克·凯西',
+};
+
+function cleanPlayerDisplayName(pid: number, rawName: string): string {
+  if (CURATED_PLAYER_NAME_FIXES[pid]) return CURATED_PLAYER_NAME_FIXES[pid];
+  return toSimplifiedZh(rawName);
+}
+
+function ensureSimplifiedNamesIfNeeded(save: any): boolean {
+  if (save.simplified_zh_v2) return false;
+  for (const c of Object.values(save.clubs || {}) as any[]) {
+    if (c && typeof c.name === 'string') c.name = toSimplifiedZh(c.name);
+    if (c && typeof c.logo_url === 'string' && c.logo_url) c.logo_url = fixLogoUrl(c.logo_url);
+  }
+  for (const p of save.players || []) {
+    if (p && typeof p.name === 'string') p.name = cleanPlayerDisplayName(Number(p.player_id), p.name);
+  }
+  save.simplified_zh_v1 = true;
+  save.simplified_zh_v2 = true;
+  return true;
+}
+
+function ensureCuratedLegendsIfNeeded(save: any): boolean {
+  const season = Number(save.meta?.current_season || 2010);
+  const flagKey = `curated_legends_v1_${season}`;
+  if (save[flagKey]) return false;
+  const existing = new Set<number>((save.players || []).map((p: any) => p.player_id));
+  const seed = typeof save.destiny_seed === 'number' ? save.destiny_seed : 123456;
+  let added = false;
+  for (const entry of CURATED_MISSING_LEGENDS) {
+    if (existing.has(entry.player_id)) continue;
+    const pObj = buildCuratedLegendPlayer(entry, season, save.clubs || {}, seed);
+    if (pObj) {
+      save.players.push(pObj);
+      existing.add(entry.player_id);
+      added = true;
+    }
+  }
+  save[flagKey] = true;
+  return added || true;
+}
+
 const POS_ZH_ENGINE: Record<string, string> = {
   GK: '门将', CB: '中卫', LB: '左后卫', RB: '右后卫', DM: '后腰', CM: '中前卫', AM: '前腰', LW: '左边锋', RW: '右边锋', ST: '前锋',
 };
@@ -1243,6 +1542,12 @@ const ZH_SEARCH_ALIASES: Record<string, string[]> = {
   '奥西姆亨': ['奥斯梅恩', 'osimhen'],
   '琼阿梅尼': ['楚阿梅尼', 'tchouameni'],
   '楚阿梅尼': ['琼阿梅尼', 'tchouameni'],
+  '恩戈洛坎特': ['坎特', 'ngolokante'],
+  '坎特': ['恩戈洛坎特', 'ngolokante'],
+  '特奥': ['特奥埃尔南德斯', 'theohernandez'],
+  '斯内德': ['韦斯利斯内德', 'wesleysneijder'],
+  '埃托奥': ['萨穆埃尔埃托奥', 'samueletoo'],
+  '米利托': ['迭戈米利托', 'diegomilito'],
   '阿利森': ['阿利松', 'alisson'],
   '阿利松': ['阿利森', 'alisson'],
   // Clubs: popular Chinese abbreviations
@@ -1611,8 +1916,10 @@ async function loadSave(saveId: string): Promise<any> {
     const b4 = await cleanSaveNationalitiesIfNeeded(cached);
     const b5 = ensurePlayerDestiniesIfNeeded(cached);
     const b6 = ensurePlayerMultiPosIfNeeded(cached);
+    const b7 = ensureSimplifiedNamesIfNeeded(cached);
+    const b8 = ensureCuratedLegendsIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -1625,8 +1932,10 @@ async function loadSave(saveId: string): Promise<any> {
   const b4 = await cleanSaveNationalitiesIfNeeded(s);
   const b5 = ensurePlayerDestiniesIfNeeded(s);
   const b6 = ensurePlayerMultiPosIfNeeded(s);
+  const b7 = ensureSimplifiedNamesIfNeeded(s);
+  const b8 = ensureCuratedLegendsIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8) await persistSave(s);
   return s;
 }
 
@@ -3209,9 +3518,9 @@ export const localApi = {
         const cinfo = meta.clubs[String(r[0])] || [`Club ${r[0]}`, '', '', ''];
         return {
           club_id: r[0],
-          name: cinfo[0],
+          name: toSimplifiedZh(cinfo[0]),
           country: cinfo[1],
-          logo_url: cinfo[2],
+          logo_url: fixLogoUrl(cinfo[2]),
           league_code: r[2],
           hist_rank: r[3],
           hist_manager: r[4],
@@ -3221,7 +3530,7 @@ export const localApi = {
           tv_revenue: r[8],
           reputation: r[9],
           xi_ovr: r[10],
-          stars: (r[11] || []).map((s: any[]) => ({ name: s[0], pos: s[1], base_ovr: s[2] })),
+          stars: (r[11] || []).map((s: any[]) => ({ name: toSimplifiedZh(s[0]), pos: s[1], base_ovr: s[2] })),
         };
       })
       .sort((a: any, b: any) => b.reputation - a.reputation || a.hist_rank - b.hist_rank);
@@ -3373,7 +3682,7 @@ export const localApi = {
       const comm = Math.max(2_000_000, Math.round(tv * (0.55 + (r[9] - 65) * 0.025)));
       const matchday = Math.max(1_500_000, Math.round(tv * 0.25));
       clubs[String(cid)] = {
-        club_id: cid, name: ci[0], country: ci[1], logo_url: ci[2], league_code: r[2],
+        club_id: cid, name: toSimplifiedZh(ci[0]), country: ci[1], logo_url: fixLogoUrl(ci[2]), league_code: r[2],
         reputation: r[9], transfer_budget: r[5], wage_budget_weekly: r[6], balance: r[7],
         tv_revenue: tv, commercial_revenue: comm, matchday_revenue: matchday, hist_base_budget: r[5],
         season_transfer_spend: 0, season_transfer_income: 0, season_prize_money: 0,
@@ -3388,7 +3697,7 @@ export const localApi = {
       if (!clubs[cidStr]) {
         const cid = Number(cidStr);
         const obj: any = {
-          club_id: cid, name: ci[0], country: ci[1] || '其他', logo_url: ci[2] || '', league_code: 'OTHER',
+          club_id: cid, name: toSimplifiedZh(ci[0]), country: ci[1] || '其他', logo_url: fixLogoUrl(ci[2] || ''), league_code: 'OTHER',
           reputation: 64, transfer_budget: 12_000_000, wage_budget_weekly: 120_000, balance: 18_000_000,
           tv_revenue: 8_000_000, commercial_revenue: 5_000_000, matchday_revenue: 3_000_000, hist_base_budget: 12_000_000,
           season_transfer_spend: 0, season_transfer_income: 0, season_prize_money: 0,
@@ -3421,7 +3730,7 @@ export const localApi = {
       const ovr = s[3];
       const pObj: any = {
         player_id: pid,
-        name: cm[1],
+        name: cleanPlayerDisplayName(pid, cm[1]),
         en_name: cm[10] || '',
         birth_year: cm[2],
         pos: core.pos[cm[3]] || 'ST',
@@ -3589,6 +3898,8 @@ export const localApi = {
     };
 
     ensureAiClubTacticsIfNeeded(save);
+    ensureSimplifiedNamesIfNeeded(save);
+    ensureCuratedLegendsIfNeeded(save);
     if (gameMode === 'beginner') {
       aiAutoManageLineup(save, clubId);
       aiAutoManageTraining(save);
@@ -5724,7 +6035,7 @@ export const localApi = {
         const mv = Math.max(50_000, (s[10] || 100) * 1000);
         const posStr = core.pos[cm[3]] || 'ST';
         const newY: any = {
-          player_id: cm[0], name: cm[1], en_name: cm[10] || '', birth_year: cm[2], pos: posStr, height: cm[4],
+          player_id: cm[0], name: cleanPlayerDisplayName(cm[0], cm[1]), en_name: cm[10] || '', birth_year: cm[2], pos: posStr, height: cm[4],
           nationality: core.nats[cm[5]] || 'Other', injury_proneness: cm[6], youth_entry_season: cm[7], potential: cm[9],
           club_id: cid, is_youth: 1, base_ovr: s[3], dynamic_delta: 0, ovr: s[3],
           pac: s[4], sho: s[5], pas: s[6], dri: s[7], def: s[8], phy: s[9],
@@ -5821,6 +6132,9 @@ export const localApi = {
       }
     }
     notableWk.sort((a, b) => b.potential - a.potential);
+
+    // 4.4 Inject any curated legends reaching youth_entry_season in newSeason (e.g. Theo Hernández in 2014)
+    ensureCuratedLegendsIfNeeded(save);
 
     // 4.5 Emergency Minimum First-Team Squad Floor (15 players): prevent soft-lock if user forgot to renew many contracts
     const emergencyPromoted: string[] = [];

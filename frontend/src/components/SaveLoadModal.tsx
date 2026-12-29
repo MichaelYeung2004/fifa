@@ -182,8 +182,11 @@ export const SaveLoadModal: React.FC<Props> = ({
               <Save className="w-4 h-4 text-emerald-700" />
               <span>随时存档与读档管理</span>
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-              当前执教：{currentClubName} · {fmtSeason(currentSeason)} · {currentDate} · 预算 {fmtEur(currentBudget)}
+            <p className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+              <span>{currentClubName}</span>
+              <span>· {fmtSeason(currentSeason)}</span>
+              <span>· {currentDate}</span>
+              <span className="font-semibold text-emerald-700">· 预算 {fmtEur(currentBudget)}</span>
             </p>
           </div>
           <button
