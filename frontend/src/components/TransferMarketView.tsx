@@ -219,7 +219,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="搜索中文/英文名、俱乐部、国籍（如 姆巴佩 / C罗）"
+                  placeholder="模糊搜索姓名/英文/外号/球队/国籍（如 凯尔沃克 / 皇马 姆巴佩 / C罗）"
                   className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-green-700"
                 />
               </div>

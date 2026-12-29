@@ -882,20 +882,165 @@ function generateSecondaryCup(clubsMap: Record<string, any>, myClubId: number, m
   return [];
 }
 
+function normSearch(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/ø/g, 'o')
+    .replace(/ł/g, 'l')
+    .replace(/đ/g, 'd')
+    .replace(/ß/g, 'ss')
+    .replace(/æ/g, 'ae')
+    .replace(/œ/g, 'oe')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s·•・∙.\-–—_'’`",/()（）[\]【】]+/g, '');
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (!needle || needle.length > haystack.length) return false;
+  let i = 0;
+  for (let j = 0; j < haystack.length && i < needle.length; j++) {
+    if (haystack[j] === needle[i]) i++;
+  }
+  return i === needle.length;
+}
+
 const ZH_SEARCH_ALIASES: Record<string, string[]> = {
-  'c罗': ['克里斯蒂亚诺·罗纳尔多', 'cristiano ronaldo'],
-  '总裁': ['克里斯蒂亚诺·罗纳尔多'],
-  '梅西': ['利昂内尔·梅西', 'lionel messi'],
-  '姆总': ['基利安·姆巴佩', 'mbappe'],
-  '魔人': ['埃尔林·哈兰德', 'haaland'],
-  '丁丁': ['凯文·德布劳内', 'de bruyne'],
-  '魔笛': ['卢卡·莫德里奇', 'modric'],
-  '法老': ['穆罕默德·萨拉赫', 'salah'],
+  // Players: nicknames, abbreviations & common Chinese transliteration variants
+  'c罗': ['克里斯蒂亚诺罗纳尔多', 'cristianoronaldo'],
+  '总裁': ['克里斯蒂亚诺罗纳尔多', 'cristianoronaldo'],
+  '梅西': ['利昂内尔梅西', '里奥梅西', 'lionelmessi'],
+  '梅老板': ['利昂内尔梅西', 'lionelmessi'],
+  '球王': ['利昂内尔梅西', 'lionelmessi'],
+  '姆总': ['基利安姆巴佩', 'kylianmbappe'],
+  '神龟': ['基利安姆巴佩', 'kylianmbappe'],
+  '魔人': ['埃尔林哈兰德', 'erlinghaaland'],
+  '丁丁': ['凯文德布劳内', 'kevindebruyne'],
+  '魔笛': ['卢卡莫德里奇', 'lukamodric'],
+  '宽师': ['托尼克罗斯', 'tonikroos'],
+  '奔马': ['卡里姆本泽马', 'karimbenzema'],
+  '霸王龙': ['卡里姆本泽马', 'karimbenzema'],
+  '水爷': ['塞尔吉奥拉莫斯', 'sergioramos'],
+  '小白': ['安德烈斯伊涅斯塔', 'andresiniesta'],
+  '大圣': ['加雷斯贝尔', 'garethbale'],
+  '法老': ['穆罕默德萨拉赫', 'mohamedsalah'],
   '内少': ['内马尔', 'neymar'],
-  '贝林': ['裘德·贝林厄姆', 'bellingham'],
+  '马儿': ['内马尔', 'neymar'],
+  '贝林': ['裘德贝林厄姆', 'judebellingham'],
   '小熊': ['维尼修斯', 'vinicius'],
-  '莱万': ['罗伯特·莱万多夫斯基', 'lewandowski'],
+  '熊皇': ['维尼修斯', 'vinicius'],
+  '维尼': ['维尼修斯', 'vinicius'],
+  '莱万': ['罗伯特莱万多夫斯基', 'robertlewandowski'],
+  '苏牙': ['路易斯苏亚雷斯', 'luissuarez'],
+  '奉先': ['伊布拉希莫维奇', 'ibrahimovic'],
+  '伊布': ['伊布拉希莫维奇', 'ibrahimovic'],
+  '小罗': ['罗纳尔迪尼奥', 'ronaldinho'],
+  '圣卡西': ['卡西利亚斯', 'casillas'],
+  '卡西': ['卡西利亚斯', 'casillas'],
+  '小新': ['诺伊尔', 'neuer'],
+  '波霸': ['博格巴', 'pogba'],
+  '小魔仙': ['迪巴拉', 'dybala'],
+  '公牛': ['劳塔罗马丁内斯', 'lautaromartinez'],
+  '太子': ['福登', 'philfoden'],
+  '寒王': ['科尔帕尔默', 'colepalmer'],
+  '裤袜': ['库尔图瓦', 'courtois'],
+  '李哥': ['罗德里戈', 'rodrygo'],
+  '82': ['巴尔韦德', 'federicovalverde'],
+  '胖虎': ['卡塞米罗', 'casemiro'],
+  'b费': ['布鲁诺费尔南德斯', 'brunofernandes'],
+  'b席': ['贝尔纳多席尔瓦', 'bernardosilva'],
+  'taa': ['亚历山大阿诺德', 'alexanderarnold'],
+  '阿诺德': ['亚历山大阿诺德', 'alexanderarnold'],
+  '范迪克': ['范戴克', 'vandijk'],
+  '范戴克': ['范迪克', 'vandijk'],
+  '孙哥': ['孙兴慜', 'heungminson'],
+  '格子': ['格列兹曼', 'griezmann'],
+  '特狮': ['特尔施特根', 'terstegen'],
+  '钱多多': ['多纳鲁马', 'donnarumma'],
+  'k77': ['克瓦拉茨赫利亚', 'kvaratskhelia'],
+  '克瓦拉': ['克瓦拉茨赫利亚', 'kvaratskhelia'],
+  '奥斯梅恩': ['奥西姆亨', 'osimhen'],
+  '奥西姆亨': ['奥斯梅恩', 'osimhen'],
+  '琼阿梅尼': ['楚阿梅尼', 'tchouameni'],
+  '楚阿梅尼': ['琼阿梅尼', 'tchouameni'],
+  '阿利森': ['阿利松', 'alisson'],
+  '阿利松': ['阿利森', 'alisson'],
+  // Clubs: popular Chinese abbreviations
+  '皇马': ['皇家马德里', 'realmadrid'],
+  '巴萨': ['巴塞罗那', 'barcelona'],
+  '马竞': ['马德里竞技', 'atletico'],
+  '红魔': ['曼联', 'manchesterunited'],
+  '蓝月': ['曼城', 'manchestercity'],
+  '红军': ['利物浦', 'liverpool'],
+  '枪手': ['阿森纳', 'arsenal'],
+  '蓝军': ['切尔西', 'chelsea'],
+  '大巴黎': ['巴黎圣日耳曼', 'parissaintgermain'],
+  '拜仁': ['拜仁慕尼黑', 'bayern'],
+  '大黄蜂': ['多特蒙德', 'dortmund'],
+  '多特': ['多特蒙德', 'dortmund'],
+  '药厂': ['勒沃库森', 'leverkusen'],
+  '国米': ['国际米兰', 'inter'],
+  '尤文': ['尤文图斯', 'juventus'],
+  '老妇人': ['尤文图斯', 'juventus'],
+  '喜鹊': ['纽卡斯尔', 'newcastle'],
+  '新月': ['利雅得新月'],
+  '胜利': ['利雅得胜利'],
 };
+
+function scorePlayerSearchMatch(
+  rawQuery: string,
+  normQ: string,
+  tokens: string[],
+  pName: string,
+  pEn: string,
+  clubName: string,
+  nat: string
+): number {
+  const nName = normSearch(pName);
+  const nEn = normSearch(pEn);
+  const nClub = normSearch(clubName);
+  const nNat = normSearch(nat);
+  const nAll = `${nName} ${nEn} ${nClub} ${nNat}`;
+
+  // Expand aliases for full query or individual tokens
+  const fullAliases = ZH_SEARCH_ALIASES[normQ] || ZH_SEARCH_ALIASES[rawQuery];
+
+  // Tier 4: Exact normalized player name match (e.g. "凯尔沃克" === "凯尔沃克", "kylewalker" === "kylewalker")
+  if (nName === normQ || (nEn && nEn === normQ)) return 4;
+  if (fullAliases && fullAliases.some((a) => nName === a || nEn === a || nName.includes(a) || nEn.includes(a))) {
+    return 4;
+  }
+
+  // Tier 3: Direct substring match inside normalized Chinese/English name (handles "凯尔沃克" -> "凯尔·沃克", "mbappe" -> "Kylian Mbappé")
+  if (nName.includes(normQ) || (nEn && nEn.includes(normQ))) {
+    return nName.startsWith(normQ) || nEn.startsWith(normQ) ? 3.5 : 3;
+  }
+
+  // Tier 2.5: Normalized club or nationality match (e.g. "皇马", "曼城", "英格兰")
+  if (nClub.includes(normQ) || nNat.includes(normQ)) return 2.5;
+  if (fullAliases && fullAliases.some((a) => nClub.includes(a) || nAll.includes(a))) return 2.5;
+
+  // Tier 2: Multi-token match (every space-separated token matches name/en/club/nat or alias, e.g. "曼城 沃克" or "凯尔 沃克")
+  if (tokens.length > 1) {
+    const allMatch = tokens.every((tk) => {
+      const nt = normSearch(tk);
+      if (!nt) return true;
+      if (nAll.includes(nt)) return true;
+      const al = ZH_SEARCH_ALIASES[nt] || ZH_SEARCH_ALIASES[tk];
+      if (al && al.some((a) => nAll.includes(a))) return true;
+      return nt.length >= 2 && (isSubsequence(nt, nName) || (nEn.length > 0 && isSubsequence(nt, nEn)));
+    });
+    if (allMatch) return 2;
+  }
+
+  // Tier 1: Ordered subsequence fuzzy match in player name for 2+ char queries (e.g. "凯沃克" -> "凯尔·沃克", "kwalker" -> "kylewalker")
+  if (normQ.length >= 2) {
+    if (isSubsequence(normQ, nName)) return 1.2;
+    if (nEn && normQ.length >= 3 && isSubsequence(normQ, nEn)) return 1.0;
+  }
+
+  return 0;
+}
 
 async function localizeSaveIfNeeded(save: any): Promise<void> {
   if (save.zh_localized_v1) return;
@@ -3133,6 +3278,7 @@ export const localApi = {
         injured_cnt: mySquad.filter((p: any) => p.injured_days > 0).length,
         tired_cnt: first.filter((p: any) => !p.injured_days && (p.fitness ?? 95) < 75).length,
         unhappy_cnt: first.filter((p: any) => (p.morale ?? 75) < 55).length,
+        expiring_cnt: first.filter((p: any) => (!p.loan_parent_club_id || p.loan_parent_club_id === 0) && Number(p.contract_until || 0) <= season + 1).length,
         weekly_wages: mySquad.reduce((s: number, p: any) => s + p.wage, 0),
         avg_ovr: first.length ? first.reduce((s: number, p: any) => s + p.ovr, 0) / first.length : 70,
         avg_morale: first.length ? first.reduce((s: number, p: any) => s + p.morale, 0) / first.length : 75,
@@ -3329,6 +3475,8 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const q = String(params.q || '').trim().toLowerCase();
+    const normQ = normSearch(q);
+    const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const pos = String(params.pos || '');
     const minOvr = Number(params.min_ovr || 0);
     const maxAge = Number(params.max_age || 45);
@@ -3340,6 +3488,7 @@ export const localApi = {
     const pageSize = 40;
 
     const filtered: any[] = [];
+    const scoreMap = new Map<number, number>();
     for (const p of save.players) {
       if (p.retired || p.club_id === cid) continue;
       if (pos && p.pos !== pos) continue;
@@ -3350,20 +3499,26 @@ export const localApi = {
       if (onlyWk && (age > 21 || p.potential < 82)) continue;
       const cl = save.clubs[String(p.club_id)];
       if (league && cl?.league_code !== league) continue;
-      if (q) {
-        const hay = `${p.name} ${p.en_name || ''} ${cl?.name || ''} ${p.nationality}`.toLowerCase();
-        const aliasTerms = ZH_SEARCH_ALIASES[q];
-        const matched = hay.includes(q) || (aliasTerms ? aliasTerms.some((t) => hay.includes(t)) : false);
-        if (!matched) continue;
+      if (normQ) {
+        const sc = scorePlayerSearchMatch(q, normQ, qTokens, p.name, p.en_name || '', cl?.name || '自由球员', p.nationality || '');
+        if (sc <= 0) continue;
+        scoreMap.set(p.player_id, sc);
       }
       filtered.push(p);
     }
 
-    if (sortBy === 'potential') filtered.sort((a, b) => b.potential - a.potential || b.ovr - a.ovr);
-    else if (sortBy === 'value_desc') filtered.sort((a, b) => b.market_value - a.market_value);
-    else if (sortBy === 'value_asc') filtered.sort((a, b) => a.market_value - b.market_value || b.ovr - a.ovr);
-    else if (sortBy === 'age_asc') filtered.sort((a, b) => b.birth_year - a.birth_year || b.potential - a.potential);
-    else filtered.sort((a, b) => b.ovr - a.ovr || b.market_value - a.market_value);
+    const baseCmp = (a: any, b: any) => {
+      if (sortBy === 'potential') return b.potential - a.potential || b.ovr - a.ovr;
+      if (sortBy === 'value_desc') return b.market_value - a.market_value;
+      if (sortBy === 'value_asc') return a.market_value - b.market_value || b.ovr - a.ovr;
+      if (sortBy === 'age_asc') return b.birth_year - a.birth_year || b.potential - a.potential;
+      return b.ovr - a.ovr || b.market_value - a.market_value;
+    };
+    if (normQ) {
+      filtered.sort((a, b) => (scoreMap.get(b.player_id) || 0) - (scoreMap.get(a.player_id) || 0) || baseCmp(a, b));
+    } else {
+      filtered.sort(baseCmp);
+    }
 
     const myClub = save.clubs[String(cid)];
     const slice = filtered.slice((page - 1) * pageSize, page * pageSize).map((p) => {
@@ -4415,12 +4570,12 @@ export const localApi = {
         dbp.fitness = Math.max(20, Math.round(sp.stamina * 10) / 10);
         dbp.missed_matches = 0;
 
-        // Combine in-match shout morale + match result + personal performance + promised squad_role expectation!
+        // Combine match result + personal performance + promised squad_role expectation (based on pre-match dbp.morale so temporary in-match shouts don't inflate morale on losses!)
         let perfDelta = 0;
-        if (sp.goals > 0) perfDelta += Math.min(7, sp.goals * 3);
-        if (sp.assists > 0) perfDelta += Math.min(4, sp.assists * 2);
-        if (sp.rating >= 7.8) perfDelta += 3;
-        else if (sp.rating >= 7.2) perfDelta += 1;
+        if (sp.goals > 0) perfDelta += Math.min(res < 0 ? 4 : 7, sp.goals * (res < 0 ? 2 : 3));
+        if (sp.assists > 0) perfDelta += Math.min(res < 0 ? 2 : 4, sp.assists * (res < 0 ? 1 : 2));
+        if (sp.rating >= 7.8) perfDelta += res < 0 ? 1.5 : 3;
+        else if (sp.rating >= 7.2) perfDelta += res < 0 ? 0.5 : 1;
         else if (sp.rating <= 5.7) perfDelta -= 4;
         if (sp.red > 0) perfDelta -= 8;
 
@@ -4431,36 +4586,37 @@ export const localApi = {
           const didStart = sp.started !== false;
           if (role === 'key') {
             if (didStart) {
-              roleDelta = 0.5;
+              roleDelta = res >= 0 ? 0.5 : 0;
             } else {
-              roleDelta = -2;
+              roleDelta = -2.5;
               roleNote = '承诺「绝对主力」却仅替补登场，略有不满';
             }
           } else if (role === 'starter') {
             if (!didStart) {
-              roleDelta = -0.5;
+              roleDelta = -1;
             }
           } else if (role === 'rotation') {
             if (didStart) {
-              roleDelta = 2.5;
+              roleDelta = res >= 0 ? 2.0 : 0.5;
               roleNote = '「替补轮换」获主帅首发信任，斗志大增';
             } else {
-              roleDelta = 1.5;
+              roleDelta = res >= 0 ? 1.0 : 0;
               roleNote = '替补登场融入轮换，心态积极';
             }
           } else if (role === 'prospect') {
             if (didStart) {
-              roleDelta = 4;
+              roleDelta = res >= 0 ? 3.0 : 1.0;
               roleNote = '「重点培养」新星获一线队首发，信心爆棚';
             } else {
-              roleDelta = 2.5;
+              roleDelta = res >= 0 ? 2.0 : 0.5;
               roleNote = '「重点培养」新星获替补锻炼机会，干劲十足';
             }
           }
         }
 
-        const prevMorale = sp.morale ?? dbp.morale ?? 75;
-        const netMoraleDelta = baseMoraleDelta + perfDelta + roleDelta;
+        const prevMorale = dbp.morale ?? 75;
+        const injuryMoralePen = sp.injured_days_added > 0 ? -6 : 0;
+        const netMoraleDelta = baseMoraleDelta + perfDelta + roleDelta + injuryMoralePen;
         dbp.morale = Math.min(99, Math.max(20, Math.round(prevMorale + netMoraleDelta)));
 
         if (team.club_id === cid) {
@@ -4846,7 +5002,6 @@ export const localApi = {
     const snapMap = new Map<number, any[]>();
     for (const s of newSnap) snapMap.set(s[0], s);
 
-    const isBeginnerPre = isBeginnerSave(save);
     const isUnemployedPre = save.meta.is_unemployed === '1';
     const expiredFreeDepartures: string[] = [];
     const expiringNextYear: string[] = [];
@@ -4898,11 +5053,11 @@ export const localApi = {
           p.transfer_listed = 0;
         }
       }
-      // Contract expiry handling:
-      // Pro Mode: user's non-youth, non-loaned players expire on Bosman free transfer if contract_until <= newSeason,
+      // Contract expiry handling (unified for BOTH Beginner Mode & Pro Mode!):
+      // User's non-youth, non-loaned players expire on Bosman free transfer if contract_until <= newSeason,
       // and players entering their final year (contract_until === newSeason + 1) trigger a summer renewal warning.
-      // Beginner Mode & AI clubs: auto-extend expiring contracts to keep gameplay smooth.
-      if (!isBeginnerPre && !isUnemployedPre && p.club_id === myCid && !p.is_youth && (!p.loan_parent_club_id || p.loan_parent_club_id === 0)) {
+      // AI clubs & academy youth auto-extend to keep AI rosters healthy.
+      if (!isUnemployedPre && p.club_id === myCid && !p.is_youth && (!p.loan_parent_club_id || p.loan_parent_club_id === 0)) {
         if (Number(p.contract_until || 0) <= newSeason) {
           expiredFreeDepartures.push(`${p.name}（${p.pos}，能力 ${p.ovr}）`);
           p.club_id = 0;
@@ -4947,8 +5102,92 @@ export const localApi = {
           notableWk.push({ potential: cm[9], name: cm[1], pos: posStr, club: save.clubs[String(cid)]?.name || '自由青训' });
         }
       }
+    } else {
+      // Procedural realistic academy youth intake for 2026+ future seasons so saves stay rich forever!
+      const FIRST_NAMES = ['卢卡', '马特奥', '雨果', '莱奥', '诺亚', '恩佐', '加布里埃尔', '迪奥戈', '蒂亚戈', '伊桑', '朱利安', '马克斯', '尼科', '保罗', '阿德里安', '塞缪尔', '阿莱克斯', '托马斯'];
+      const LAST_NAMES = ['席尔瓦', '马丁内斯', '莫雷诺', '费尔南德斯', '杜兰特', '贝克尔', '施密特', '罗西', '比安奇', '科斯塔', '桑托斯', '沃克', '戴维斯', '莫雷尔', '勒布朗', '加西亚', '洛佩斯', '卡瓦略'];
+      const POS_POOL = ['GK', 'CB', 'CB', 'LB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'];
+      let maxPid = save.players.reduce((mx: number, p: any) => Math.max(mx, Number(p.player_id || 0)), 9_000_000);
+      const activeClubs = (Object.values(save.clubs) as any[]).filter(
+        (c) => BIG5_CODES.includes(c.league_code) || Object.values(SECOND_TIER_MAP).includes(c.league_code)
+      );
+      for (const cl of activeClubs) {
+        const cnt = cl.club_id === myCid ? 4 : BIG5_CODES.includes(cl.league_code) ? 2 : 1;
+        for (let k = 0; k < cnt; k++) {
+          maxPid += 1;
+          const posStr = POS_POOL[(maxPid + k) % POS_POOL.length];
+          const ageY = 16 + (maxPid % 3);
+          const repBonus = Math.max(0, Math.round(((cl.reputation || 72) - 70) * 0.28));
+          const isGem = Math.random() < (cl.reputation >= 84 ? 0.14 : 0.06);
+          const ovr = Math.min(72, 56 + repBonus + Math.floor(Math.random() * 8) + (isGem ? 4 : 0));
+          const pot = Math.min(94, isGem ? 85 + Math.floor(Math.random() * 9) : Math.max(ovr + 8, 72 + repBonus + Math.floor(Math.random() * 11)));
+          const fn = FIRST_NAMES[(maxPid * 7 + k) % FIRST_NAMES.length];
+          const ln = LAST_NAMES[(maxPid * 13 + cl.club_id) % LAST_NAMES.length];
+          const pName = `${fn}·${ln}`;
+          const mv = Math.max(150_000, Math.round((isGem ? 3_500_000 : 450_000) * (1 + repBonus * 0.12)));
+          save.players.push({
+            player_id: maxPid,
+            name: pName,
+            en_name: '',
+            birth_year: newSeason - ageY,
+            pos: posStr,
+            height: posStr === 'GK' || posStr === 'CB' ? 186 : 178,
+            nationality: cl.country || '英格兰',
+            injury_proneness: 5 + (maxPid % 4),
+            youth_entry_season: newSeason,
+            potential: pot,
+            club_id: cl.club_id,
+            is_youth: 1,
+            base_ovr: ovr,
+            dynamic_delta: 0,
+            ovr,
+            pac: Math.min(92, ovr + 4),
+            sho: Math.min(90, ovr + (['ST', 'LW', 'RW', 'AM'].includes(posStr) ? 3 : -6)),
+            pas: Math.min(90, ovr + (['CM', 'AM', 'DM'].includes(posStr) ? 3 : -2)),
+            dri: Math.min(92, ovr + (['LW', 'RW', 'AM', 'ST'].includes(posStr) ? 4 : -3)),
+            def: Math.min(90, ovr + (['CB', 'LB', 'RB', 'DM'].includes(posStr) ? 4 : -10)),
+            phy: Math.min(88, ovr - 1),
+            d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
+            market_value: mv,
+            wage: Math.max(1200, Math.round(calcWage(mv, ovr) / 3)),
+            contract_until: newSeason + 4,
+            fitness: 96,
+            morale: 80,
+            morale_reason: '刚升入俱乐部青训梯队，朝气蓬勃',
+            squad_role: 'prospect',
+            injured_days: 0,
+            transfer_listed: 0,
+            loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
+            individual_focus: '',
+            season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
+          });
+          newYouthCnt++;
+          if (pot >= 86) {
+            notableWk.push({ potential: pot, name: pName, pos: posStr, club: cl.name });
+          }
+        }
+      }
     }
     notableWk.sort((a, b) => b.potential - a.potential);
+
+    // 4.5 Emergency Minimum First-Team Squad Floor (15 players): prevent soft-lock if user forgot to renew many contracts
+    const emergencyPromoted: string[] = [];
+    if (!isUnemployedPre) {
+      const myFirstNow = save.players.filter((p: any) => p.club_id === myCid && !p.retired && !p.is_youth);
+      if (myFirstNow.length < 15) {
+        const need = 15 - myFirstNow.length;
+        const myYouthNow = save.players
+          .filter((p: any) => p.club_id === myCid && !p.retired && p.is_youth)
+          .sort((a: any, b: any) => b.ovr - a.ovr || b.potential - a.potential);
+        for (const yp of myYouthNow.slice(0, need)) {
+          yp.is_youth = 0;
+          yp.squad_role = 'prospect';
+          yp.contract_until = Math.max(yp.contract_until || 0, newSeason + 3);
+          yp.morale = Math.max(yp.morale ?? 75, 80);
+          emergencyPromoted.push(`${yp.name}（${yp.pos}，${yp.ovr}）`);
+        }
+      }
+    }
 
     // 5. Next Season Fixtures (prune old fixtures to keep IndexedDB nimble!)
     save.fixtures = [];
@@ -5053,6 +5292,13 @@ export const localApi = {
         save, save.meta.current_date, 'transfer',
         `合同年续约提醒（${expiringNextYear.length} 人明年到期）`,
         `以下一线队球员的合同将于 ${newSeason + 1} 年夏窗到期，请及时前往「战术与阵容」页面完成续约或提前出售套现：${expiringNextYear.slice(0, 10).join('、')}${expiringNextYear.length > 10 ? ` 等 ${expiringNextYear.length} 人` : ''}。`
+      );
+    }
+    if (emergencyPromoted.length) {
+      addInbox(
+        save, save.meta.current_date, 'youth',
+        `一线队人数补齐：紧急提拔 ${emergencyPromoted.length} 名青训`,
+        `因一线队人员紧缺，俱乐部已从青训营临时提拔以下球员补充阵容：${emergencyPromoted.join('、')}。建议及时在转会市场引援或续约主力！`
       );
     }
     if (newYouthCnt > 0) {

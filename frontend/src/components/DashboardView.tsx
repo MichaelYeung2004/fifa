@@ -308,8 +308,13 @@ export const DashboardView: React.FC<Props> = ({
             {isBeginner ? `${club.formation || '4-3-3'} · ` : ''}
             {squad_summary.avg_ovr ? Number(squad_summary.avg_ovr).toFixed(1) : '-'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-            一线队 {squad_summary.total - squad_summary.youth_cnt}人 · 青训 {squad_summary.youth_cnt}人 · 伤病 {squad_summary.injured_cnt || 0}人
+          <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
+            <span>一线队 {squad_summary.total - squad_summary.youth_cnt}人 · 青训 {squad_summary.youth_cnt}人 · 伤病 {squad_summary.injured_cnt || 0}人</span>
+            {(squad_summary.expiring_cnt || 0) > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                合同剩1年 {squad_summary.expiring_cnt}人
+              </span>
+            )}
           </div>
         </div>
 
