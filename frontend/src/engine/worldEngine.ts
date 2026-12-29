@@ -50,12 +50,417 @@ const MODERN_CLUB_MIN_SEASON: Record<string, number> = {
 };
 
 const ACTIVE_DIV_FALLBACK: Record<string, string> = {
-  GB1: 'GB3', GB2: 'GB3',
-  ES1: 'ES3', ES2: 'ES3',
-  IT1: 'IT3', IT2: 'IT3',
-  L1: 'L3', L2: 'L3',
-  FR1: 'FR3', FR2: 'FR3',
+  GB1: 'GB5', GB2: 'GB5',
+  ES1: 'ES5', ES2: 'ES5',
+  IT1: 'IT5', IT2: 'IT5',
+  L1: 'L5', L2: 'L5',
+  FR1: 'FR5', FR2: 'FR5',
 };
+
+interface PyramidCountryConfig {
+  country: string;
+  tiers: [string, string, string, string];
+  poolCode: string;
+  t3SourceCodes: string[];
+  t4SourceCodes: string[];
+  targetSizes: (season: number) => [number, number, number, number];
+  relSlots: (season: number) => [number, number, number, number];
+}
+
+const PYRAMID_CONFIG: Record<string, PyramidCountryConfig> = {
+  GB1: {
+    country: '英格兰',
+    tiers: ['GB1', 'GB2', 'GB3', 'GB4'],
+    poolCode: 'GB5',
+    t3SourceCodes: ['GB1', 'GB2', 'GB3'],
+    t4SourceCodes: ['GB4', 'CNAT', 'NLS6'],
+    targetSizes: () => [20, 24, 24, 24],
+    relSlots: () => [3, 3, 4, 2],
+  },
+  ES1: {
+    country: '西班牙',
+    tiers: ['ES1', 'ES2', 'ES3', 'ES4'],
+    poolCode: 'ES5',
+    t3SourceCodes: ['ES1', 'ES2', 'E3G1', 'E3G2', 'ES3C', 'ES3D'],
+    t4SourceCodes: ['E4G1', 'E4G2', 'E4G3', 'E4G4', 'E4G5'],
+    targetSizes: () => [20, 22, 20, 20],
+    relSlots: () => [3, 4, 4, 2],
+  },
+  IT1: {
+    country: '意大利',
+    tiers: ['IT1', 'IT2', 'IT3', 'IT4'],
+    poolCode: 'IT5',
+    t3SourceCodes: ['IT1', 'IT2', 'IT3A', 'IT3B', 'IT3C'],
+    t4SourceCodes: ['IT4A', 'IT4B', 'IT4C', 'IT4D', 'IT4E', 'IT4F', 'IT4G', 'IT4H', 'IT4I'],
+    targetSizes: (s) => [20, s <= 2017 ? 22 : s === 2018 ? 19 : 20, 20, 20],
+    relSlots: () => [3, 4, 4, 2],
+  },
+  L1: {
+    country: '德国',
+    tiers: ['L1', 'L2', 'L3', 'L4'],
+    poolCode: 'L5',
+    t3SourceCodes: ['L1', 'L2', 'L3'],
+    t4SourceCodes: ['RLN4', 'RLSW', 'RLN3', 'RLW3', 'RLB3', 'OLNI', 'OLB2', 'OBLF'],
+    targetSizes: () => [18, 18, 20, 18],
+    relSlots: () => [3, 3, 4, 2],
+  },
+  FR1: {
+    country: '法国',
+    tiers: ['FR1', 'FR2', 'FR3', 'FR4'],
+    poolCode: 'FR5',
+    t3SourceCodes: ['FR1', 'FR2', 'FR3'],
+    t4SourceCodes: ['CN2A', 'CN2B', 'CN2C', 'CN2D', 'C3HF', 'C3IF', 'C3CM', 'C3NO', 'C3BR', 'C3PL', 'C3NA', 'C3VL', 'C3AR'],
+    targetSizes: (s) => [s >= 2023 ? 18 : 20, s >= 2024 ? 18 : 20, 18, 18],
+    relSlots: (s) => [s >= 2023 ? 2 : 3, 3, 3, 2],
+  },
+};
+
+const LOWER_TIER_CODES = new Set<string>(
+  Object.values(PYRAMID_CONFIG).flatMap((p) => [p.tiers[2], p.tiers[3]])
+);
+const PYRAMID_POOL_CODES = new Set<string>(
+  Object.values(PYRAMID_CONFIG).map((p) => p.poolCode)
+);
+
+function getPyramidForLeague(lg: string): { topLg: string; cfg: PyramidCountryConfig; tierIdx: number } | null {
+  for (const [topLg, cfg] of Object.entries(PYRAMID_CONFIG)) {
+    const idx = cfg.tiers.indexOf(lg);
+    if (idx >= 0) return { topLg, cfg, tierIdx: idx };
+  }
+  return null;
+}
+
+function isYouthOrReserveLowerClub(clubId: number, name: string, rawComp: string): boolean {
+  if (RESERVE_B_TEAM_IDS.has(clubId)) return true;
+  if (/^(GB21|IJ|ITJ|PT23)/.test(rawComp || '')) return true;
+  if (/(B队|二队|学院|温德尔|普里马维拉|U19|U21|U23|乌$|布$)/.test(name || '')) return true;
+  return false;
+}
+
+function assignExactPyramidTiers(clubs: Record<string, any>, players: any[], season: number, meta: any): void {
+  const eraM = Math.min(1.08, 0.36 + Math.max(0, season - 2010) * 0.048);
+  const pCountByClub = new Map<number, number>();
+  for (const p of players || []) {
+    if (!p.retired && p.club_id > 0) {
+      pCountByClub.set(p.club_id, (pCountByClub.get(p.club_id) || 0) + 1);
+    }
+  }
+  const activeTop2 = new Set<number>();
+  for (const c of Object.values(clubs) as any[]) {
+    if (BIG5_CODES.includes(c.league_code) || Object.values(SECOND_TIER_MAP).includes(c.league_code)) {
+      activeTop2.add(c.club_id);
+    }
+  }
+
+  for (const cfg of Object.values(PYRAMID_CONFIG)) {
+    const [, , t3Code, t4Code] = cfg.tiers;
+    const [, , t3Size, t4Size] = cfg.targetSizes(season);
+    const t3Set = new Set(cfg.t3SourceCodes);
+    const t4Set = new Set(cfg.t4SourceCodes);
+
+    // First clear any stale/reserve clubs (e.g. Stuttgart II / Hoffenheim II) that came with rawComp === t3Code/t4Code
+    for (const c of Object.values(clubs) as any[]) {
+      if (c.club_id <= 0 || activeTop2.has(c.club_id)) continue;
+      if (c.league_code === t3Code || c.league_code === t4Code) {
+        const mi = meta?.clubs?.[String(c.club_id)];
+        const rawComp = String(mi?.[3] || c.league_code || '');
+        c.league_code = isYouthOrReserveLowerClub(c.club_id, c.name, rawComp) ? 'OTHER' : cfg.poolCode;
+      }
+    }
+
+    const candidates: { club: any; rawComp: string; pCnt: number; isT3Src: boolean; isT4Src: boolean }[] = [];
+    for (const c of Object.values(clubs) as any[]) {
+      if (c.club_id <= 0 || activeTop2.has(c.club_id)) continue;
+      const mi = meta?.clubs?.[String(c.club_id)];
+      const rawComp = String(mi?.[3] || c.league_code || '');
+      const country = String(mi?.[1] || c.country || '');
+      if (country !== cfg.country) continue;
+      if (isYouthOrReserveLowerClub(c.club_id, c.name, rawComp)) continue;
+      candidates.push({
+        club: c,
+        rawComp,
+        pCnt: pCountByClub.get(c.club_id) || 0,
+        isT3Src: t3Set.has(rawComp) || c.league_code === t3Code,
+        isT4Src: t4Set.has(rawComp) || c.league_code === t4Code,
+      });
+    }
+
+    // Pick exact T3 clubs: prefer T3/former-T2 source codes with real active players first
+    const forT3 = [...candidates].sort((a, b) => {
+      if (a.isT3Src !== b.isT3Src) return a.isT3Src ? -1 : 1;
+      const aHasSq = a.pCnt >= 11 ? 1 : 0;
+      const bHasSq = b.pCnt >= 11 ? 1 : 0;
+      if (aHasSq !== bHasSq) return bHasSq - aHasSq;
+      if (b.pCnt !== a.pCnt) return b.pCnt - a.pCnt;
+      return (b.club.reputation || 60) - (a.club.reputation || 60);
+    });
+    const t3Chosen = forT3.slice(0, t3Size);
+    const t3Ids = new Set(t3Chosen.map((x) => x.club.club_id));
+
+    // Pick exact T4 clubs from remaining senior clubs
+    const remaining = candidates.filter((x) => !t3Ids.has(x.club.club_id));
+    const forT4 = [...remaining].sort((a, b) => {
+      if (a.isT4Src !== b.isT4Src) return a.isT4Src ? -1 : 1;
+      const aHasSq = a.pCnt >= 11 ? 1 : 0;
+      const bHasSq = b.pCnt >= 11 ? 1 : 0;
+      if (aHasSq !== bHasSq) return bHasSq - aHasSq;
+      if (b.pCnt !== a.pCnt) return b.pCnt - a.pCnt;
+      return (b.club.reputation || 55) - (a.club.reputation || 55);
+    });
+    const t4Chosen = forT4.slice(0, t4Size);
+    const t4Ids = new Set(t4Chosen.map((x) => x.club.club_id));
+
+    t3Chosen.forEach((x, idx) => {
+      const c = x.club;
+      c.league_code = t3Code;
+      c.reputation = Math.max(58, Math.min(67, 65 - Math.floor(idx / 4)));
+      c.transfer_budget = Math.round((4_200_000 - idx * 80_000) * eraM);
+      c.wage_budget_weekly = Math.round((95_000 - idx * 1_500) * eraM);
+      c.balance = Math.max(2_000_000, Math.round(c.transfer_budget * 1.6));
+      c.hist_base_budget = c.transfer_budget;
+    });
+
+    t4Chosen.forEach((x, idx) => {
+      const c = x.club;
+      c.league_code = t4Code;
+      c.reputation = Math.max(51, Math.min(60, 58 - Math.floor(idx / 4)));
+      c.transfer_budget = Math.round((1_800_000 - idx * 35_000) * eraM);
+      c.wage_budget_weekly = Math.round((48_000 - idx * 700) * eraM);
+      c.balance = Math.max(1_000_000, Math.round(c.transfer_budget * 1.5));
+      c.hist_base_budget = c.transfer_budget;
+    });
+
+    for (const x of remaining) {
+      if (t4Ids.has(x.club.club_id)) continue;
+      const c = x.club;
+      c.league_code = cfg.poolCode;
+      c.reputation = Math.max(46, Math.min(54, c.reputation || 50));
+      c.transfer_budget = Math.round(800_000 * eraM);
+      c.wage_budget_weekly = Math.round(28_000 * eraM);
+      c.balance = Math.max(600_000, Math.round(c.transfer_budget * 1.4));
+      c.hist_base_budget = c.transfer_budget;
+    }
+  }
+}
+
+function ensurePromotedClubSquad(save: any, clubId: number, season: number): void {
+  const active = (save.players || []).filter((p: any) => p.club_id === clubId && !p.retired && !p.is_youth);
+  if (active.length >= 18) return;
+  const needPos = ['GK', 'GK', 'CB', 'CB', 'CB', 'LB', 'RB', 'DM', 'CM', 'CM', 'AM', 'LW', 'RW', 'ST', 'ST', 'CB', 'CM', 'ST', 'LB', 'RB', 'RW', 'LW'];
+  const haveByPos = new Map<string, number>();
+  for (const p of active) haveByPos.set(p.pos, (haveByPos.get(p.pos) || 0) + 1);
+  let maxPid = (save.players || []).reduce((mx: number, p: any) => Math.max(mx, Number(p.player_id || 0)), 9_000_000);
+  const club = save.clubs[String(clubId)];
+  const nat = club?.country || '英格兰';
+  const needed = 18 - active.length;
+  const freeAgents = (save.players || [])
+    .filter((p: any) => p.club_id === 0 && !p.retired && !p.is_youth && p.ovr >= 58 && p.ovr <= 70)
+    .sort((a: any, b: any) => b.ovr - a.ovr);
+
+  let added = 0;
+  for (let pass = 0; pass < 2 && added < needed; pass++) {
+    for (const pos of needPos) {
+      if (added >= needed) break;
+      if (pass === 0 && (haveByPos.get(pos) || 0) >= (pos === 'GK' ? 2 : pos === 'CB' ? 3 : 2)) continue;
+      const faIdx = freeAgents.findIndex((p: any) => p.pos === pos && p.club_id === 0);
+      if (faIdx >= 0) {
+        const fa = freeAgents[faIdx];
+        fa.club_id = clubId;
+        fa.contract_until = season + 2;
+        haveByPos.set(pos, (haveByPos.get(pos) || 0) + 1);
+        added++;
+        continue;
+      }
+      maxPid++;
+      const ovr = 62 + (maxPid % 6);
+      const pObj: any = {
+        player_id: maxPid,
+        name: `${club?.name?.slice(0, 2) || '梯队'}青训${maxPid % 99}`,
+        en_name: `Academy ${maxPid % 99}`,
+        birth_year: season - (20 + (maxPid % 8)),
+        pos,
+        height: pos === 'GK' ? 189 : 180,
+        nationality: nat,
+        injury_proneness: 4,
+        youth_entry_season: season,
+        potential: Math.min(78, ovr + 6),
+        club_id: clubId,
+        is_youth: 0,
+        base_ovr: ovr,
+        dynamic_delta: 0,
+        ovr,
+        pac: ovr, sho: ovr - 2, pas: ovr, dri: ovr - 1, def: pos === 'CB' || pos === 'DM' ? ovr + 2 : ovr - 8, phy: ovr,
+        d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
+        market_value: 650_000,
+        wage: 5_500,
+        contract_until: season + 2,
+        fitness: 95,
+        morale: 78,
+        morale_reason: '随队征战联赛，士气高涨',
+        missed_matches: 0,
+        injured_days: 0,
+        season_injury_days: 0,
+        exp_ceiling_delta: 0,
+        transfer_listed: 0,
+        training_focus: 'balanced',
+        position_train: '',
+        position_train_progress: 0,
+        season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0,
+        retired: 0,
+      };
+      pObj.secondary_positions = computeSecondaryPositions(pObj);
+      save.players.push(pObj);
+      haveByPos.set(pos, (haveByPos.get(pos) || 0) + 1);
+      added++;
+    }
+  }
+}
+
+function hashStrSeed(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function computeLowerTierStandings(save: any, lgCode: string, season: number, forceFull = false): any[] {
+  const pyr = getPyramidForLeague(lgCode);
+  const leagueClubs = (Object.values(save.clubs || {}) as any[])
+    .filter((c) => c.league_code === lgCode)
+    .sort((a, b) => a.club_id - b.club_id);
+  if (!leagueClubs.length) return [];
+
+  // Determine proportional match progress from the country's top division (monotonically advances throughout the season!)
+  let progressFrac = 1.0;
+  if (!forceFull && save.meta?.season_finished !== '1') {
+    const topLg = pyr?.topLg || 'GB1';
+    const topFix = (save.fixtures || []).filter((f: any) => f.season === season && f.competition === topLg);
+    if (topFix.length > 0) {
+      const playedCnt = topFix.filter((f: any) => f.played).length;
+      progressFrac = playedCnt / topFix.length;
+    } else {
+      progressFrac = 0;
+    }
+  }
+
+  // Deterministic seeded Berger double-round-robin schedule
+  const baseSeed = ((Number(save.destiny_seed || 12345) >>> 0) ^ (season * 2654435761) ^ hashStrSeed(lgCode)) >>> 0;
+  let rngState = baseSeed || 1;
+  const nextRand = () => {
+    rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  };
+
+  // Compute realistic club strength from real squad top-14 OVR + reputation + season form
+  const strengthMap = new Map<number, number>();
+  const ovrByClub = new Map<number, number[]>();
+  for (const p of save.players || []) {
+    if (!p.retired && !p.is_youth && p.club_id > 0) {
+      let arr = ovrByClub.get(p.club_id);
+      if (!arr) { arr = []; ovrByClub.set(p.club_id, arr); }
+      arr.push(Number(p.ovr || 60));
+    }
+  }
+  for (const c of leagueClubs) {
+    const ovrs = (ovrByClub.get(c.club_id) || []).sort((a, b) => b - a).slice(0, 14);
+    const avgOvr = ovrs.length >= 8 ? ovrs.reduce((s, v) => s + v, 0) / ovrs.length : (c.reputation || 58) + 2;
+    const formNoise = (nextRand() + nextRand() - 1) * 4.5; // realistic season variance (-4.5..+4.5)
+    strengthMap.set(c.club_id, avgOvr * 0.62 + (c.reputation || 58) * 0.38 + formNoise);
+  }
+
+  // Deterministic shuffle for Berger order
+  const teams: (number | null)[] = leagueClubs.map((c) => c.club_id);
+  for (let i = teams.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [teams[i], teams[j]] = [teams[j], teams[i]];
+  }
+  if (teams.length % 2 === 1) teams.push(null);
+  const n = teams.length;
+  const half = n / 2;
+  const arr = [...teams];
+  const firstHalf: [number, number][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const pairs: [number, number][] = [];
+    for (let i = 0; i < half; i++) {
+      const t1 = arr[i];
+      const t2 = arr[n - 1 - i];
+      if (t1 !== null && t2 !== null) pairs.push(r % 2 === 0 ? [t1, t2] : [t2, t1]);
+    }
+    firstHalf.push(pairs);
+    const last = arr.pop()!;
+    arr.splice(1, 0, last);
+  }
+  const allRounds = [...firstHalf, ...firstHalf.map((rd) => rd.map(([h, a]) => [a, h] as [number, number]))];
+  const roundsToPlay = Math.max(0, Math.min(allRounds.length, Math.round(progressFrac * allRounds.length)));
+
+  const table = new Map<number, any>();
+  for (const c of leagueClubs) {
+    table.set(c.club_id, {
+      club_id: c.club_id, name: c.name, reputation: c.reputation || 58,
+      p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0, form: [] as string[],
+      is_reserve_team: RESERVE_B_TEAM_IDS.has(c.club_id),
+    });
+  }
+
+  const samplePoisson = (lam: number) => {
+    const L = Math.exp(-Math.max(0.2, Math.min(3.8, lam)));
+    let k = 0;
+    let prod = 1;
+    do { k++; prod *= nextRand(); } while (prod > L && k < 8);
+    return k - 1;
+  };
+
+  for (let r = 0; r < roundsToPlay; r++) {
+    for (const [h, a] of allRounds[r]) {
+      const sh = strengthMap.get(h) || 60;
+      const sa = strengthMap.get(a) || 60;
+      const diff = (sh - sa) / 14;
+      const hg = samplePoisson(1.42 + diff * 0.48);
+      const ag = samplePoisson(1.12 - diff * 0.42);
+      const th = table.get(h);
+      const ta = table.get(a);
+      th.p++; ta.p++;
+      th.gf += hg; th.ga += ag;
+      ta.gf += ag; ta.ga += hg;
+      if (hg > ag) { th.w++; th.pts += 3; ta.l++; th.form.push('W'); ta.form.push('L'); }
+      else if (hg < ag) { ta.w++; ta.pts += 3; th.l++; th.form.push('L'); ta.form.push('W'); }
+      else { th.d++; th.pts += 1; ta.d++; ta.pts += 1; th.form.push('D'); ta.form.push('D'); }
+    }
+  }
+
+  const rows = Array.from(table.values());
+  rows.forEach((r) => { r.gd = r.gf - r.ga; r.form = r.form.slice(-5); });
+  rows.sort((a, b) => (b.pts - a.pts) || (b.gd - a.gd) || (b.gf - a.gf) || (b.reputation - a.reputation));
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  return rows;
+}
+
+function calcBalancedSwap(curSize: number, targetSize: number, baseSlots: number, maxDown: number, maxUp: number): { down: number; up: number } {
+  const delta = curSize - targetSize; // need down - up === delta
+  let down = baseSlots;
+  let up = baseSlots;
+  if (delta > 0) {
+    down = baseSlots + Math.ceil(delta / 2);
+    up = down - delta;
+  } else if (delta < 0) {
+    up = baseSlots + Math.ceil(-delta / 2);
+    down = up + delta;
+  }
+  if (up < 1 && delta < curSize) {
+    up = 1;
+    down = up + delta;
+  }
+  if (down < 1 && -delta < maxUp) {
+    down = 1;
+    up = down - delta;
+  }
+  down = Math.max(0, Math.min(maxDown, down));
+  up = Math.max(0, Math.min(maxUp, down - delta));
+  down = Math.max(0, Math.min(maxDown, up + delta));
+  return { down, up };
+}
 
 function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
   const idStr = String(c.club_id);
@@ -1327,21 +1732,33 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
 const CUP_NAMES: Record<string, string> = {
   GB1: '英格兰足总杯',
   GB2: '英格兰足总杯',
+  GB3: '英格兰足总杯',
+  GB4: '英格兰足总杯',
   ES1: '西班牙国王杯',
   ES2: '西班牙国王杯',
+  ES3: '西班牙国王杯',
+  ES4: '西班牙国王杯',
   IT1: '意大利杯',
   IT2: '意大利杯',
+  IT3: '意大利杯',
+  IT4: '意大利杯',
   L1: '德国杯',
   L2: '德国杯',
+  L3: '德国杯',
+  L4: '德国杯',
   FR1: '法国杯',
   FR2: '法国杯',
+  FR3: '法国杯',
+  FR4: '法国杯',
 };
 
 const LCUP_CONFIG: Record<string, { name: string; teams: number; dates: (s: number) => Record<number, string> }> = {
   GB1: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
   GB2: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
+  GB3: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
   FR1: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
   FR2: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
+  FR3: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
   ES1: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
   ES2: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
   IT1: { name: '意大利超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-03`, 4: `${s + 1}-01-06` }) },
@@ -1351,14 +1768,9 @@ const LCUP_CONFIG: Record<string, { name: string; teams: number; dates: (s: numb
 };
 
 function domesticPairLeagues(lg: string): string[] {
-  const map: Record<string, string[]> = {
-    GB1: ['GB1', 'GB2'], GB2: ['GB1', 'GB2'],
-    ES1: ['ES1', 'ES2'], ES2: ['ES1', 'ES2'],
-    IT1: ['IT1', 'IT2'], IT2: ['IT1', 'IT2'],
-    L1: ['L1', 'L2'], L2: ['L1', 'L2'],
-    FR1: ['FR1', 'FR2'], FR2: ['FR1', 'FR2'],
-  };
-  return map[lg] || [lg];
+  const pyr = getPyramidForLeague(lg);
+  if (pyr) return [pyr.cfg.tiers[0], pyr.cfg.tiers[1], pyr.cfg.tiers[2]];
+  return [lg];
 }
 
 export const TRAINING_FOCUSES: Record<string, { name: string; attrs: string[]; growth: number; fatigue: number }> = {
@@ -1990,6 +2402,9 @@ async function localizeSaveIfNeeded(save: any): Promise<void> {
       fetchGzipJson('players_core.json.gz'),
     ]);
     for (const [cidStr, c] of Object.entries(save.clubs) as [string, any][]) {
+      if (save.pyramid_v1 && (LOWER_TIER_CODES.has(c.league_code) || PYRAMID_POOL_CODES.has(c.league_code))) {
+        continue;
+      }
       const mi = meta.clubs[cidStr];
       if (mi && mi[0]) {
         c.name = mi[0];
@@ -2059,6 +2474,9 @@ async function enrichGlobalLeaguesIfNeeded(save: any): Promise<boolean> {
         } else {
           continue;
         }
+      }
+      if (save.pyramid_v1 && (LOWER_TIER_CODES.has(c.league_code) || PYRAMID_POOL_CODES.has(c.league_code))) {
+        continue;
       }
       const mi = meta.clubs[cidStr];
       if (mi && mi[1]) c.country = mi[1] === '图尔基耶' ? '土耳其' : mi[1] === '莫纳科' ? '法国' : mi[1];
@@ -2740,6 +3158,20 @@ async function ensureRealEuroScheduleIfNeeded(save: any): Promise<boolean> {
   return dirty || true;
 }
 
+async function ensurePyramidV1IfNeeded(save: any): Promise<boolean> {
+  if (save.pyramid_v1) return false;
+  try {
+    const meta = await fetchGzipJson('meta.json.gz');
+    const season = Number(save.meta?.current_season || 2022);
+    assignExactPyramidTiers(save.clubs || {}, save.players || [], season, meta);
+    if (!Array.isArray(save.pyramid_history)) save.pyramid_history = [];
+    save.pyramid_v1 = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
@@ -2757,8 +3189,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b11 = await ensureFifaCalibratedIfNeeded(cached);
     const b12 = await ensureSaveIntegrityV2IfNeeded(cached);
     const b13 = await ensureRealEuroScheduleIfNeeded(cached);
+    const b14 = await ensurePyramidV1IfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13 || b14) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -2778,8 +3211,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b11 = await ensureFifaCalibratedIfNeeded(s);
   const b12 = await ensureSaveIntegrityV2IfNeeded(s);
   const b13 = await ensureRealEuroScheduleIfNeeded(s);
+  const b14 = await ensurePyramidV1IfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13 || b14) await persistSave(s);
   return s;
 }
 
@@ -4741,11 +5175,16 @@ export const localApi = {
       });
     }
 
-    // 2nd tier Berger schedules
+    // Ensure every active Tier-2 club has at least 18 players (fills rare historical Transfermarkt gaps like 2020 Monza/Pordenone)
+    const tmpSaveForSquads = { clubs, players };
     for (const sec of Object.values(SECOND_TIER_MAP)) {
       const secClubs = (Object.values(clubs) as any[]).filter((c) => c.league_code === sec).map((c) => c.club_id);
+      for (const scid of secClubs) ensurePromotedClubSquad(tmpSaveForSquads, scid, season);
       if (secClubs.length >= 12) fixtures.push(...generateBerger(secClubs, season, sec, nextMid));
     }
+
+    // Assign exact real-world Tier-3 & Tier-4 pyramid divisions (e.g. GB3=24, GB4=24, ES3=20, ES4=20, IT3=20, IT4=20, L3=20, L4=18, FR3=18, FR4=18)
+    assignExactPyramidTiers(clubs, players, season, meta);
 
     // Full 3-Tier European Competitions (UCL 16 + UEL 16 + UECL 16: Group Stage + Knockout!)
     const uclClubs: number[] = [];
@@ -4794,12 +5233,16 @@ export const localApi = {
       save_id: saveId,
       zh_localized_v1: true,
       global_leagues_v1: true,
+      global_leagues_v2: true,
+      global_leagues_v3: true,
       nats_clean_v1: true,
       tactics_dna_v1: false,
       destiny_v1: true,
       multipos_v1: true,
       save_integrity_v2: true,
       euro_real_dates_v1: true,
+      pyramid_v1: true,
+      pyramid_history: [],
       destiny_seed: destinySeed,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
@@ -6151,10 +6594,20 @@ export const localApi = {
     const season = Number(save.meta.current_season);
     const myLg = save.clubs[String(cid)].league_code;
     const targetLg = league || myLg;
-    const standings = computeStandings(save, targetLg, season).map((r: any) => ({
+    const hasRealFixtures = (save.fixtures || []).some((f: any) => f.season === season && f.competition === targetLg);
+    const standings = (hasRealFixtures
+      ? computeStandings(save, targetLg, season)
+      : LOWER_TIER_CODES.has(targetLg)
+      ? computeLowerTierStandings(save, targetLg, season, false)
+      : computeStandings(save, targetLg, season)
+    ).map((r: any) => ({
       ...r,
       is_reserve_team: RESERVE_B_TEAM_IDS.has(r.club_id),
     }));
+    const pyrMeta = getPyramidForLeague(targetLg);
+    const tierSlots = pyrMeta ? pyrMeta.cfg.relSlots(season) : [3, 3, 4, 2];
+    const promoSpots = pyrMeta && pyrMeta.tierIdx > 0 ? tierSlots[pyrMeta.tierIdx - 1] : 0;
+    const relSpots = pyrMeta ? tierSlots[pyrMeta.tierIdx] : 3;
 
     // Compute exact league-only Golden Boot leaderboard from played league fixtures (not inflated by cup/European goals)
     const lgGoals = new Map<number, number>();
@@ -6171,26 +6624,48 @@ export const localApi = {
       }
     }
     const pById = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
-    const topScorers = lgGoals.size > 0
-      ? Array.from(lgGoals.entries())
-          .map(([pid, g]) => {
-            const p = pById.get(pid);
-            if (!p || p.retired) return null;
-            return {
-              ...p,
-              season_goals: g,
-              season_assists: hasAssistMeta ? (lgAssists.get(pid) || 0) : (p.season_assists || 0),
-              club_name: save.clubs[String(p.club_id)]?.name || '',
-            };
-          })
-          .filter(Boolean)
-          .sort((a: any, b: any) => b.season_goals - a.season_goals || b.season_assists - a.season_assists || b.ovr - a.ovr)
-          .slice(0, 12)
-      : save.players
-          .filter((p: any) => !p.retired && p.season_goals > 0 && save.clubs[String(p.club_id)]?.league_code === targetLg)
-          .sort((a: any, b: any) => b.season_goals - a.season_goals || b.season_assists - a.season_assists)
-          .slice(0, 12)
-          .map((p: any) => ({ ...p, club_name: save.clubs[String(p.club_id)]?.name || '' }));
+    let topScorers: any[] = [];
+    if (lgGoals.size > 0) {
+      topScorers = Array.from(lgGoals.entries())
+        .map(([pid, g]) => {
+          const p = pById.get(pid);
+          if (!p || p.retired) return null;
+          return {
+            ...p,
+            season_goals: g,
+            season_assists: hasAssistMeta ? (lgAssists.get(pid) || 0) : (p.season_assists || 0),
+            club_name: save.clubs[String(p.club_id)]?.name || '',
+          };
+        })
+        .filter(Boolean)
+        .sort((a: any, b: any) => b.season_goals - a.season_goals || b.season_assists - a.season_assists || b.ovr - a.ovr)
+        .slice(0, 12);
+    } else if (LOWER_TIER_CODES.has(targetLg) && !hasRealFixtures && standings.some((r: any) => r.gf > 0)) {
+      // Synthesize deterministic Golden Boot leaders from simulated club GF & actual attackers/midfielders
+      const gfMap = new Map<number, number>(standings.map((r: any) => [r.club_id, Number(r.gf || 0)]));
+      const cand: any[] = [];
+      for (const r of standings) {
+        const gf = gfMap.get(r.club_id) || 0;
+        if (gf <= 0) continue;
+        const attackers = save.players
+          .filter((p: any) => p.club_id === r.club_id && !p.retired && !p.is_youth && ['ST', 'LW', 'RW', 'AM', 'CM'].includes(p.pos))
+          .sort((a: any, b: any) => (b.pos === 'ST' ? 6 : 0) + b.ovr - ((a.pos === 'ST' ? 6 : 0) + a.ovr))
+          .slice(0, 3);
+        const shares = [0.27, 0.16, 0.11];
+        attackers.forEach((p: any, idx: number) => {
+          const g = Math.max(1, Math.round(gf * shares[idx]));
+          const a = Math.max(0, Math.round(gf * (idx === 0 ? 0.08 : 0.11)));
+          cand.push({ ...p, season_goals: g, season_assists: a, club_name: r.name });
+        });
+      }
+      topScorers = cand.sort((a, b) => b.season_goals - a.season_goals || b.season_assists - a.season_assists || b.ovr - a.ovr).slice(0, 12);
+    } else {
+      topScorers = save.players
+        .filter((p: any) => !p.retired && p.season_goals > 0 && save.clubs[String(p.club_id)]?.league_code === targetLg)
+        .sort((a: any, b: any) => b.season_goals - a.season_goals || b.season_assists - a.season_assists)
+        .slice(0, 12)
+        .map((p: any) => ({ ...p, club_name: save.clubs[String(p.club_id)]?.name || '' }));
+    }
 
     const enrich = (f: any) => ({
       ...f,
@@ -6211,6 +6686,12 @@ export const localApi = {
       season,
       selected_league: targetLg,
       my_league: myLg,
+      tier_idx: pyrMeta ? pyrMeta.tierIdx : 0,
+      promo_spots: promoSpots,
+      rel_spots: relSpots,
+      upper_league: pyrMeta && pyrMeta.tierIdx > 0 ? pyrMeta.cfg.tiers[pyrMeta.tierIdx - 1] : '',
+      lower_league: pyrMeta ? (pyrMeta.tierIdx < 3 ? pyrMeta.cfg.tiers[pyrMeta.tierIdx + 1] : pyrMeta.cfg.poolCode) : '',
+      pyramid_history: (save.pyramid_history || []).slice(-15),
       cup_name: CUP_NAMES[myLg] || '国内杯赛',
       lcup_name: LCUP_CONFIG[myLg]?.name || '',
       standings,
@@ -6822,43 +7303,125 @@ export const localApi = {
     if (defUeclW && !usedNextEuro.has(defUeclW.club_id)) { nextUel.push(defUeclW.club_id); usedNextEuro.add(defUeclW.club_id); }
 
     const standingsByLg: Record<string, any[]> = {};
+    if (!Array.isArray(save.pyramid_history)) save.pyramid_history = [];
     for (const lg of BIG5_CODES) {
-      const st = computeStandings(save, lg, oldSeason);
-      standingsByLg[lg] = st;
-      const sec = SECOND_TIER_MAP[lg];
-      const st2 = computeStandings(save, sec, oldSeason);
-      if (st.length) {
-        const champ = save.clubs[String(st[0].club_id)];
+      const cfg = PYRAMID_CONFIG[lg];
+      const [t1, t2, t3, t4] = cfg.tiers;
+      const st1 = computeStandings(save, t1, oldSeason);
+      standingsByLg[lg] = st1;
+      const st2 = computeStandings(save, t2, oldSeason);
+      const hasT3Fix = (save.fixtures || []).some((f: any) => f.season === oldSeason && f.competition === t3);
+      const st3 = hasT3Fix ? computeStandings(save, t3, oldSeason) : computeLowerTierStandings(save, t3, oldSeason, true);
+      const st4 = computeLowerTierStandings(save, t4, oldSeason, true);
+      const poolClubs = (Object.values(save.clubs) as any[])
+        .filter((c) => c.league_code === cfg.poolCode)
+        .sort((a, b) => (b.reputation || 50) - (a.reputation || 50) + (Math.random() - 0.5) * 6);
+
+      if (st1.length) {
+        const champ = save.clubs[String(st1[0].club_id)];
         if (champ) champ.titles_league = (champ.titles_league || 0) + 1;
-        st.forEach((r) => leagueRanks.set(r.club_id, [lg, r.rank, st.length]));
+        st1.forEach((r) => leagueRanks.set(r.club_id, [t1, r.rank, st1.length]));
         const uclSp = ['GB1', 'ES1'].includes(lg) ? 4 : ['IT1', 'L1'].includes(lg) ? 3 : 2;
         const uelSp = lg === 'FR1' ? 4 : 3;
         const ueclSp = lg === 'FR1' ? 4 : 3;
 
-        for (const r of st) {
+        for (const r of st1) {
           if (countLgIn(nextUcl, lg) >= uclSp || countLgIn(nextUcl, lg) >= 4 || nextUcl.length >= 16) break;
           if (!usedNextEuro.has(r.club_id)) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
-        for (const r of st) {
+        for (const r of st1) {
           if (countLgIn(nextUel, lg) >= uelSp || countLgIn(nextUel, lg) >= 4 || nextUel.length >= 16) break;
           if (!usedNextEuro.has(r.club_id)) { nextUel.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
-        for (const r of st) {
+        for (const r of st1) {
           if (countLgIn(nextUecl, lg) >= ueclSp || countLgIn(nextUecl, lg) >= 4 || nextUecl.length >= 16) break;
           if (!usedNextEuro.has(r.club_id)) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
 
-        st2.forEach((r) => leagueRanks.set(r.club_id, [sec, r.rank, st2.length]));
-        const rel = st.slice(-3).map((r) => r.club_id);
-        // Real-world federation rule: reserve B-teams (e.g. Barcelona B / Real Madrid Castilla in ES2) cannot promote to Tier 1!
-        const pro = st2
-          .filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id))
-          .slice(0, 3)
-          .map((r) => r.club_id);
-        if (rel.length === 3 && pro.length === 3) {
-          rel.forEach((id) => { save.clubs[String(id)].league_code = sec; });
-          pro.forEach((id) => { save.clubs[String(id)].league_code = lg; });
-        }
+        st2.forEach((r) => leagueRanks.set(r.club_id, [t2, r.rank, st2.length]));
+        st3.forEach((r) => leagueRanks.set(r.club_id, [t3, r.rank, st3.length]));
+        st4.forEach((r) => leagueRanks.set(r.club_id, [t4, r.rank, st4.length]));
+
+        // Full 4-Tier Cascading Pyramid Promotion & Relegation (with exact target size conservation!)
+        const [tgt1, tgt2, tgt3, tgt4] = cfg.targetSizes(newSeason);
+        const [slot12, slot23, slot34, slot45] = cfg.relSlots(oldSeason);
+
+        const eligibleT2Up = st2.filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id));
+        const eligibleT3Up = st3.filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id));
+        const eligibleT4Up = st4.filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id));
+
+        // Safe top/bottom slicers (NEVER call arr.slice(-0) which returns the whole array in JS!)
+        const takeTop = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(0, n) : []);
+        const takeBot = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(-n) : []);
+
+        // 1) T1 <-> T2
+        const sw12 = calcBalancedSwap(st1.length, tgt1, slot12, Math.max(0, st1.length - 1), eligibleT2Up.length);
+        const rel12 = takeBot(st1, sw12.down).map((r) => r.club_id);
+        const pro12 = takeTop(eligibleT2Up, sw12.up).map((r) => r.club_id);
+
+        // 2) T2 <-> T3
+        const mid2 = st2.length + rel12.length - pro12.length;
+        const sw23 = calcBalancedSwap(mid2, tgt2, slot23, Math.max(0, st2.length - pro12.length), eligibleT3Up.length);
+        const pro12Set = new Set(pro12);
+        const rel23 = takeBot(st2.filter((r) => !pro12Set.has(r.club_id)), sw23.down).map((r) => r.club_id);
+        const pro23 = takeTop(eligibleT3Up, sw23.up).map((r) => r.club_id);
+
+        // 3) T3 <-> T4
+        const mid3 = st3.length + rel23.length - pro23.length;
+        const sw34 = calcBalancedSwap(mid3, tgt3, slot34, Math.max(0, st3.length - pro23.length), eligibleT4Up.length);
+        const pro23Set = new Set(pro23);
+        const rel34 = takeBot(st3.filter((r) => !pro23Set.has(r.club_id)), sw34.down).map((r) => r.club_id);
+        const pro34 = takeTop(eligibleT4Up, sw34.up).map((r) => r.club_id);
+
+        // 4) T4 <-> T5 Pool
+        const mid4 = st4.length + rel34.length - pro34.length;
+        const sw45 = calcBalancedSwap(mid4, tgt4, Math.min(slot45, poolClubs.length), Math.max(0, st4.length - pro34.length), poolClubs.length);
+        const pro34Set = new Set(pro34);
+        const rel45 = takeBot(st4.filter((r) => !pro34Set.has(r.club_id)), sw45.down).map((r) => r.club_id);
+        const pro45 = takeTop(poolClubs, sw45.up).map((c) => c.club_id);
+
+        // Apply all 4 cascading tier movements atomically
+        rel12.forEach((id) => { save.clubs[String(id)].league_code = t2; });
+        pro12.forEach((id) => { save.clubs[String(id)].league_code = t1; });
+        rel23.forEach((id) => { save.clubs[String(id)].league_code = t3; });
+        pro23.forEach((id) => {
+          const cl = save.clubs[String(id)];
+          if (cl) {
+            cl.league_code = t2;
+            cl.reputation = Math.max(cl.reputation || 62, 65);
+            ensurePromotedClubSquad(save, id, newSeason);
+          }
+        });
+        rel34.forEach((id) => { save.clubs[String(id)].league_code = t4; });
+        pro34.forEach((id) => {
+          const cl = save.clubs[String(id)];
+          if (cl) {
+            cl.league_code = t3;
+            cl.reputation = Math.max(cl.reputation || 56, 59);
+          }
+        });
+        rel45.forEach((id) => { save.clubs[String(id)].league_code = cfg.poolCode; });
+        pro45.forEach((id) => {
+          const cl = save.clubs[String(id)];
+          if (cl) {
+            cl.league_code = t4;
+            cl.reputation = Math.max(cl.reputation || 51, 54);
+          }
+        });
+
+        const toRef = (id: number) => ({ club_id: id, name: save.clubs[String(id)]?.name || `Club ${id}` });
+        save.pyramid_history.push({
+          season: oldSeason,
+          country: cfg.country,
+          top_league: t1,
+          moves: [
+            { upper: t1, lower: t2, promoted: pro12.map(toRef), relegated: rel12.map(toRef) },
+            { upper: t2, lower: t3, promoted: pro23.map(toRef), relegated: rel23.map(toRef) },
+            { upper: t3, lower: t4, promoted: pro34.map(toRef), relegated: rel34.map(toRef) },
+            ...(pro45.length || rel45.length ? [{ upper: t4, lower: cfg.poolCode, promoted: pro45.map(toRef), relegated: rel45.map(toRef) }] : []),
+          ],
+        });
+        if (save.pyramid_history.length > 50) save.pyramid_history = save.pyramid_history.slice(-50);
       }
     }
     // Top up any European tier to 16 teams if defending-champ overlap left a slot open, strictly respecting max 4 per league
@@ -6887,6 +7450,28 @@ export const localApi = {
     for (const c of Object.values(save.clubs) as any[]) {
       if (c.club_id === 0) continue;
       if (!BIG5_CODES.includes(c.league_code) && !Object.values(SECOND_TIER_MAP).includes(c.league_code)) {
+        if (LOWER_TIER_CODES.has(c.league_code) || PYRAMID_POOL_CODES.has(c.league_code)) {
+          const pyr = getPyramidForLeague(c.league_code);
+          const eraM = Math.min(1.08, 0.36 + Math.max(0, newSeason - 2010) * 0.048);
+          if (pyr?.tierIdx === 2) {
+            c.transfer_budget = Math.max(Math.round(1_500_000 * eraM), Math.min(Math.round(8_000_000 * eraM), Math.round((c.transfer_budget || 3_500_000) * 0.72)));
+            c.wage_budget_weekly = Math.max(35_000, Math.min(140_000, Math.round((c.wage_budget_weekly || 80_000) * 0.75)));
+            c.reputation = Math.max(56, Math.min(68, c.reputation || 61));
+          } else if (pyr?.tierIdx === 3) {
+            c.transfer_budget = Math.max(Math.round(700_000 * eraM), Math.min(Math.round(3_000_000 * eraM), Math.round((c.transfer_budget || 1_500_000) * 0.72)));
+            c.wage_budget_weekly = Math.max(20_000, Math.min(70_000, Math.round((c.wage_budget_weekly || 45_000) * 0.75)));
+            c.reputation = Math.max(50, Math.min(61, c.reputation || 55));
+          } else {
+            c.reputation = Math.max(46, Math.min(55, c.reputation || 50));
+          }
+          c.season_transfer_spend = 0;
+          c.season_transfer_income = 0;
+          c.season_prize_money = 0;
+          c.ucl_status = 'NONE';
+          c.euro_comp = 'NONE';
+          c.euro_stage = 'NONE';
+          continue;
+        }
         // Keep global world clubs (Saudi 2023+ boom, CSL 2014-19 golden era, MLS, Portugal, Netherlands) era-synced!
         applyGlobalClubProfile(c, c.league_code, newSeason);
         continue;
@@ -7488,7 +8073,16 @@ export const localApi = {
     }
     for (const sec of Object.values(SECOND_TIER_MAP)) {
       const sc = (Object.values(save.clubs) as any[]).filter((c) => c.league_code === sec).map((c) => c.club_id);
+      for (const scid of sc) {
+        if (scid !== myCid) ensurePromotedClubSquad(save, scid, newSeason);
+      }
       if (sc.length >= 12) save.fixtures.push(...generateBerger(sc, newSeason, sec, nextMid));
+    }
+    // If user's club relegated into Tier 3, also generate full live Berger fixtures for their Tier-3 division
+    const myNextLgEarly = save.clubs[String(myCid)]?.league_code || '';
+    if (LOWER_TIER_CODES.has(myNextLgEarly)) {
+      const t3Clubs = (Object.values(save.clubs) as any[]).filter((c) => c.league_code === myNextLgEarly).map((c) => c.club_id);
+      if (t3Clubs.length >= 12) save.fixtures.push(...generateBerger(t3Clubs, newSeason, myNextLgEarly, nextMid));
     }
 
     // Generate next-season UCL, UEL & UECL full Group Stage + Knockout!

@@ -9,7 +9,12 @@ interface Props {
   onInspectClub?: (clubId: number) => void;
 }
 
-const LEAGUES = ['GB1', 'ES1', 'IT1', 'L1', 'FR1', 'GB2', 'ES2', 'IT2', 'L2', 'FR2'];
+const LEAGUE_TIERS: { label: string; codes: string[] }[] = [
+  { label: '顶级', codes: ['GB1', 'ES1', 'IT1', 'L1', 'FR1'] },
+  { label: '次级', codes: ['GB2', 'ES2', 'IT2', 'L2', 'FR2'] },
+  { label: '三级', codes: ['GB3', 'ES3', 'IT3', 'L3', 'FR3'] },
+  { label: '四级', codes: ['GB4', 'ES4', 'IT4', 'L4', 'FR4'] },
+];
 
 const EURO_INFO: Record<string, { title: string; subtitle: string; dot: string }> = {
   UCL: {
@@ -52,14 +57,19 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
 
   const totalTeams = data.standings.length;
   const isTopTier = ['GB1', 'ES1', 'IT1', 'L1', 'FR1'].includes(data.selected_league);
+  const promoSpots: number = isTopTier ? 0 : (data.promo_spots ?? 3);
+  const relSpots: number = data.rel_spots ?? 3;
   const promoEligibleIds = new Set(
     isTopTier
       ? []
-      : data.standings.filter((r: any) => !r.is_reserve_team).slice(0, 3).map((r: any) => r.club_id)
+      : data.standings.filter((r: any) => !r.is_reserve_team).slice(0, promoSpots).map((r: any) => r.club_id)
   );
   const uclCut = ['GB1', 'ES1'].includes(data.selected_league) ? 4 : ['IT1', 'L1'].includes(data.selected_league) ? 3 : 2;
   const uelCut = uclCut + (data.selected_league === 'FR1' ? 4 : 3);
   const ueclCut = uelCut + (data.selected_league === 'FR1' ? 4 : 3);
+  const latestPyrMoves = (data.pyramid_history || [])
+    .filter((h: any) => (h.moves || []).some((m: any) => m.upper === data.selected_league || m.lower === data.selected_league))
+    .slice(-1)[0];
 
   const isEuroTab = tab === 'UCL' || tab === 'UEL' || tab === 'UECL';
   const euroObj = isEuroTab ? data.euro?.[tab] : null;
@@ -95,19 +105,24 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
 
       {tab === 'league' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {LEAGUES.map((lg) => (
-              <button
-                key={lg}
-                onClick={() => setSelectedLeague(lg)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition shrink-0 ${
-                  data.selected_league === lg
-                    ? 'bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {LEAGUE_ZH[lg]}
-              </button>
+          <div className="bg-white rounded-xl border border-slate-200 p-2.5 space-y-1.5">
+            {LEAGUE_TIERS.map((group) => (
+              <div key={group.label} className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider w-8 shrink-0">{group.label}</span>
+                {group.codes.map((lg) => (
+                  <button
+                    key={lg}
+                    onClick={() => setSelectedLeague(lg)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition shrink-0 ${
+                      data.selected_league === lg
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-white'
+                    }`}
+                  >
+                    {LEAGUE_ZH[lg]}
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
 
@@ -115,17 +130,25 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
             {/* Standings Table */}
             <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">{LEAGUE_ZH[data.selected_league]} 积分榜</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">{LEAGUE_ZH[data.selected_league]} 积分榜</h3>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 tabular-nums">{totalTeams} 队</span>
+                </div>
                 <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
                   {isTopTier ? (
                     <>
                       <span className="flex items-center gap-1 text-indigo-700"><i className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> 欧冠</span>
                       <span className="flex items-center gap-1 text-amber-700"><i className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> 欧联</span>
                       <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 欧协</span>
-                      <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> 降级</span>
+                      <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> 后{relSpots}名降入{LEAGUE_ZH[data.lower_league] || '次级'}</span>
                     </>
                   ) : (
-                    <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 前3名升级</span>
+                    <>
+                      <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 前{promoSpots}名升入{LEAGUE_ZH[data.upper_league] || '上级'}</span>
+                      {relSpots > 0 && (
+                        <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> 后{relSpots}名降入{LEAGUE_ZH[data.lower_league] || '下级'}</span>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -153,9 +176,11 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                         if (r.rank <= uclCut) rankCls = 'bg-indigo-100 text-indigo-800';
                         else if (r.rank <= uelCut) rankCls = 'bg-amber-100 text-amber-800';
                         else if (r.rank <= ueclCut) rankCls = 'bg-emerald-100 text-emerald-800';
-                        else if (r.rank > totalTeams - 3) rankCls = 'bg-rose-100 text-rose-700';
+                        else if (r.rank > totalTeams - relSpots) rankCls = 'bg-rose-100 text-rose-700';
                       } else if (promoEligibleIds.has(r.club_id)) {
                         rankCls = 'bg-emerald-100 text-emerald-800';
+                      } else if (relSpots > 0 && r.rank > totalTeams - relSpots) {
+                        rankCls = 'bg-rose-100 text-rose-700';
                       }
                       return (
                         <tr key={r.club_id} className={isMe ? 'bg-emerald-50/80 font-bold' : 'hover:bg-slate-50'}>
@@ -201,6 +226,23 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                   </tbody>
                 </table>
               </div>
+              {latestPyrMoves && (
+                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-600 space-y-1">
+                  <div className="font-bold text-slate-700">{fmtSeason(latestPyrMoves.season)} 赛季末升降级变动</div>
+                  {(latestPyrMoves.moves || [])
+                    .filter((m: any) => m.upper === data.selected_league || m.lower === data.selected_league)
+                    .map((m: any, idx: number) => (
+                      <div key={idx} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="text-emerald-700 font-medium">
+                          ↑ 升入{LEAGUE_ZH[m.upper]}（来自{LEAGUE_ZH[m.lower]}）：{(m.promoted || []).map((c: any) => c.name).join('、') || '无'}
+                        </span>
+                        <span className="text-rose-600 font-medium">
+                          ↓ 降入{LEAGUE_ZH[m.lower]}（来自{LEAGUE_ZH[m.upper]}）：{(m.relegated || []).map((c: any) => c.name).join('、') || '无'}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
 
             {/* Golden Boot Leaderboard */}
