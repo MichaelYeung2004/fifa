@@ -4843,7 +4843,7 @@ export const localApi = {
     };
   },
 
-  async advance(saveId: string, maxDays = 45) {
+  async advance(saveId: string, maxDays = 65) {
     const save = await loadSave(saveId);
     ensureBoardAndCareer(save);
     const cid = Number(save.meta.player_club_id);

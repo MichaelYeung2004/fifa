@@ -150,7 +150,7 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
-      const res: any = await api.advance(saveId, 45);
+      const res: any = await api.advance(saveId, 65);
       if (res?.training_summary) {
         setTrainingBrief(res.training_summary);
       }

@@ -248,7 +248,7 @@ export const DashboardView: React.FC<Props> = ({
             </div>
             <div>
               <div className="text-slate-400">预期进球 xG</div>
-              <div className="font-bold text-slate-800">{aiReport.home_xg.toFixed(2)} - {aiReport.away_xg.toFixed(2)}</div>
+              <div className="font-bold text-slate-800">{Number(aiReport.home_xg || 0).toFixed(2)} - {Number(aiReport.away_xg || 0).toFixed(2)}</div>
             </div>
           </div>
 

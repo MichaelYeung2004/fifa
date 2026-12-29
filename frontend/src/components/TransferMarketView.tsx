@@ -712,7 +712,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         <span>{o.from_club_name}</span>
                         {o.from_league_code && (
                           <span className="text-[10px] font-normal px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-600">
-                            {LEAGUE_ZH[o.from_league_code] || o.from_league_code}
+                            {clubLeagueLabel(o.from_league_code, o.from_country)}
                           </span>
                         )}
                         <span>求购</span>

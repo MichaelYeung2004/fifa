@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
-import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { api, clubLeagueLabel, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
 import { posFit } from '../engine/formations';
 
 interface Props {
@@ -1511,7 +1511,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-bold text-xs text-slate-900">{o.club_name}</span>
                           <span className="text-[10px] px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-600">
-                            {LEAGUE_ZH[o.league_code] || o.league_code}
+                            {clubLeagueLabel(o.league_code, o.country)}
                           </span>
                           <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${
                             o.league_code === 'SA1' || o.league_code === 'CSL'
@@ -1672,19 +1672,40 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 {renewModal.feedback.ok ? <Check className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
                 <div>
                   <div>{renewModal.feedback.text}</div>
-                  {renewModal.feedback.expectedWage && !renewModal.feedback.ok && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRenewModal((cur) =>
-                          cur ? { ...cur, wage: Math.round(cur.feedback!.expectedWage! * 1.08), feedback: null } : cur
-                        )
-                      }
-                      className="mt-1 underline font-semibold cursor-pointer"
-                    >
-                      提薪至 {fmtEur(Math.round(renewModal.feedback.expectedWage * 1.08))}/周
-                    </button>
-                  )}
+                  {renewModal.feedback.expectedWage && !renewModal.feedback.ok && (() => {
+                    const baseTarget = Math.round(renewModal.feedback!.expectedWage! * 1.12);
+                    const nextWage = baseTarget > renewModal.wage
+                      ? baseTarget
+                      : renewModal.wage < renewModal.feedback!.expectedWage! * 3.0
+                      ? Math.max(renewModal.wage + 1000, Math.round(renewModal.wage * 1.2))
+                      : 0;
+                    return (
+                      <div className="flex flex-wrap items-center gap-3 mt-1">
+                        {nextWage > renewModal.wage && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRenewModal((cur) => (cur ? { ...cur, wage: nextWage, feedback: null } : cur))
+                            }
+                            className="underline font-semibold cursor-pointer"
+                          >
+                            提薪至 {fmtEur(nextWage)}/周
+                          </button>
+                        )}
+                        {renewModal.role !== 'key' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRenewModal((cur) => (cur ? { ...cur, role: 'key', feedback: null } : cur))
+                            }
+                            className="underline font-semibold cursor-pointer"
+                          >
+                            提高定位至「绝对主力」
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -1730,7 +1751,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 <div key={d.club_id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-bold text-xs text-slate-900 truncate">
-                      {d.club_name} <span className="text-[10px] font-normal text-slate-500 ml-1">{LEAGUE_ZH[d.league_code] || d.league_code}</span>
+                      {d.club_name} <span className="text-[10px] font-normal text-slate-500 ml-1">{clubLeagueLabel(d.league_code, d.country)}</span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                       {d.role} · 承担 {Math.round(d.wage_share * 100)}% 薪水 · 费 {fmtEur(d.loan_fee)}
