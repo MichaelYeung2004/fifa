@@ -22,104 +22,87 @@ interface ClubVisualTheme {
   ctaBg: string;
   fireworkColors: string[];
   ribbonColors: string[];
-  badgeText: string;
   glowRgb: string;
 }
 
 function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme {
   const name = clubName || '';
-  // Liverpool
   if (clubId === 31 || name.includes('利物浦')) {
     return {
-      heroBg: 'linear-gradient(135deg, #4A0710 0%, #8E1123 48%, #2A060B 100%)',
-      accentStrip: 'from-amber-300 via-yellow-400 to-red-500',
-      ctaBg: 'bg-gradient-to-r from-[#A61428] via-[#C8102E] to-amber-600 hover:from-[#8C1021] hover:to-amber-700',
-      fireworkColors: ['#E11D48', '#2563EB', '#F59E0B', '#FB7185', '#38BDF8', '#FACC15'],
-      ribbonColors: ['#F59E0B', '#FDE68A', '#DC2626', '#FFFFFF', '#FBBF24'],
-      badgeText: 'text-amber-200',
-      glowRgb: '220, 38, 38',
-    };
-  }
-  // Real Madrid
-  if (clubId === 418 || name.includes('皇马') || name.includes('皇家马德里')) {
-    return {
-      heroBg: 'linear-gradient(135deg, #091538 0%, #152D6B 48%, #0A1024 100%)',
-      accentStrip: 'from-amber-200 via-yellow-400 to-sky-400',
-      ctaBg: 'bg-gradient-to-r from-[#162D6B] via-[#1E3A8A] to-amber-600 hover:from-[#0F2152] hover:to-amber-700',
-      fireworkColors: ['#2563EB', '#F59E0B', '#F43F5E', '#38BDF8', '#FACC15', '#818CF8'],
-      ribbonColors: ['#F59E0B', '#FEF9C3', '#FFFFFF', '#60A5FA', '#D97706'],
-      badgeText: 'text-amber-200',
-      glowRgb: '245, 158, 11',
-    };
-  }
-  // Manchester United
-  if (clubId === 985 || name.includes('曼联')) {
-    return {
-      heroBg: 'linear-gradient(135deg, #520A12 0%, #99131F 50%, #18090B 100%)',
-      accentStrip: 'from-amber-300 via-yellow-400 to-red-600',
-      ctaBg: 'bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-amber-600 hover:from-[#991B1B] hover:to-amber-700',
-      fireworkColors: ['#DC2626', '#2563EB', '#F59E0B', '#FB7185', '#FACC15', '#38BDF8'],
-      ribbonColors: ['#F59E0B', '#FDE68A', '#DC2626', '#FFFFFF', '#111827'],
-      badgeText: 'text-amber-200',
-      glowRgb: '239, 68, 68',
-    };
-  }
-  // Manchester City
-  if (clubId === 281 || name.includes('曼城')) {
-    return {
-      heroBg: 'linear-gradient(135deg, #0A2540 0%, #0E568A 50%, #081C30 100%)',
-      accentStrip: 'from-sky-300 via-amber-300 to-sky-500',
-      ctaBg: 'bg-gradient-to-r from-sky-600 via-sky-700 to-amber-600 hover:from-sky-700 hover:to-amber-700',
-      fireworkColors: ['#7DD3FC', '#38BDF8', '#FDE047', '#FFFFFF', '#F59E0B'],
-      ribbonColors: ['#38BDF8', '#BAE6FD', '#F59E0B', '#FFFFFF'],
-      badgeText: 'text-sky-200',
-      glowRgb: '56, 189, 248',
-    };
-  }
-  // Barcelona
-  if (clubId === 131 || name.includes('巴塞罗那') || name.includes('巴萨')) {
-    return {
-      heroBg: 'linear-gradient(135deg, #101C4D 0%, #6D1234 52%, #0C1436 100%)',
-      accentStrip: 'from-blue-400 via-amber-300 to-rose-500',
-      ctaBg: 'bg-gradient-to-r from-blue-800 via-rose-700 to-amber-600 hover:from-blue-900 hover:to-amber-700',
-      fireworkColors: ['#FDE047', '#3B82F6', '#E11D48', '#FFFFFF', '#F59E0B'],
-      ribbonColors: ['#2563EB', '#E11D48', '#FBBF24', '#FFFFFF'],
-      badgeText: 'text-amber-200',
+      heroBg: 'linear-gradient(155deg, #2A050B 0%, #640D1B 52%, #1C070C 100%)',
+      accentStrip: 'from-amber-300 via-yellow-400 to-rose-500',
+      ctaBg: 'bg-gradient-to-r from-[#9F1239] via-[#BE123C] to-amber-600 hover:from-[#881337] hover:to-amber-700',
+      fireworkColors: ['#FDE68A', '#F59E0B', '#FB7185', '#60A5FA', '#FFFFFF'],
+      ribbonColors: ['#F59E0B', '#FDE68A', '#F43F5E', '#FFFFFF', '#FBBF24'],
       glowRgb: '225, 29, 72',
     };
   }
-  // Bayern / Arsenal / AC Milan
-  if (clubId === 27 || clubId === 11 || clubId === 5 || name.includes('拜仁') || name.includes('阿森纳') || name.includes('AC米兰')) {
+  if (clubId === 418 || name.includes('皇马') || name.includes('皇家马德里')) {
     return {
-      heroBg: 'linear-gradient(135deg, #4C0A15 0%, #8E1626 50%, #1C0A0E 100%)',
-      accentStrip: 'from-amber-300 via-yellow-400 to-rose-500',
-      ctaBg: 'bg-gradient-to-r from-rose-700 via-red-700 to-amber-600 hover:from-rose-800 hover:to-amber-700',
-      fireworkColors: ['#DC2626', '#2563EB', '#F59E0B', '#FB7185', '#FACC15', '#38BDF8'],
-      ribbonColors: ['#DC2626', '#F59E0B', '#FFFFFF', '#FDE68A'],
-      badgeText: 'text-amber-200',
-      glowRgb: '239, 68, 68',
-    };
-  }
-  // Inter / Chelsea / PSG
-  if (clubId === 46 || clubId === 631 || clubId === 583 || name.includes('国际米兰') || name.includes('切尔西') || name.includes('巴黎')) {
-    return {
-      heroBg: 'linear-gradient(135deg, #081A42 0%, #123678 50%, #09132B 100%)',
-      accentStrip: 'from-amber-300 via-sky-300 to-blue-500',
-      ctaBg: 'bg-gradient-to-r from-blue-700 via-indigo-700 to-amber-600 hover:from-blue-800 hover:to-amber-700',
-      fireworkColors: ['#FDE047', '#60A5FA', '#FFFFFF', '#F59E0B', '#38BDF8'],
-      ribbonColors: ['#2563EB', '#F59E0B', '#FFFFFF', '#93C5FD'],
-      badgeText: 'text-amber-200',
+      heroBg: 'linear-gradient(155deg, #071029 0%, #12265B 52%, #080E22 100%)',
+      accentStrip: 'from-amber-200 via-yellow-400 to-sky-400',
+      ctaBg: 'bg-gradient-to-r from-[#162D6B] via-[#1E3A8A] to-amber-600 hover:from-[#0F2152] hover:to-amber-700',
+      fireworkColors: ['#93C5FD', '#FDE68A', '#F59E0B', '#FFFFFF', '#60A5FA'],
+      ribbonColors: ['#F59E0B', '#FEF08A', '#60A5FA', '#FFFFFF', '#D97706'],
       glowRgb: '59, 130, 246',
     };
   }
-  // Default Championship Emerald & Gold
+  if (clubId === 985 || name.includes('曼联')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #32070D 0%, #78101C 52%, #14080A 100%)',
+      accentStrip: 'from-amber-300 via-yellow-400 to-red-600',
+      ctaBg: 'bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-amber-600 hover:from-[#991B1B] hover:to-amber-700',
+      fireworkColors: ['#FDE68A', '#F59E0B', '#FB7185', '#FFFFFF', '#93C5FD'],
+      ribbonColors: ['#F59E0B', '#FDE68A', '#EF4444', '#FFFFFF'],
+      glowRgb: '220, 38, 38',
+    };
+  }
+  if (clubId === 281 || name.includes('曼城')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #081F36 0%, #0D4B7A 52%, #071726 100%)',
+      accentStrip: 'from-sky-300 via-amber-300 to-sky-500',
+      ctaBg: 'bg-gradient-to-r from-sky-600 via-sky-700 to-amber-600 hover:from-sky-700 hover:to-amber-700',
+      fireworkColors: ['#7DD3FC', '#FDE68A', '#FFFFFF', '#38BDF8', '#F59E0B'],
+      ribbonColors: ['#38BDF8', '#BAE6FD', '#F59E0B', '#FFFFFF'],
+      glowRgb: '56, 189, 248',
+    };
+  }
+  if (clubId === 131 || name.includes('巴塞罗那') || name.includes('巴萨')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #0D1740 0%, #5B102E 52%, #0A102B 100%)',
+      accentStrip: 'from-blue-400 via-amber-300 to-rose-500',
+      ctaBg: 'bg-gradient-to-r from-blue-800 via-rose-700 to-amber-600 hover:from-blue-900 hover:to-amber-700',
+      fireworkColors: ['#FDE68A', '#60A5FA', '#FB7185', '#FFFFFF', '#F59E0B'],
+      ribbonColors: ['#3B82F6', '#F43F5E', '#FBBF24', '#FFFFFF'],
+      glowRgb: '225, 29, 72',
+    };
+  }
+  if (clubId === 27 || clubId === 11 || clubId === 5 || name.includes('拜仁') || name.includes('阿森纳') || name.includes('AC米兰')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #340810 0%, #751220 52%, #17080B 100%)',
+      accentStrip: 'from-amber-300 via-yellow-400 to-rose-500',
+      ctaBg: 'bg-gradient-to-r from-rose-700 via-red-700 to-amber-600 hover:from-rose-800 hover:to-amber-700',
+      fireworkColors: ['#FDE68A', '#FB7185', '#F59E0B', '#FFFFFF', '#93C5FD'],
+      ribbonColors: ['#EF4444', '#F59E0B', '#FFFFFF', '#FDE68A'],
+      glowRgb: '225, 29, 72',
+    };
+  }
+  if (clubId === 46 || clubId === 631 || clubId === 583 || name.includes('国际米兰') || name.includes('切尔西') || name.includes('巴黎')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #071538 0%, #102F6B 52%, #070F24 100%)',
+      accentStrip: 'from-amber-300 via-sky-300 to-blue-500',
+      ctaBg: 'bg-gradient-to-r from-blue-700 via-indigo-700 to-amber-600 hover:from-blue-800 hover:to-amber-700',
+      fireworkColors: ['#93C5FD', '#FDE68A', '#FFFFFF', '#38BDF8', '#F59E0B'],
+      ribbonColors: ['#3B82F6', '#F59E0B', '#FFFFFF', '#93C5FD'],
+      glowRgb: '59, 130, 246',
+    };
+  }
   return {
-    heroBg: 'linear-gradient(135deg, #063B2C 0%, #0B5D45 50%, #072A22 100%)',
+    heroBg: 'linear-gradient(155deg, #052E23 0%, #094D3A 52%, #06211B 100%)',
     accentStrip: 'from-amber-300 via-yellow-400 to-emerald-400',
     ctaBg: 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700',
-    fireworkColors: ['#FDE047', '#F59E0B', '#34D399', '#FFFFFF', '#FBBF24'],
-    ribbonColors: ['#F59E0B', '#FDE68A', '#10B981', '#FFFFFF', '#D97706'],
-    badgeText: 'text-amber-200',
+    fireworkColors: ['#FDE68A', '#34D399', '#F59E0B', '#FFFFFF', '#60A5FA'],
+    ribbonColors: ['#F59E0B', '#FDE68A', '#10B981', '#FFFFFF'],
     glowRgb: '245, 158, 11',
   };
 }
@@ -127,23 +110,16 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
 function hexToRgb(hex: string): string {
   const clean = hex.replace('#', '');
   const n = parseInt(clean, 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return `${r}, ${g}, ${b}`;
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
 }
 
-interface MegaFilament {
-  ox: number;
-  oy: number;
+interface FineFilament {
   x: number;
   y: number;
   vx: number;
   vy: number;
   trail: Array<{ x: number; y: number }>;
-  color: string;
   rgb: string;
-  tipRgb: string;
   alpha: number;
   decay: number;
   width: number;
@@ -152,16 +128,7 @@ interface MegaFilament {
   twinkle: boolean;
 }
 
-interface LaunchStem {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  rgb: string;
-  alpha: number;
-}
-
-interface FlashHalo {
+interface SkyHalo {
   x: number;
   y: number;
   r: number;
@@ -170,39 +137,38 @@ interface FlashHalo {
   alpha: number;
 }
 
-interface SerpentineStreamer {
+interface FoilConfetti {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  rot: number;
+  vrot: number;
+  wobble: number;
+  color: string;
+  alpha: number;
+  decay: number;
+  isStar: boolean;
+}
+
+interface RibbonStrand {
   x: number;
   y: number;
   vx: number;
   vy: number;
   points: Array<{ x: number; y: number }>;
-  maxLen: number;
   color: string;
-  highlight: string;
   width: number;
-  waveFreq: number;
-  waveAmp: number;
   phase: number;
+  freq: number;
+  amp: number;
   alpha: number;
   decay: number;
 }
 
-interface PopperStar {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  rot: number;
-  vrot: number;
-  color: string;
-  shape: 'star' | 'hex' | 'rect';
-  alpha: number;
-  decay: number;
-  wobble: number;
-}
-
-interface FractalSegment {
+interface LightningSeg {
   x1: number;
   y1: number;
   x2: number;
@@ -211,176 +177,79 @@ interface FractalSegment {
   depth: number;
 }
 
-interface FractalLightning {
-  segments: FractalSegment[];
+interface DistantBolt {
+  segments: LightningSeg[];
   originX: number;
   originY: number;
   alpha: number;
   flashAlpha: number;
-  flickerPhase: number;
 }
 
-interface GlassDrop {
-  x: number;
-  y: number;
-  r: number;
-  vy: number;
-  slideTimer: number;
-  trail: Array<{ x: number; y: number; r: number }>;
-}
-
-function drawFiveStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, outerR: number, innerR: number, rot: number) {
+function drawTinyStar(ctx: CanvasRenderingContext2D, r: number) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = rot + (i * Math.PI) / 5 - Math.PI / 2;
-    const px = cx + Math.cos(a) * r;
-    const py = cy + Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
   }
   ctx.closePath();
 }
 
-function drawPartyPopperCone(
-  ctx: CanvasRenderingContext2D,
-  cornerX: number,
-  cornerY: number,
-  angleRad: number,
-  scale: number,
-  muzzleFlash: number
-) {
-  ctx.save();
-  ctx.translate(cornerX, cornerY);
-  ctx.rotate(angleRad);
-  ctx.scale(scale, scale);
-
-  // Subtle celebratory muzzle glow
-  if (muzzleFlash > 0.05) {
-    const mg = ctx.createRadialGradient(78, 0, 2, 78, 0, 56);
-    mg.addColorStop(0, `rgba(255, 251, 210, ${0.85 * muzzleFlash})`);
-    mg.addColorStop(0.45, `rgba(251, 191, 36, ${0.42 * muzzleFlash})`);
-    mg.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = mg;
-    ctx.beginPath();
-    ctx.arc(78, 0, 56, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Cone silhouette (tip at x=0, mouth at x=76)
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(74, -24);
-  ctx.quadraticCurveTo(82, 0, 74, 24);
-  ctx.closePath();
-  ctx.clip();
-
-  // Vibrant festive diagonal stripes (red, gold, blue, emerald, magenta)
-  const stripes = ['#EF4444', '#FACC15', '#2563EB', '#10B981', '#EC4899', '#F97316', '#FACC15', '#EF4444'];
-  for (let i = 0; i < stripes.length; i++) {
-    ctx.fillStyle = stripes[i];
-    ctx.beginPath();
-    const x0 = -10 + i * 13;
-    ctx.moveTo(x0, -32);
-    ctx.lineTo(x0 + 14, -32);
-    ctx.lineTo(x0 + 2, 32);
-    ctx.lineTo(x0 - 12, 32);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // 3D cylindrical specular highlight & bottom shadow
-  const cyl = ctx.createLinearGradient(0, -24, 0, 24);
-  cyl.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
-  cyl.addColorStop(0.32, 'rgba(255, 255, 255, 0.06)');
-  cyl.addColorStop(0.75, 'rgba(0, 0, 0, 0.14)');
-  cyl.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
-  ctx.fillStyle = cyl;
-  ctx.fillRect(-5, -30, 92, 60);
-  ctx.restore();
-
-  // Rim ellipse at popper mouth
-  ctx.fillStyle = '#991B1B';
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.ellipse(74, 0, 6.5, 24, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Dense confetti puff right at mouth
-  const puffColors = ['#FACC15', '#EF4444', '#3B82F6', '#EC4899', '#10B981', '#FFFFFF'];
-  for (let i = 0; i < 14; i++) {
-    const py = -18 + (i * 36) / 13;
-    const px = 76 + (i % 3) * 4;
-    ctx.fillStyle = puffColors[i % puffColors.length];
-    ctx.beginPath();
-    ctx.arc(px, py, 2.8 + (i % 2) * 1.4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
-function subdivideBolt(
+function buildFractalBolt(
   x1: number,
   y1: number,
   x2: number,
   y2: number,
-  displacement: number,
-  iterations: number,
+  disp: number,
+  iter: number,
   width: number,
   depth: number,
-  out: FractalSegment[]
+  out: LightningSeg[]
 ) {
-  if (iterations <= 0) {
+  if (iter <= 0) {
     out.push({ x1, y1, x2, y2, width, depth });
     return;
   }
-  const mx = (x1 + x2) * 0.5 + (Math.random() - 0.5) * displacement;
-  const my = (y1 + y2) * 0.5 + (Math.random() - 0.5) * displacement * 0.38;
-  subdivideBolt(x1, y1, mx, my, displacement * 0.54, iterations - 1, width, depth, out);
-  subdivideBolt(mx, my, x2, y2, displacement * 0.54, iterations - 1, width * 0.96, depth, out);
+  const mx = (x1 + x2) * 0.5 + (Math.random() - 0.5) * disp;
+  const my = (y1 + y2) * 0.5 + (Math.random() - 0.5) * disp * 0.34;
+  buildFractalBolt(x1, y1, mx, my, disp * 0.52, iter - 1, width, depth, out);
+  buildFractalBolt(mx, my, x2, y2, disp * 0.52, iter - 1, width * 0.95, depth, out);
 
-  // Recursive realistic secondary & tertiary forks
-  if (depth < 2 && iterations >= 2 && Math.random() < (depth === 0 ? 0.42 : 0.28)) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const baseAngle = Math.atan2(dy, dx);
-    const branchAngle = baseAngle + (Math.random() > 0.5 ? 1 : -1) * (0.34 + Math.random() * 0.45);
-    const branchLen = Math.hypot(dx, dy) * (0.48 + Math.random() * 0.45);
-    const bx = mx + Math.cos(branchAngle) * branchLen;
-    const by = my + Math.sin(branchAngle) * branchLen;
-    subdivideBolt(
+  if (depth < 2 && iter >= 2 && Math.random() < (depth === 0 ? 0.36 : 0.24)) {
+    const angle = Math.atan2(y2 - y1, x2 - x1) + (Math.random() > 0.5 ? 1 : -1) * (0.3 + Math.random() * 0.42);
+    const len = Math.hypot(x2 - x1, y2 - y1) * (0.42 + Math.random() * 0.38);
+    buildFractalBolt(
       mx,
       my,
-      bx,
-      by,
-      displacement * 0.46,
-      Math.max(2, iterations - 1),
-      Math.max(0.75, width * 0.52),
+      mx + Math.cos(angle) * len,
+      my + Math.sin(angle) * len,
+      disp * 0.42,
+      Math.max(2, iter - 1),
+      Math.max(0.5, width * 0.5),
       depth + 1,
       out
     );
   }
 }
 
-const ParticleCanvas: React.FC<{
+/**
+ * 1. Outer Dark Whitespace Canvas (z-0):
+ * Renders ONLY in the dark stadium night-sky whitespace framing the ceremony card.
+ * NEVER covers or clutters the crisp white data cards!
+ */
+const WhitespaceBackdropCanvas: React.FC<{
   mode: EffectMode;
   fireworkColors?: string[];
   ribbonColors?: string[];
 }> = ({ mode, fireworkColors, ribbonColors }) => {
-  const backRef = useRef<HTMLCanvasElement | null>(null);
-  const frontRef = useRef<HTMLCanvasElement | null>(null);
+  const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const backCanvas = backRef.current;
-    const frontCanvas = frontRef.current;
-    if (!backCanvas || !frontCanvas) return;
-    const bctx = backCanvas.getContext('2d');
-    const fctx = frontCanvas.getContext('2d');
-    if (!bctx || !fctx) return;
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     let rafId = 0;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -391,134 +260,121 @@ const ParticleCanvas: React.FC<{
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       viewW = window.innerWidth;
       viewH = window.innerHeight;
-      for (const [c, ctx] of [[backCanvas, bctx], [frontCanvas, fctx]] as const) {
-        c.width = Math.floor(viewW * dpr);
-        c.height = Math.floor(viewH * dpr);
-        c.style.width = `${viewW}px`;
-        c.style.height = `${viewH}px`;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener('resize', resize);
 
-    const fwPalette = fireworkColors && fireworkColors.length
-      ? fireworkColors
-      : ['#38BDF8', '#F43F5E', '#F59E0B', '#FDE047', '#FFFFFF'];
-    const festivePopperColors = [
-      '#EF4444', '#F59E0B', '#2563EB', '#EC4899', '#10B981', '#F97316', '#A855F7', '#FACC15',
-      ...(ribbonColors || []),
-    ];
+    const fwPalette = fireworkColors?.length ? fireworkColors : ['#93C5FD', '#FDE68A', '#FB7185', '#FFFFFF'];
+    const confPalette = ribbonColors?.length ? ribbonColors : ['#F59E0B', '#FDE68A', '#FFFFFF', '#FB7185', '#60A5FA'];
 
     if (mode === 'grandslam' || mode === 'fireworks') {
       const isGrand = mode === 'grandslam';
-      const isMobile = viewW < 640;
-      const filaments: MegaFilament[] = [];
-      const stems: LaunchStem[] = [];
-      const halos: FlashHalo[] = [];
-      const streamers: SerpentineStreamer[] = [];
-      const popperParticles: PopperStar[] = [];
-      let leftMuzzleFlash = 1.0;
-      let rightMuzzleFlash = 1.0;
+      const filaments: FineFilament[] = [];
+      const halos: SkyHalo[] = [];
+      const confetti: FoilConfetti[] = [];
+      const ribbons: RibbonStrand[] = [];
 
-      // Dense Image-1-style spherical silky chrysanthemum/peony firework burst RIGHT ON SCREEN
-      const detonateMegaFirework = (
+      // Pick targets strictly in the dark outer whitespace wings & top sky band
+      const pickWhitespaceZone = (slot?: number) => {
+        if (viewW >= 860) {
+          const zones = [
+            { xMin: 0.07, xMax: 0.21, yMin: 0.14, yMax: 0.36 },
+            { xMin: 0.79, xMax: 0.93, yMin: 0.14, yMax: 0.36 },
+            { xMin: 0.08, xMax: 0.20, yMin: 0.44, yMax: 0.64 },
+            { xMin: 0.80, xMax: 0.92, yMin: 0.44, yMax: 0.64 },
+            { xMin: 0.14, xMax: 0.23, yMin: 0.25, yMax: 0.42 },
+            { xMin: 0.77, xMax: 0.86, yMin: 0.25, yMax: 0.42 },
+          ];
+          const z = zones[slot !== undefined ? slot % zones.length : Math.floor(Math.random() * zones.length)];
+          return {
+            x: viewW * (z.xMin + Math.random() * (z.xMax - z.xMin)),
+            y: viewH * (z.yMin + Math.random() * (z.yMax - z.yMin)),
+          };
+        }
+        // Mobile: dedicated top dark-sky whitespace crown above the card
+        const mZones = [
+          { xMin: 0.16, xMax: 0.30, yMin: 0.04, yMax: 0.08 },
+          { xMin: 0.70, xMax: 0.84, yMin: 0.04, yMax: 0.08 },
+          { xMin: 0.44, xMax: 0.56, yMin: 0.03, yMax: 0.07 },
+        ];
+        const z = mZones[slot !== undefined ? slot % mZones.length : Math.floor(Math.random() * mZones.length)];
+        return {
+          x: viewW * (z.xMin + Math.random() * (z.xMax - z.xMin)),
+          y: viewH * (z.yMin + Math.random() * (z.yMax - z.yMin)),
+        };
+      };
+
+      // Photographic fine-filament chrysanthemum firework (long-exposure delicate glowing silk strands, like Image 1!)
+      const detonateFineChrysanthemum = (
         cx: number,
         cy: number,
         primaryHex: string,
         secondaryHex: string,
         scale: number,
-        preSteps = 0,
-        withStem = true
+        preSteps = 0
       ) => {
         const pRgb = hexToRgb(primaryHex);
         const sRgb = hexToRgb(secondaryHex);
 
-        halos.push({
-          x: cx,
-          y: cy,
-          r: 18 * scale,
-          maxR: (isGrand ? 165 : 130) * scale,
-          rgb: pRgb,
-          alpha: 0.72,
-        });
+        halos.push({ x: cx, y: cy, r: 12 * scale, maxR: 135 * scale, rgb: pRgb, alpha: 0.45 });
 
-        if (withStem) {
-          stems.push({
-            x1: cx + (Math.random() - 0.5) * 44,
-            y1: viewH + 10,
-            x2: cx,
-            y2: cy,
-            rgb: '254, 240, 180',
-            alpha: 0.78,
-          });
-        }
-
-        const strandCount = Math.round((isGrand ? 175 : 135) * (isMobile ? 0.78 : 1));
-        for (let i = 0; i < strandCount; i++) {
-          // 3D sphere projection for lush filled chrysanthemum look (Image 1!)
+        const count = Math.round((isGrand ? 165 : 120) * (viewW < 640 ? 0.65 : 1));
+        for (let i = 0; i < count; i++) {
           const theta = Math.random() * Math.PI * 2;
-          const shell = Math.pow(Math.random(), 0.42); // concentrates nicely toward outer crown + lush inner core
-          const speed = (1.6 + shell * 5.8) * scale;
-          const useSec = i % 4 === 0 || shell < 0.42;
-          const col = useSec ? secondaryHex : primaryHex;
-          const rgb = useSec ? sRgb : pRgb;
-
-          const f: MegaFilament = {
-            ox: cx,
-            oy: cy,
+          // 3D sphere projection for natural lush fullness
+          const shell = Math.pow(Math.random(), 0.46);
+          const speed = (1.1 + shell * 4.4) * scale;
+          const useSec = i % 3 === 0 || shell < 0.38;
+          const f: FineFilament = {
             x: cx,
             y: cy,
             vx: Math.cos(theta) * speed,
             vy: Math.sin(theta) * speed,
             trail: [{ x: cx, y: cy }],
-            color: col,
-            rgb,
-            tipRgb: '255, 255, 255',
-            alpha: 0.96,
-            decay: 0.0085 + Math.random() * 0.0045,
-            width: (1.25 + shell * 1.15) * (isMobile ? 0.85 : 1),
-            gravity: 0.042,
+            rgb: useSec ? sRgb : pRgb,
+            alpha: 0.94,
+            decay: 0.008 + Math.random() * 0.005,
+            width: 0.7 + shell * 0.7, // Delicate hair-thin photographic trails!
+            gravity: 0.032,
             drag: 0.968,
-            twinkle: Math.random() < 0.4,
+            twinkle: Math.random() < 0.45,
           };
-
-          for (let step = 0; step < preSteps; step++) {
+          for (let s = 0; s < preSteps; s++) {
             f.trail.push({ x: f.x, y: f.y });
-            if (f.trail.length > 20) f.trail.shift();
+            if (f.trail.length > 22) f.trail.shift();
             f.vx *= f.drag;
             f.vy = f.vy * f.drag + f.gravity;
             f.x += f.vx;
             f.y += f.vy;
-            f.alpha -= f.decay * 0.35;
+            f.alpha -= f.decay * 0.36;
           }
           if (f.alpha > 0.1) filaments.push(f);
         }
       };
 
-      // Bottom fan-shaped golden firework fountains / mines (bottom of Image 1!)
-      const fireGroundFanMine = (baseX: number, preSteps = 0) => {
-        const fanCount = isMobile ? 22 : 34;
-        const colors = ['#FDE047', '#F59E0B', '#FB7185', '#FFFFFF', '#38BDF8'];
-        for (let i = 0; i < fanCount; i++) {
-          const spread = -Math.PI / 2 + ((i / (fanCount - 1)) - 0.5) * 1.15;
-          const speed = (6.8 + Math.random() * 4.8) * (isMobile ? 0.78 : 1);
-          const col = colors[i % colors.length];
-          const f: MegaFilament = {
-            ox: baseX,
-            oy: viewH,
+      // Subtle bottom fan-shaped golden fountains in outer left & right bottom whitespace
+      const fireSideFountain = (baseX: number, preSteps = 0) => {
+        const colors = ['#FDE68A', '#F59E0B', '#FB7185', '#FFFFFF'];
+        const count = 26;
+        for (let i = 0; i < count; i++) {
+          const spread = -Math.PI / 2 + ((i / (count - 1)) - 0.5) * 0.95;
+          const speed = 5.2 + Math.random() * 3.8;
+          const f: FineFilament = {
             x: baseX,
             y: viewH,
             vx: Math.cos(spread) * speed,
             vy: Math.sin(spread) * speed,
             trail: [{ x: baseX, y: viewH }],
-            color: col,
-            rgb: hexToRgb(col),
-            tipRgb: '255, 252, 235',
-            alpha: 0.95,
-            decay: 0.013 + Math.random() * 0.005,
-            width: isMobile ? 1.5 : 2.1,
-            gravity: 0.13,
+            rgb: hexToRgb(colors[i % colors.length]),
+            alpha: 0.9,
+            decay: 0.012 + Math.random() * 0.005,
+            width: 1.0,
+            gravity: 0.11,
             drag: 0.985,
             twinkle: false,
           };
@@ -535,714 +391,475 @@ const ParticleCanvas: React.FC<{
         }
       };
 
-      // Image-2-style Twin Party Popper Confetti Cannons firing OVER THE ENTIRE SCREEN!
-      const fireConfettiCannon = (side: 'left' | 'right', preSteps = 0) => {
+      // Elegant, refined confetti cannon bursts (NO cartoon cones — pure celebratory foil ribbons & shimmering stars soaring in the dark whitespace!)
+      const fireElegantCannon = (side: 'left' | 'right', preSteps = 0) => {
         const isLeft = side === 'left';
-        const coneScale = isMobile ? 0.72 : 1.0;
-        const muzzleX = isLeft ? 54 * coneScale : viewW - 54 * coneScale;
-        const muzzleY = viewH - 54 * coneScale;
-        const baseAngle = isLeft ? -0.84 : -(Math.PI - 0.84);
-        if (isLeft) leftMuzzleFlash = 1.0;
-        else rightMuzzleFlash = 1.0;
+        const sx = isLeft ? viewW * 0.02 : viewW * 0.98;
+        const sy = viewH * 0.94;
+        const baseAngle = isLeft ? -1.08 : -(Math.PI - 1.08); // Steep graceful arc staying in the outer side whitespace!
 
-        // 1. Wavy 3D curling serpentine streamers
-        const streamerCount = isGrand ? (isMobile ? 9 : 13) : (isMobile ? 7 : 10);
-        const streamerPairs: Array<[string, string]> = [
-          ['#EF4444', '#FCA5A5'],
-          ['#F59E0B', '#FEF08A'],
-          ['#2563EB', '#93C5FD'],
-          ['#EC4899', '#FBCFE8'],
-          ['#10B981', '#A7F3D0'],
-          ['#F97316', '#FED7AA'],
-          ['#9333EA', '#E9D5FF'],
-        ];
-        for (let i = 0; i < streamerCount; i++) {
-          const angle = baseAngle + (Math.random() - 0.5) * 0.68;
-          const speed = (10.5 + Math.random() * 8.5) * (isMobile ? 0.68 : 1.05);
-          const pair = streamerPairs[i % streamerPairs.length];
-          const st: SerpentineStreamer = {
-            x: muzzleX,
-            y: muzzleY,
+        const strandCount = isGrand ? 7 : 5;
+        for (let i = 0; i < strandCount; i++) {
+          const angle = baseAngle + (Math.random() - 0.5) * 0.42;
+          const speed = 7.5 + Math.random() * 5.2;
+          const r: RibbonStrand = {
+            x: sx,
+            y: sy,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            points: [{ x: muzzleX, y: muzzleY }],
-            maxLen: isMobile ? 18 : 24,
-            color: pair[0],
-            highlight: pair[1],
-            width: isMobile ? 4.8 + Math.random() * 2.2 : 6.0 + Math.random() * 3.0,
-            waveFreq: 0.42 + Math.random() * 0.22,
-            waveAmp: isMobile ? 5.5 + Math.random() * 3.5 : 7.5 + Math.random() * 4.5,
+            points: [{ x: sx, y: sy }],
+            color: confPalette[i % confPalette.length],
+            width: 2.2 + Math.random() * 1.4, // Slender, refined metallic foil ribbon!
             phase: Math.random() * Math.PI * 2,
-            alpha: 0.96,
-            decay: 0.0042 + Math.random() * 0.002,
+            freq: 0.35 + Math.random() * 0.15,
+            amp: 3.5 + Math.random() * 2.5,
+            alpha: 0.85,
+            decay: 0.0045 + Math.random() * 0.002,
           };
           for (let s = 0; s < preSteps; s++) {
-            st.phase += st.waveFreq;
-            st.vx *= 0.978;
-            st.vy = st.vy * 0.978 + 0.14;
-            st.x += st.vx;
-            st.y += st.vy;
-            st.points.push({ x: st.x, y: st.y });
-            if (st.points.length > st.maxLen) st.points.shift();
+            r.phase += r.freq;
+            r.vx *= 0.982;
+            r.vy = r.vy * 0.982 + 0.1;
+            r.x += r.vx;
+            r.y += r.vy;
+            r.points.push({ x: r.x, y: r.y });
+            if (r.points.length > 22) r.points.shift();
           }
-          streamers.push(st);
+          ribbons.push(r);
         }
 
-        // 2. Five-pointed festive stars + hexagons + metallic confetti chips
-        const chipCount = isGrand ? (isMobile ? 55 : 85) : (isMobile ? 40 : 60);
+        const chipCount = isGrand ? 36 : 24;
         for (let i = 0; i < chipCount; i++) {
-          const angle = baseAngle + (Math.random() - 0.5) * 0.85;
-          const speed = (6.5 + Math.random() * 13.5) * (isMobile ? 0.65 : 1.0);
-          const shapeRoll = Math.random();
-          const shape: PopperStar['shape'] = shapeRoll < 0.34 ? 'star' : shapeRoll < 0.62 ? 'hex' : 'rect';
-          const p: PopperStar = {
-            x: muzzleX,
-            y: muzzleY,
+          const angle = baseAngle + (Math.random() - 0.5) * 0.65;
+          const speed = 4.5 + Math.random() * 9.0;
+          const c: FoilConfetti = {
+            x: sx,
+            y: sy,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            r: shape === 'star' ? (isMobile ? 5.5 + Math.random() * 4 : 7 + Math.random() * 5.5) : (isMobile ? 3.5 + Math.random() * 3.5 : 4.5 + Math.random() * 4.5),
+            w: 4 + Math.random() * 4.5,
+            h: 2.4 + Math.random() * 2.4,
             rot: Math.random() * Math.PI * 2,
-            vrot: (Math.random() - 0.5) * 0.22,
-            color: festivePopperColors[Math.floor(Math.random() * festivePopperColors.length)],
-            shape,
-            alpha: 0.96,
-            decay: 0.0045 + Math.random() * 0.003,
+            vrot: (Math.random() - 0.5) * 0.16,
             wobble: Math.random() * Math.PI * 2,
+            color: confPalette[Math.floor(Math.random() * confPalette.length)],
+            alpha: 0.88,
+            decay: 0.004 + Math.random() * 0.003,
+            isStar: Math.random() < 0.28,
           };
           for (let s = 0; s < preSteps; s++) {
-            p.wobble += 0.08;
-            p.vx *= 0.972;
-            p.vy = p.vy * 0.972 + 0.145;
-            p.x += p.vx + Math.sin(p.wobble) * 0.5;
-            p.y += p.vy;
-            p.rot += p.vrot;
+            c.wobble += 0.07;
+            c.vx *= 0.978;
+            c.vy = c.vy * 0.978 + 0.105;
+            c.x += c.vx + Math.sin(c.wobble) * 0.35;
+            c.y += c.vy;
+            c.rot += c.vrot;
           }
-          popperParticles.push(p);
+          confetti.push(c);
         }
       };
 
-      // IMMEDIATE MAJESTIC OPENING SHOW (Peak Image-1 Fireworks + Image-2 Twin Confetti Cannons!)
-      const scaleBig = isMobile ? 0.82 : 1.28;
-      const scaleMid = isMobile ? 0.62 : 0.94;
-      const primary1 = fwPalette[0] || '#38BDF8';
-      const primary2 = fwPalette[1] || '#F43F5E';
-      const primary3 = fwPalette[2] || '#F59E0B';
-
-      // Two huge overlapping upper chrysanthemum blooms right over the upper screen (like Image 1!)
-      detonateMegaFirework(viewW * (isMobile ? 0.28 : 0.26), viewH * (isMobile ? 0.16 : 0.22), primary1, '#FFFFFF', scaleBig, 22, true);
-      detonateMegaFirework(viewW * (isMobile ? 0.72 : 0.74), viewH * (isMobile ? 0.15 : 0.20), primary3, '#FEF08A', scaleBig, 19, true);
-      // Mid-tier vivid coral/gold/blue blooms framing & crossing the upper-mid screen
-      detonateMegaFirework(viewW * 0.50, viewH * (isMobile ? 0.24 : 0.13), primary2, '#FDE047', scaleMid, 16, false);
-      if (isGrand) {
-        detonateMegaFirework(viewW * (isMobile ? 0.16 : 0.14), viewH * 0.44, primary2, '#FFFFFF', scaleMid * 0.95, 14, false);
-        detonateMegaFirework(viewW * (isMobile ? 0.84 : 0.86), viewH * 0.44, primary1, '#FDE047', scaleMid * 0.95, 14, false);
+      // Pre-seed lush photographic fireworks in the dark outer whitespace
+      if (viewW >= 860) {
+        const sBig = isGrand ? 1.18 : 0.98;
+        const sMid = isGrand ? 0.86 : 0.72;
+        const p0 = pickWhitespaceZone(0);
+        const p1 = pickWhitespaceZone(1);
+        const p2 = pickWhitespaceZone(2);
+        const p3 = pickWhitespaceZone(3);
+        detonateFineChrysanthemum(p0.x, p0.y, fwPalette[0], '#FFFFFF', sBig, 22);
+        detonateFineChrysanthemum(p1.x, p1.y, fwPalette[1], '#FEF08A', sBig, 19);
+        detonateFineChrysanthemum(p2.x, p2.y, fwPalette[2] || fwPalette[0], '#FDE68A', sMid, 16);
+        detonateFineChrysanthemum(p3.x, p3.y, fwPalette[3] || fwPalette[1], '#FFFFFF', sMid, 15);
+        fireSideFountain(viewW * 0.12, 16);
+        fireSideFountain(viewW * 0.88, 16);
+        fireElegantCannon('left', 18);
+        fireElegantCannon('right', 18);
+      } else {
+        const p0 = pickWhitespaceZone(0);
+        const p1 = pickWhitespaceZone(1);
+        const p2 = pickWhitespaceZone(2);
+        detonateFineChrysanthemum(p0.x, p0.y, fwPalette[0], '#FFFFFF', 0.74, 18);
+        detonateFineChrysanthemum(p1.x, p1.y, fwPalette[1], '#FEF08A', 0.74, 15);
+        detonateFineChrysanthemum(p2.x, p2.y, fwPalette[2] || fwPalette[0], '#FFFFFF', 0.62, 16);
       }
-      // Bottom fan-shaped golden fountains (mines)
-      fireGroundFanMine(viewW * 0.25, 15);
-      fireGroundFanMine(viewW * 0.50, 13);
-      fireGroundFanMine(viewW * 0.75, 15);
-      // Twin party-popper confetti cannons mid-explosion right across the screen!
-      fireConfettiCannon('left', 17);
-      fireConfettiCannon('right', 17);
 
       let frame = 0;
-
       const draw = () => {
         frame++;
-        bctx.clearRect(0, 0, viewW, viewH);
-        fctx.clearRect(0, 0, viewW, viewH);
+        ctx.clearRect(0, 0, viewW, viewH);
 
-        // Periodic fresh mega fireworks across the screen
-        if (frame % (isGrand ? 48 : 66) === 0) {
-          const tx = viewW * (0.14 + Math.random() * 0.72);
-          const ty = viewH * (0.10 + Math.random() * 0.36);
+        if (frame % (isGrand ? 46 : 64) === 0) {
+          const pt = pickWhitespaceZone();
           const c1 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
           const c2 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
-          detonateMegaFirework(tx, ty, c1, c2 === c1 ? '#FFFFFF' : c2, (0.78 + Math.random() * 0.4) * (isMobile ? 0.8 : 1.05), 0, Math.random() < 0.65);
+          detonateFineChrysanthemum(pt.x, pt.y, c1, c2 === c1 ? '#FFFFFF' : c2, (viewW < 640 ? 0.58 : 0.85 + Math.random() * 0.35), 0);
         }
-        // Periodic bottom fan fountains
-        if (frame % 95 === 30) {
-          fireGroundFanMine(viewW * (0.2 + Math.random() * 0.6), 0);
+        if (viewW >= 860 && frame % 120 === 45) {
+          fireSideFountain(Math.random() > 0.5 ? viewW * 0.13 : viewW * 0.87, 0);
         }
-        // Periodic twin confetti cannon blasts
-        if (frame % 165 === 90) {
-          fireConfettiCannon('left', 0);
-          fireConfettiCannon('right', 0);
+        if (viewW >= 860 && frame % 150 === 75) {
+          fireElegantCannon('left', 0);
+          fireElegantCannon('right', 0);
         }
 
-        leftMuzzleFlash = Math.max(0, leftMuzzleFlash * 0.94);
-        rightMuzzleFlash = Math.max(0, rightMuzzleFlash * 0.94);
+        // Additive photographic night-sky fireworks layer
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
 
-        // BACKDROP (z-0): Soft radiant night-sky glow halos behind the card
-        bctx.save();
-        bctx.globalCompositeOperation = 'lighter';
         for (let i = halos.length - 1; i >= 0; i--) {
           const h = halos[i];
           h.r += (h.maxR - h.r) * 0.12;
           h.alpha *= 0.945;
-          const g = bctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r * 1.6);
-          g.addColorStop(0, `rgba(${h.rgb}, ${h.alpha * 0.55})`);
+          const g = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
+          g.addColorStop(0, `rgba(255, 255, 255, ${h.alpha * 0.5})`);
+          g.addColorStop(0.32, `rgba(${h.rgb}, ${h.alpha * 0.36})`);
           g.addColorStop(1, `rgba(${h.rgb}, 0)`);
-          bctx.fillStyle = g;
-          bctx.beginPath();
-          bctx.arc(h.x, h.y, h.r * 1.6, 0, Math.PI * 2);
-          bctx.fill();
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+          ctx.fill();
           if (h.alpha < 0.015) halos.splice(i, 1);
         }
-        bctx.restore();
 
-        // FOREGROUND (z-30 OVER THE SCREEN!):
-        // 1. Bright Launch Stems rising into upper mega-blooms
-        for (let i = stems.length - 1; i >= 0; i--) {
-          const st = stems[i];
-          st.alpha *= 0.978;
-          if (st.alpha < 0.02) {
-            stems.splice(i, 1);
-            continue;
-          }
-          const lg = fctx.createLinearGradient(st.x1, st.y1, st.x2, st.y2);
-          lg.addColorStop(0, `rgba(${st.rgb}, 0)`);
-          lg.addColorStop(0.65, `rgba(${st.rgb}, ${st.alpha * 0.45})`);
-          lg.addColorStop(1, `rgba(255, 255, 255, ${st.alpha * 0.88})`);
-          fctx.strokeStyle = lg;
-          fctx.lineWidth = isMobile ? 1.8 : 2.6;
-          fctx.beginPath();
-          fctx.moveTo(st.x1, st.y1);
-          fctx.lineTo(st.x2, st.y2);
-          fctx.stroke();
-        }
-
-        // 2. Dense Silky-Streak Mega Fireworks + Ground Fan Mines right OVER the screen!
-        fctx.lineCap = 'round';
+        ctx.lineCap = 'round';
         for (let i = filaments.length - 1; i >= 0; i--) {
           const f = filaments[i];
           f.trail.push({ x: f.x, y: f.y });
-          if (f.trail.length > 20) f.trail.shift();
+          if (f.trail.length > 22) f.trail.shift();
           f.vx *= f.drag;
           f.vy = f.vy * f.drag + f.gravity;
           f.x += f.vx;
           f.y += f.vy;
           f.alpha -= f.decay;
-
           if (f.alpha <= 0.02) {
             filaments.splice(i, 1);
             continue;
           }
-
-          const twinkle = f.twinkle && frame % 4 < 2 ? 0.62 : 1;
+          const twinkle = f.twinkle && frame % 4 < 2 ? 0.55 : 1;
           const a = Math.max(0, Math.min(1, f.alpha * twinkle));
           const len = f.trail.length;
           if (len > 1) {
-            const head = f.trail[len - 1];
             const tail = f.trail[0];
-            const grad = fctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+            const head = f.trail[len - 1];
+            const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
             grad.addColorStop(0, `rgba(${f.rgb}, 0)`);
-            grad.addColorStop(0.45, `rgba(${f.rgb}, ${a * 0.72})`);
-            grad.addColorStop(0.88, `rgba(${f.rgb}, ${a * 0.94})`);
-            grad.addColorStop(1, `rgba(${f.tipRgb}, ${a})`);
+            grad.addColorStop(0.55, `rgba(${f.rgb}, ${a * 0.62})`);
+            grad.addColorStop(0.92, `rgba(${f.rgb}, ${a * 0.92})`);
+            grad.addColorStop(1, `rgba(255, 255, 255, ${a})`);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = f.width;
+            ctx.beginPath();
+            ctx.moveTo(tail.x, tail.y);
+            for (let t = 1; t < len; t++) ctx.lineTo(f.trail[t].x, f.trail[t].y);
+            ctx.stroke();
 
-            // Vivid colored silk streak
-            fctx.strokeStyle = grad;
-            fctx.lineWidth = f.width;
-            fctx.beginPath();
-            fctx.moveTo(tail.x, tail.y);
-            for (let t = 1; t < len; t++) {
-              fctx.lineTo(f.trail[t].x, f.trail[t].y);
-            }
-            fctx.stroke();
-
-            // Glowing hot star-tip spark
-            fctx.fillStyle = `rgba(255, 255, 255, ${a * 0.96})`;
-            fctx.beginPath();
-            fctx.arc(head.x, head.y, f.width * 0.92, 0, Math.PI * 2);
-            fctx.fill();
+            ctx.fillStyle = `rgba(255, 255, 255, ${a * 0.92})`;
+            ctx.beginPath();
+            ctx.arc(head.x, head.y, f.width * 0.95, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
+        ctx.restore();
 
-        // 3. Wavy 3D Curling Serpentine Streamers from Twin Confetti Cannons (Image 2!)
-        for (let i = streamers.length - 1; i >= 0; i--) {
-          const st = streamers[i];
-          st.phase += st.waveFreq;
-          st.vx *= 0.982;
-          st.vy = st.vy * 0.982 + 0.125;
-          st.x += st.vx;
-          st.y += st.vy;
-          st.points.push({ x: st.x, y: st.y });
-          if (st.points.length > st.maxLen) st.points.shift();
-          st.alpha -= st.decay;
-
-          if (st.alpha <= 0.03 || st.y > viewH + 140) {
-            streamers.splice(i, 1);
+        // Slender metallic foil ribbons in side whitespace
+        for (let i = ribbons.length - 1; i >= 0; i--) {
+          const r = ribbons[i];
+          r.phase += r.freq;
+          r.vx *= 0.985;
+          r.vy = r.vy * 0.985 + 0.095;
+          r.x += r.vx;
+          r.y += r.vy;
+          r.points.push({ x: r.x, y: r.y });
+          if (r.points.length > 22) r.points.shift();
+          r.alpha -= r.decay;
+          if (r.alpha <= 0.03 || r.y > viewH + 80) {
+            ribbons.splice(i, 1);
             continue;
           }
-
-          const pts = st.points;
-          if (pts.length > 3) {
-            // Compute undulating ribbon path perpendicular to travel tangent
-            const waved: Array<{ x: number; y: number }> = [];
-            for (let j = 0; j < pts.length; j++) {
-              const p = pts[j];
-              const prev = pts[Math.max(0, j - 1)];
-              const next = pts[Math.min(pts.length - 1, j + 1)];
+          if (r.points.length > 3) {
+            ctx.save();
+            ctx.globalAlpha = r.alpha;
+            ctx.strokeStyle = r.color;
+            ctx.lineWidth = r.width;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let j = 0; j < r.points.length; j++) {
+              const p = r.points[j];
+              const prev = r.points[Math.max(0, j - 1)];
+              const next = r.points[Math.min(r.points.length - 1, j + 1)];
               const tx = next.x - prev.x;
               const ty = next.y - prev.y;
               const d = Math.hypot(tx, ty) || 1;
-              const nx = -ty / d;
-              const ny = tx / d;
-              const wave = Math.sin(st.phase - j * 0.72) * st.waveAmp * (j / pts.length);
-              waved.push({ x: p.x + nx * wave, y: p.y + ny * wave });
+              const w = Math.sin(r.phase - j * 0.6) * r.amp * (j / r.points.length);
+              const px = p.x + (-ty / d) * w;
+              const py = p.y + (tx / d) * w;
+              if (j === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
             }
-
-            // Main rich opaque ribbon stroke
-            fctx.save();
-            fctx.globalAlpha = st.alpha;
-            fctx.strokeStyle = st.color;
-            fctx.lineWidth = st.width;
-            fctx.lineCap = 'round';
-            fctx.lineJoin = 'round';
-            fctx.beginPath();
-            fctx.moveTo(waved[0].x, waved[0].y);
-            for (let j = 1; j < waved.length; j++) {
-              fctx.lineTo(waved[j].x, waved[j].y);
-            }
-            fctx.stroke();
-
-            // Specular metallic twist highlight along the ribbon crest
-            fctx.strokeStyle = st.highlight;
-            fctx.lineWidth = st.width * 0.36;
-            fctx.beginPath();
-            fctx.moveTo(waved[0].x, waved[0].y - 1);
-            for (let j = 1; j < waved.length; j++) {
-              fctx.lineTo(waved[j].x, waved[j].y - 1);
-            }
-            fctx.stroke();
-            fctx.restore();
+            ctx.stroke();
+            ctx.restore();
           }
         }
 
-        // 4. Five-Pointed Stars, Hexagons & Metallic Confetti Chips
-        for (let i = popperParticles.length - 1; i >= 0; i--) {
-          const p = popperParticles[i];
-          p.wobble += 0.08;
-          p.vx *= 0.978;
-          p.vy = p.vy * 0.978 + 0.13;
-          p.x += p.vx + Math.sin(p.wobble) * 0.55;
-          p.y += p.vy;
-          p.rot += p.vrot;
-          p.alpha -= p.decay;
-
-          if (p.alpha <= 0.03 || p.y > viewH + 40) {
-            popperParticles.splice(i, 1);
+        // Delicate shimmering foil confetti & micro stars
+        for (let i = confetti.length - 1; i >= 0; i--) {
+          const c = confetti[i];
+          c.wobble += 0.07;
+          c.vx *= 0.98;
+          c.vy = c.vy * 0.98 + 0.1;
+          c.x += c.vx + Math.sin(c.wobble) * 0.35;
+          c.y += c.vy;
+          c.rot += c.vrot;
+          c.alpha -= c.decay;
+          if (c.alpha <= 0.03 || c.y > viewH + 30) {
+            confetti.splice(i, 1);
             continue;
           }
-
-          fctx.save();
-          fctx.globalAlpha = p.alpha;
-          fctx.translate(p.x, p.y);
-          fctx.rotate(p.rot);
-          fctx.fillStyle = p.color;
-
-          if (p.shape === 'star') {
-            drawFiveStar(fctx, 0, 0, p.r, p.r * 0.46, 0);
-            fctx.fill();
-            fctx.strokeStyle = 'rgba(255,255,255,0.65)';
-            fctx.lineWidth = 0.8;
-            fctx.stroke();
-          } else if (p.shape === 'hex') {
-            fctx.scale(Math.cos(p.wobble * 1.4), 1);
-            fctx.beginPath();
-            for (let k = 0; k < 6; k++) {
-              const a = (k * Math.PI) / 3;
-              const hx = Math.cos(a) * p.r;
-              const hy = Math.sin(a) * p.r;
-              if (k === 0) fctx.moveTo(hx, hy);
-              else fctx.lineTo(hx, hy);
-            }
-            fctx.closePath();
-            fctx.fill();
+          ctx.save();
+          ctx.globalAlpha = c.alpha;
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.fillStyle = c.color;
+          if (c.isStar) {
+            drawTinyStar(ctx, c.w * 0.75);
+            ctx.fill();
           } else {
-            fctx.scale(Math.cos(p.wobble * 1.6), 1);
-            fctx.fillRect(-p.r, -p.r * 0.55, p.r * 2, p.r * 1.1);
+            ctx.scale(Math.cos(c.wobble * 1.5), 1);
+            ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
           }
-          fctx.restore();
+          ctx.restore();
         }
-
-        // 5. Twin Striped Party-Popper Cannons anchored cleanly at bottom-left & bottom-right corners
-        const coneScale = isMobile ? 0.72 : 1.0;
-        drawPartyPopperCone(fctx, 4, viewH - 4, -0.78, coneScale, leftMuzzleFlash);
-        drawPartyPopperCone(fctx, viewW - 4, viewH - 4, -(Math.PI - 0.78), coneScale, rightMuzzleFlash);
 
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else if (mode === 'storm') {
-      // CINEMATIC STADIUM THUNDERSTORM: Volumetric illuminated storm clouds + Real fractal branching lightning + Wind-driven rain curtain + Foreground wet-lens raindrops OVER THE SCREEN!
-      const isMobile = viewW < 640;
-      const drops = Array.from({ length: isMobile ? 165 : 265 }, (_, idx) => {
-        const layer = idx < (isMobile ? 60 : 100) ? 0 : idx < (isMobile ? 120 : 195) ? 1 : 2;
+      // Refined Cinematic Storm ONLY in the dark outer whitespace (soft thunderclouds, delicate distant photographic lightning, fine rain mist)
+      const drops = Array.from({ length: 190 }, (_, idx) => {
+        const layer = idx < 80 ? 0 : idx < 150 ? 1 : 2;
         return {
-          x: Math.random() * (viewW + 240),
+          x: Math.random() * (viewW + 220),
           y: Math.random() * viewH,
-          len: layer === 0 ? 16 + Math.random() * 14 : layer === 1 ? 28 + Math.random() * 22 : 44 + Math.random() * 30,
-          vy: layer === 0 ? 11 + Math.random() * 5 : layer === 1 ? 18 + Math.random() * 7 : 25 + Math.random() * 9,
-          vx: layer === 0 ? -2.2 : layer === 1 ? -4.2 : -6.4,
-          alpha: layer === 0 ? 0.16 : layer === 1 ? 0.28 : 0.44,
-          width: layer === 0 ? 0.85 : layer === 1 ? 1.25 : 1.75,
+          len: layer === 0 ? 14 + Math.random() * 12 : layer === 1 ? 22 + Math.random() * 16 : 32 + Math.random() * 18,
+          vy: layer === 0 ? 9 + Math.random() * 4 : layer === 1 ? 14 + Math.random() * 5 : 19 + Math.random() * 6,
+          vx: layer === 0 ? -1.8 : layer === 1 ? -3.0 : -4.4,
+          alpha: layer === 0 ? 0.1 : layer === 1 ? 0.18 : 0.28,
+          width: layer === 0 ? 0.65 : layer === 1 ? 0.9 : 1.15,
         };
       });
 
-      const splashes: Array<{ x: number; y: number; r: number; maxR: number; alpha: number; droplets: Array<{ vx: number; vy: number; x: number; y: number }> }> = [];
-      const clouds = Array.from({ length: 12 }, (_, i) => ({
-        x: (viewW / 9) * (i - 1),
-        y: (i % 3) * 48 - 10,
-        rx: (isMobile ? 120 : 210) + Math.random() * 110,
-        ry: (isMobile ? 65 : 95) + Math.random() * 45,
-        vx: 0.18 + Math.random() * 0.25,
-        baseAlpha: 0.55 + Math.random() * 0.25,
+      const clouds = Array.from({ length: 10 }, (_, i) => ({
+        x: (viewW / 8) * (i - 0.5),
+        y: (i % 3) * 38,
+        rx: 220 + Math.random() * 120,
+        ry: 95 + Math.random() * 45,
+        vx: 0.15 + Math.random() * 0.18,
+        alpha: 0.42 + Math.random() * 0.22,
       }));
 
-      // Realistic foreground glass raindrops clinging to screen lens
-      const glassDrops: GlassDrop[] = Array.from({ length: isMobile ? 16 : 28 }, (_, i) => {
-        const edgeSide = i % 2 === 0;
-        const gx = isMobile
-          ? Math.random() * viewW
-          : edgeSide
-          ? Math.random() * viewW * 0.28
-          : viewW * 0.72 + Math.random() * viewW * 0.28;
-        return {
-          x: gx,
-          y: Math.random() * viewH,
-          r: 2.2 + Math.random() * 3.8,
-          vy: Math.random() < 0.35 ? 0.35 + Math.random() * 0.8 : 0.04,
-          slideTimer: Math.random() * 120,
-          trail: [],
-        };
-      });
-
-      const activeBolts: FractalLightning[] = [];
-      const spawnFractalStrike = (zone: 'left' | 'right' | 'top') => {
-        const startX =
-          zone === 'left'
-            ? viewW * (0.08 + Math.random() * 0.2)
-            : zone === 'right'
-            ? viewW * (0.72 + Math.random() * 0.2)
-            : viewW * (0.28 + Math.random() * 0.44);
-        const startY = -10;
-        const endX = startX + (zone === 'left' ? 1 : zone === 'right' ? -1 : (Math.random() > 0.5 ? 1 : -1)) * viewW * (0.08 + Math.random() * 0.12);
-        const endY = viewH * (zone === 'top' ? 0.36 + Math.random() * 0.16 : 0.62 + Math.random() * 0.26);
-        const segments: FractalSegment[] = [];
-        subdivideBolt(startX, startY, endX, endY, isMobile ? 75 : 135, 5, isMobile ? 2.6 : 3.4, 0, segments);
-        activeBolts.push({
-          segments,
-          originX: startX,
-          originY: viewH * 0.08,
-          alpha: 1.0,
-          flashAlpha: 0.28,
-          flickerPhase: 0,
-        });
+      const bolts: DistantBolt[] = [];
+      const spawnDistantBolt = (side: 'left' | 'right') => {
+        const sx = side === 'left' ? viewW * (0.06 + Math.random() * 0.14) : viewW * (0.80 + Math.random() * 0.14);
+        const ex = sx + (side === 'left' ? 1 : -1) * viewW * (0.02 + Math.random() * 0.05);
+        const ey = viewH * (0.52 + Math.random() * 0.26);
+        const segs: LightningSeg[] = [];
+        buildFractalBolt(sx, -8, ex, ey, 68, 5, 1.5, 0, segs);
+        bolts.push({ segments: segs, originX: sx, originY: viewH * 0.08, alpha: 0.92, flashAlpha: 0.22 });
       };
 
-      // Pre-seed dramatic opening dual forked storm strikes + active bottom splashes
-      spawnFractalStrike('left');
-      spawnFractalStrike('right');
-      for (let i = 0; i < 18; i++) {
-        const sx = Math.random() * viewW;
-        const sy = viewH - 6 - Math.random() * 24;
-        splashes.push({
-          x: sx,
-          y: sy,
-          r: 3 + Math.random() * 12,
-          maxR: 18 + Math.random() * 16,
-          alpha: 0.42,
-          droplets: [
-            { x: sx, y: sy, vx: -1.4 - Math.random(), vy: -2.6 - Math.random() * 2 },
-            { x: sx, y: sy, vx: 1.4 + Math.random(), vy: -2.6 - Math.random() * 2 },
-          ],
-        });
+      if (viewW >= 860) {
+        spawnDistantBolt('left');
+        spawnDistantBolt('right');
+      } else {
+        const sx = viewW * 0.24;
+        const segs: LightningSeg[] = [];
+        buildFractalBolt(sx, -4, sx + 22, viewH * 0.13, 28, 4, 1.15, 0, segs);
+        bolts.push({ segments: segs, originX: sx, originY: 16, alpha: 0.9, flashAlpha: 0.2 });
+        const sx2 = viewW * 0.76;
+        const segs2: LightningSeg[] = [];
+        buildFractalBolt(sx2, -4, sx2 - 18, viewH * 0.13, 28, 4, 1.15, 0, segs2);
+        bolts.push({ segments: segs2, originX: sx2, originY: 16, alpha: 0.9, flashAlpha: 0.2 });
       }
 
       let frame = 0;
       const draw = () => {
         frame++;
-        bctx.clearRect(0, 0, viewW, viewH);
-        fctx.clearRect(0, 0, viewW, viewH);
+        ctx.clearRect(0, 0, viewW, viewH);
 
-        // Trigger frequent realistic storm strikes (dual branched bolts)
-        if (frame % 68 === 24) {
-          spawnFractalStrike('left');
-          spawnFractalStrike('right');
-          if (Math.random() < 0.55) spawnFractalStrike('top');
+        if (viewW >= 860 && frame % 110 === 36) {
+          spawnDistantBolt(Math.random() > 0.5 ? 'left' : 'right');
         }
 
-        // Compute total lightning sky illumination
-        let totalFlash = 0;
-        for (const b of activeBolts) totalFlash = Math.max(totalFlash, b.flashAlpha);
+        let maxFlash = 0;
+        for (const b of bolts) maxFlash = Math.max(maxFlash, b.flashAlpha);
 
-        // BACKDROP (z-0): Soft billowing volumetric storm clouds illuminated from inside by lightning (smooth radial fade in both axes!)
+        // Soft feathered volumetric storm clouds
         for (const c of clouds) {
           c.x += c.vx;
-          if (c.x - c.rx > viewW + 60) c.x = -c.rx;
-          bctx.save();
-          bctx.translate(c.x, c.y);
-          bctx.scale(1, c.ry / c.rx);
-          const cg = bctx.createRadialGradient(0, 0, c.rx * 0.06, 0, 0, c.rx);
-          if (totalFlash > 0.04) {
-            cg.addColorStop(0, `rgba(147, 197, 253, ${Math.min(0.42, totalFlash * 1.25)})`);
-            cg.addColorStop(0.42, `rgba(51, 65, 85, ${c.baseAlpha * 0.78})`);
-            cg.addColorStop(0.75, `rgba(15, 23, 42, ${c.baseAlpha * 0.35})`);
+          if (c.x - c.rx > viewW + 40) c.x = -c.rx;
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.scale(1, c.ry / c.rx);
+          const cg = ctx.createRadialGradient(0, 0, c.rx * 0.05, 0, 0, c.rx);
+          if (maxFlash > 0.03) {
+            cg.addColorStop(0, `rgba(147, 197, 253, ${Math.min(0.32, maxFlash * 1.15)})`);
+            cg.addColorStop(0.45, `rgba(30, 41, 59, ${c.alpha})`);
           } else {
-            cg.addColorStop(0, `rgba(30, 41, 59, ${c.baseAlpha * 0.85})`);
-            cg.addColorStop(0.5, `rgba(15, 23, 42, ${c.baseAlpha * 0.5})`);
+            cg.addColorStop(0, `rgba(30, 41, 59, ${c.alpha * 0.9})`);
+            cg.addColorStop(0.55, `rgba(15, 23, 42, ${c.alpha * 0.5})`);
           }
           cg.addColorStop(1, 'rgba(2, 6, 23, 0)');
-          bctx.fillStyle = cg;
-          bctx.beginPath();
-          bctx.arc(0, 0, c.rx, 0, Math.PI * 2);
-          bctx.fill();
-          bctx.restore();
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(0, 0, c.rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
 
-        // FOREGROUND (z-30 OVER THE SCREEN!):
-        // 1. Atmospheric blue-white sheet flash & dark storm vignette overhang
-        if (totalFlash > 0.01) {
-          fctx.fillStyle = `rgba(191, 219, 254, ${totalFlash * 0.38})`;
-          fctx.fillRect(0, 0, viewW, viewH);
-        }
-
-        // 2. Photorealistic 3-Pass Fractal Branching Lightning Bolts OVER THE SCREEN!
-        fctx.lineCap = 'round';
-        fctx.lineJoin = 'round';
-        for (let i = activeBolts.length - 1; i >= 0; i--) {
-          const bolt = activeBolts[i];
-          bolt.flickerPhase++;
-          // Natural double-flicker re-brightening on frames 6-9
-          const flickerBoost = bolt.flickerPhase >= 6 && bolt.flickerPhase <= 9 ? 1.15 : 1.0;
-          const a = Math.min(1, bolt.alpha * flickerBoost);
-
-          // Cloud origin plasma burst
-          const og = fctx.createRadialGradient(bolt.originX, bolt.originY, 4, bolt.originX, bolt.originY, isMobile ? 110 : 190);
-          og.addColorStop(0, `rgba(224, 242, 254, ${a * 0.65})`);
-          og.addColorStop(0.4, `rgba(96, 165, 250, ${a * 0.28})`);
+        // Delicate razor-sharp photographic distant lightning in side whitespace
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = bolts.length - 1; i >= 0; i--) {
+          const b = bolts[i];
+          const a = b.alpha;
+          const og = ctx.createRadialGradient(b.originX, b.originY, 2, b.originX, b.originY, 150);
+          og.addColorStop(0, `rgba(219, 234, 254, ${a * 0.45})`);
+          og.addColorStop(0.45, `rgba(96, 165, 250, ${a * 0.16})`);
           og.addColorStop(1, 'rgba(59, 130, 246, 0)');
-          fctx.fillStyle = og;
-          fctx.beginPath();
-          fctx.arc(bolt.originX, bolt.originY, isMobile ? 110 : 190, 0, Math.PI * 2);
-          fctx.fill();
+          ctx.fillStyle = og;
+          ctx.beginPath();
+          ctx.arc(b.originX, b.originY, 150, 0, Math.PI * 2);
+          ctx.fill();
 
-          // Pass 1: Wide electric violet-blue corona
-          for (const seg of bolt.segments) {
-            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.65 : 0.4;
-            fctx.strokeStyle = `rgba(96, 165, 250, ${a * 0.28 * dFactor})`;
-            fctx.lineWidth = seg.width * 6.5;
-            fctx.beginPath();
-            fctx.moveTo(seg.x1, seg.y1);
-            fctx.lineTo(seg.x2, seg.y2);
-            fctx.stroke();
-          }
-          // Pass 2: Bright cyan-white plasma sheath
-          for (const seg of bolt.segments) {
-            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.72 : 0.48;
-            fctx.strokeStyle = `rgba(186, 230, 253, ${a * 0.68 * dFactor})`;
-            fctx.lineWidth = seg.width * 2.5;
-            fctx.beginPath();
-            fctx.moveTo(seg.x1, seg.y1);
-            fctx.lineTo(seg.x2, seg.y2);
-            fctx.stroke();
-          }
-          // Pass 3: Blinding white-hot jagged filament core
-          for (const seg of bolt.segments) {
-            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.85 : 0.65;
-            fctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.98 * dFactor})`;
-            fctx.lineWidth = Math.max(0.7, seg.width * 0.95);
-            fctx.beginPath();
-            fctx.moveTo(seg.x1, seg.y1);
-            fctx.lineTo(seg.x2, seg.y2);
-            fctx.stroke();
-          }
+          for (const s of b.segments) {
+            const df = s.depth === 0 ? 1 : s.depth === 1 ? 0.58 : 0.32;
+            ctx.strokeStyle = `rgba(96, 165, 250, ${a * 0.22 * df})`;
+            ctx.lineWidth = s.width * 5.2;
+            ctx.beginPath();
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+            ctx.stroke();
 
-          bolt.alpha *= 0.962;
-          bolt.flashAlpha *= 0.91;
-          if (bolt.alpha < 0.04) activeBolts.splice(i, 1);
+            ctx.strokeStyle = `rgba(219, 234, 254, ${a * 0.72 * df})`;
+            ctx.lineWidth = s.width * 1.8;
+            ctx.beginPath();
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.95 * df})`;
+            ctx.lineWidth = Math.max(0.5, s.width * 0.75);
+            ctx.beginPath();
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+            ctx.stroke();
+          }
+          b.alpha *= 0.955;
+          b.flashAlpha *= 0.9;
+          if (b.alpha < 0.03) bolts.splice(i, 1);
         }
 
-        // 3. Dense Wind-Driven Rain Curtain pouring RIGHT OVER the screen
+        // Fine cinematic rain streaks in dark whitespace
         for (const d of drops) {
           d.x += d.vx;
           d.y += d.vy;
           if (d.y > viewH + 10) {
-            if (Math.random() < 0.22 && splashes.length < 32) {
-              const sx = d.x;
-              const sy = viewH - 5 - Math.random() * 20;
-              splashes.push({
-                x: sx,
-                y: sy,
-                r: 2,
-                maxR: 16 + Math.random() * 14,
-                alpha: 0.45,
-                droplets: [
-                  { x: sx, y: sy, vx: -1.5 - Math.random(), vy: -2.8 - Math.random() * 1.8 },
-                  { x: sx, y: sy, vx: 1.5 + Math.random(), vy: -2.8 - Math.random() * 1.8 },
-                ],
-              });
-            }
-            d.y = -45;
-            d.x = Math.random() * (viewW + 260);
+            d.y = -35;
+            d.x = Math.random() * (viewW + 220);
           }
-          const rg = fctx.createLinearGradient(d.x, d.y, d.x + d.vx * 1.4, d.y + d.len);
-          rg.addColorStop(0, `rgba(226, 232, 240, 0)`);
-          rg.addColorStop(1, `rgba(226, 232, 240, ${d.alpha})`);
-          fctx.strokeStyle = rg;
-          fctx.lineWidth = d.width;
-          fctx.beginPath();
-          fctx.moveTo(d.x, d.y);
-          fctx.lineTo(d.x + d.vx * 1.4, d.y + d.len);
-          fctx.stroke();
+          const rg = ctx.createLinearGradient(d.x, d.y, d.x + d.vx * 1.3, d.y + d.len);
+          rg.addColorStop(0, 'rgba(203, 213, 225, 0)');
+          rg.addColorStop(1, `rgba(203, 213, 225, ${d.alpha})`);
+          ctx.strokeStyle = rg;
+          ctx.lineWidth = d.width;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x + d.vx * 1.3, d.y + d.len);
+          ctx.stroke();
         }
 
-        // 4. Bottom Cold Storm Mist & Splash Ripples + Rebounding Droplets
-        const mistGrad = fctx.createLinearGradient(0, viewH - 85, 0, viewH);
-        mistGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
-        mistGrad.addColorStop(1, 'rgba(148, 163, 184, 0.16)');
-        fctx.fillStyle = mistGrad;
-        fctx.fillRect(0, viewH - 85, viewW, 85);
-
-        for (let i = splashes.length - 1; i >= 0; i--) {
-          const sp = splashes[i];
-          sp.r += 0.95;
-          sp.alpha *= 0.92;
-          fctx.strokeStyle = `rgba(226, 232, 240, ${sp.alpha})`;
-          fctx.lineWidth = 1.1;
-          fctx.beginPath();
-          fctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.28, 0, 0, Math.PI * 2);
-          fctx.stroke();
-          for (const dr of sp.droplets) {
-            dr.x += dr.vx;
-            dr.y += dr.vy;
-            dr.vy += 0.25;
-            fctx.fillStyle = `rgba(226, 232, 240, ${sp.alpha * 0.9})`;
-            fctx.beginPath();
-            fctx.arc(dr.x, dr.y, 1.3, 0, Math.PI * 2);
-            fctx.fill();
-          }
-          if (sp.r >= sp.maxR || sp.alpha < 0.02) splashes.splice(i, 1);
-        }
-
-        // 5. Realistic Wet-Lens Raindrop Beads clinging & sliding down foreground glass
-        for (const gd of glassDrops) {
-          gd.slideTimer++;
-          if (gd.vy > 0.15) {
-            gd.y += gd.vy;
-            if (gd.slideTimer % 4 === 0) {
-              gd.trail.push({ x: gd.x, y: gd.y - gd.r, r: gd.r * 0.35 });
-              if (gd.trail.length > 8) gd.trail.shift();
-            }
-          } else {
-            gd.y += gd.vy;
-          }
-          if (gd.y > viewH + 20) {
-            gd.y = -15;
-            gd.trail = [];
-          }
-          for (let t = 0; t < gd.trail.length; t++) {
-            const tr = gd.trail[t];
-            fctx.fillStyle = `rgba(226, 232, 240, ${0.08 * (t / gd.trail.length)})`;
-            fctx.beginPath();
-            fctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
-            fctx.fill();
-          }
-          // Translucent lens droplet body + dark bottom crescent + bright white specular highlight
-          fctx.fillStyle = 'rgba(203, 213, 225, 0.16)';
-          fctx.beginPath();
-          fctx.arc(gd.x, gd.y, gd.r, 0, Math.PI * 2);
-          fctx.fill();
-          fctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-          fctx.lineWidth = 0.7;
-          fctx.stroke();
-          fctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-          fctx.beginPath();
-          fctx.arc(gd.x - gd.r * 0.32, gd.y - gd.r * 0.32, gd.r * 0.26, 0, Math.PI * 2);
-          fctx.fill();
-        }
+        // Soft misty ground glow at bottom
+        const mg = ctx.createLinearGradient(0, viewH - 90, 0, viewH);
+        mg.addColorStop(0, 'rgba(148, 163, 184, 0)');
+        mg.addColorStop(1, 'rgba(148, 163, 184, 0.12)');
+        ctx.fillStyle = mg;
+        ctx.fillRect(0, viewH - 90, viewW, 90);
 
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else if (mode === 'dusk') {
-      // Disappointing / Poor season: Overcast drizzle + drifting twilight ash & ember leaves OVER THE SCREEN
-      const drizzle = Array.from({ length: 115 }, () => ({
-        x: Math.random() * (viewW + 120),
+      const drizzle = Array.from({ length: 85 }, () => ({
+        x: Math.random() * (viewW + 100),
         y: Math.random() * viewH,
-        len: 12 + Math.random() * 16,
-        vy: 7.5 + Math.random() * 5,
-        vx: -1.4,
-        alpha: 0.14 + Math.random() * 0.2,
+        len: 12 + Math.random() * 14,
+        vy: 6.5 + Math.random() * 4,
+        vx: -1.2,
+        alpha: 0.1 + Math.random() * 0.14,
       }));
-      const embers = Array.from({ length: 50 }, () => ({
+      const embers = Array.from({ length: 36 }, () => ({
         x: Math.random() * viewW,
         y: Math.random() * viewH,
-        r: 2 + Math.random() * 3,
-        vy: 0.65 + Math.random() * 0.9,
-        vx: -0.5 + (Math.random() - 0.5) * 0.6,
+        r: 1.5 + Math.random() * 2.2,
+        vy: 0.45 + Math.random() * 0.7,
+        vx: -0.35 + (Math.random() - 0.5) * 0.4,
         wobble: Math.random() * Math.PI * 2,
-        color: Math.random() > 0.4 ? '251, 146, 60' : '148, 163, 184',
-        alpha: 0.3 + Math.random() * 0.38,
+        color: Math.random() > 0.45 ? '251, 146, 60' : '148, 163, 184',
+        alpha: 0.22 + Math.random() * 0.3,
       }));
-
       const draw = () => {
-        bctx.clearRect(0, 0, viewW, viewH);
-        fctx.clearRect(0, 0, viewW, viewH);
-        fctx.lineWidth = 1.05;
+        ctx.clearRect(0, 0, viewW, viewH);
+        ctx.lineWidth = 0.85;
         for (const d of drizzle) {
           d.x += d.vx;
           d.y += d.vy;
           if (d.y > viewH + 20) {
             d.y = -20;
-            d.x = Math.random() * (viewW + 120);
+            d.x = Math.random() * (viewW + 100);
           }
-          fctx.strokeStyle = `rgba(203, 213, 225, ${d.alpha})`;
-          fctx.beginPath();
-          fctx.moveTo(d.x, d.y);
-          fctx.lineTo(d.x + d.vx * 1.25, d.y + d.len);
-          fctx.stroke();
+          ctx.strokeStyle = `rgba(203, 213, 225, ${d.alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x + d.vx * 1.2, d.y + d.len);
+          ctx.stroke();
         }
         for (const e of embers) {
-          e.wobble += 0.035;
-          e.x += e.vx + Math.sin(e.wobble) * 0.5;
+          e.wobble += 0.03;
+          e.x += e.vx + Math.sin(e.wobble) * 0.4;
           e.y += e.vy;
           if (e.y > viewH + 10) {
             e.y = -10;
             e.x = Math.random() * viewW;
           }
-          fctx.fillStyle = `rgba(${e.color}, ${e.alpha})`;
-          fctx.beginPath();
-          fctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-          fctx.fill();
+          ctx.fillStyle = `rgba(${e.color}, ${e.alpha})`;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+          ctx.fill();
         }
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else {
-      // Stadium floodlight motes for steady seasons
-      const motes = Array.from({ length: 55 }, () => ({
+      const motes = Array.from({ length: 42 }, () => ({
         x: Math.random() * viewW,
         y: Math.random() * viewH,
-        r: 1.5 + Math.random() * 2.5,
-        vy: -0.35 - Math.random() * 0.45,
-        alpha: 0.2 + Math.random() * 0.35,
+        r: 1.3 + Math.random() * 2.2,
+        vy: -0.3 - Math.random() * 0.4,
+        alpha: 0.16 + Math.random() * 0.28,
       }));
       const draw = () => {
-        bctx.clearRect(0, 0, viewW, viewH);
-        fctx.clearRect(0, 0, viewW, viewH);
+        ctx.clearRect(0, 0, viewW, viewH);
         for (const m of motes) {
           m.y += m.vy;
           if (m.y < -10) {
             m.y = viewH + 10;
             m.x = Math.random() * viewW;
           }
-          fctx.fillStyle = `rgba(52, 211, 153, ${m.alpha})`;
-          fctx.beginPath();
-          fctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-          fctx.fill();
+          ctx.fillStyle = `rgba(52, 211, 153, ${m.alpha})`;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
         }
         rafId = requestAnimationFrame(draw);
       };
@@ -1255,12 +872,294 @@ const ParticleCanvas: React.FC<{
     };
   }, [mode, fireworkColors, ribbonColors]);
 
-  return (
-    <>
-      <canvas ref={backRef} className="fixed inset-0 pointer-events-none z-0" />
-      <canvas ref={frontRef} className="fixed inset-0 pointer-events-none z-30" />
-    </>
-  );
+  return <canvas ref={ref} className="fixed inset-0 pointer-events-none z-0" />;
+};
+
+/**
+ * 2. Dedicated Hero Sky Stage Canvas (Strictly inside the dark Hero Banner whitespace!)
+ * Gives BOTH PC and Mobile a crisp, clean, zero-clutter dark night-sky celebration/storm stage
+ * right above/behind the hero header — NEVER spills onto white data cards!
+ */
+const HeroSkyCanvas: React.FC<{
+  mode: EffectMode;
+  fireworkColors?: string[];
+  ribbonColors?: string[];
+}> = ({ mode, fireworkColors, ribbonColors }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let w = 640;
+    let h = 150;
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      w = Math.max(100, rect.width);
+      h = Math.max(80, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const fwPalette = fireworkColors?.length ? fireworkColors : ['#FDE68A', '#93C5FD', '#FB7185', '#FFFFFF'];
+    const confPalette = ribbonColors?.length ? ribbonColors : ['#F59E0B', '#FDE68A', '#FFFFFF', '#FB7185'];
+
+    if (mode === 'grandslam' || mode === 'fireworks') {
+      const isGrand = mode === 'grandslam';
+      const filaments: FineFilament[] = [];
+      const halos: SkyHalo[] = [];
+      const confetti: FoilConfetti[] = [];
+
+      const burstInHeroSky = (cx: number, cy: number, col1: string, col2: string, scale: number, preSteps = 0) => {
+        const rgb1 = hexToRgb(col1);
+        const rgb2 = hexToRgb(col2);
+        halos.push({ x: cx, y: cy, r: 8 * scale, maxR: 78 * scale, rgb: rgb1, alpha: 0.42 });
+
+        const count = isGrand ? 92 : 68;
+        for (let i = 0; i < count; i++) {
+          const theta = Math.random() * Math.PI * 2;
+          const shell = Math.pow(Math.random(), 0.48);
+          const speed = (0.75 + shell * 2.45) * scale;
+          const f: FineFilament = {
+            x: cx,
+            y: cy,
+            vx: Math.cos(theta) * speed,
+            vy: Math.sin(theta) * speed,
+            trail: [{ x: cx, y: cy }],
+            rgb: i % 3 === 0 ? rgb2 : rgb1,
+            alpha: 0.9,
+            decay: 0.009 + Math.random() * 0.005,
+            width: 0.65 + shell * 0.55,
+            gravity: 0.022,
+            drag: 0.964,
+            twinkle: Math.random() < 0.4,
+          };
+          for (let s = 0; s < preSteps; s++) {
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > 16) f.trail.shift();
+            f.vx *= f.drag;
+            f.vy = f.vy * f.drag + f.gravity;
+            f.x += f.vx;
+            f.y += f.vy;
+            f.alpha -= f.decay * 0.35;
+          }
+          if (f.alpha > 0.1) filaments.push(f);
+        }
+      };
+
+      // Place fireworks in the open dark sky whitespace of the Hero Banner (upper-right & upper-center-right, plus top-left accent)
+      burstInHeroSky(w * 0.78, h * 0.34, fwPalette[0], '#FFFFFF', 1.05, 19);
+      burstInHeroSky(w * 0.62, h * 0.24, fwPalette[1], '#FEF08A', 0.82, 16);
+      if (isGrand) {
+        burstInHeroSky(w * 0.88, h * 0.62, fwPalette[2] || fwPalette[0], '#FFFFFF', 0.72, 14);
+        burstInHeroSky(w * 0.24, h * 0.22, fwPalette[3] || fwPalette[1], '#FDE68A', 0.68, 17);
+      }
+
+      // Delicate floating champagne foil confetti in the Hero sky
+      for (let i = 0; i < (isGrand ? 26 : 16); i++) {
+        confetti.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: 0.35 + Math.random() * 0.55,
+          w: 3.2 + Math.random() * 2.8,
+          h: 1.8 + Math.random() * 1.6,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.1,
+          wobble: Math.random() * Math.PI * 2,
+          color: confPalette[i % confPalette.length],
+          alpha: 0.55 + Math.random() * 0.3,
+          decay: 0,
+          isStar: i % 4 === 0,
+        });
+      }
+
+      let frame = 0;
+      const draw = () => {
+        frame++;
+        ctx.clearRect(0, 0, w, h);
+
+        if (frame % (isGrand ? 58 : 78) === 0) {
+          const rx = w * (0.55 + Math.random() * 0.36);
+          const ry = h * (0.18 + Math.random() * 0.44);
+          const c1 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+          const c2 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+          burstInHeroSky(rx, ry, c1, c2 === c1 ? '#FFFFFF' : c2, 0.75 + Math.random() * 0.3, 0);
+        }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = halos.length - 1; i >= 0; i--) {
+          const hl = halos[i];
+          hl.r += (hl.maxR - hl.r) * 0.12;
+          hl.alpha *= 0.95;
+          const g = ctx.createRadialGradient(hl.x, hl.y, 0, hl.x, hl.y, hl.r);
+          g.addColorStop(0, `rgba(255,255,255,${hl.alpha * 0.45})`);
+          g.addColorStop(0.35, `rgba(${hl.rgb},${hl.alpha * 0.32})`);
+          g.addColorStop(1, `rgba(${hl.rgb},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(hl.x, hl.y, hl.r, 0, Math.PI * 2);
+          ctx.fill();
+          if (hl.alpha < 0.015) halos.splice(i, 1);
+        }
+
+        ctx.lineCap = 'round';
+        for (let i = filaments.length - 1; i >= 0; i--) {
+          const f = filaments[i];
+          f.trail.push({ x: f.x, y: f.y });
+          if (f.trail.length > 16) f.trail.shift();
+          f.vx *= f.drag;
+          f.vy = f.vy * f.drag + f.gravity;
+          f.x += f.vx;
+          f.y += f.vy;
+          f.alpha -= f.decay;
+          if (f.alpha <= 0.02) {
+            filaments.splice(i, 1);
+            continue;
+          }
+          const a = Math.max(0, Math.min(1, f.alpha * (f.twinkle && frame % 4 < 2 ? 0.55 : 1)));
+          const len = f.trail.length;
+          if (len > 1) {
+            const tail = f.trail[0];
+            const head = f.trail[len - 1];
+            const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+            grad.addColorStop(0, `rgba(${f.rgb}, 0)`);
+            grad.addColorStop(0.6, `rgba(${f.rgb}, ${a * 0.65})`);
+            grad.addColorStop(1, `rgba(255, 255, 255, ${a * 0.95})`);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = f.width;
+            ctx.beginPath();
+            ctx.moveTo(tail.x, tail.y);
+            for (let t = 1; t < len; t++) ctx.lineTo(f.trail[t].x, f.trail[t].y);
+            ctx.stroke();
+
+            ctx.fillStyle = `rgba(255,255,255,${a * 0.9})`;
+            ctx.beginPath();
+            ctx.arc(head.x, head.y, f.width * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        for (const c of confetti) {
+          c.wobble += 0.05;
+          c.x += c.vx + Math.sin(c.wobble) * 0.25;
+          c.y += c.vy;
+          c.rot += c.vrot;
+          if (c.y > h + 8) {
+            c.y = -8;
+            c.x = Math.random() * w;
+          }
+          ctx.save();
+          ctx.globalAlpha = c.alpha;
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.fillStyle = c.color;
+          if (c.isStar) {
+            drawTinyStar(ctx, c.w * 0.65);
+            ctx.fill();
+          } else {
+            ctx.scale(Math.cos(c.wobble * 1.4), 1);
+            ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+          }
+          ctx.restore();
+        }
+
+        rafId = requestAnimationFrame(draw);
+      };
+      rafId = requestAnimationFrame(draw);
+    } else if (mode === 'storm') {
+      // Subtle, moody distant storm lightning & fine rain strictly inside the dark Hero sky whitespace!
+      const drops = Array.from({ length: 52 }, () => ({
+        x: Math.random() * (w + 60),
+        y: Math.random() * h,
+        len: 10 + Math.random() * 14,
+        vy: 8 + Math.random() * 5,
+        vx: -2.0,
+        alpha: 0.14 + Math.random() * 0.18,
+      }));
+      const bolts: DistantBolt[] = [];
+      const spawnHeroBolt = () => {
+        const sx = w * (0.68 + Math.random() * 0.22);
+        const segs: LightningSeg[] = [];
+        buildFractalBolt(sx, -4, sx - 18 + Math.random() * 26, h * 0.96, 26, 4, 1.15, 0, segs);
+        bolts.push({ segments: segs, originX: sx, originY: 10, alpha: 0.88, flashAlpha: 0.18 });
+      };
+      spawnHeroBolt();
+
+      let frame = 0;
+      const draw = () => {
+        frame++;
+        ctx.clearRect(0, 0, w, h);
+        if (frame % 105 === 30) spawnHeroBolt();
+
+        ctx.lineCap = 'round';
+        for (let i = bolts.length - 1; i >= 0; i--) {
+          const b = bolts[i];
+          const a = b.alpha;
+          const og = ctx.createRadialGradient(b.originX, b.originY, 2, b.originX, b.originY, 85);
+          og.addColorStop(0, `rgba(219,234,254,${a * 0.42})`);
+          og.addColorStop(1, 'rgba(59,130,246,0)');
+          ctx.fillStyle = og;
+          ctx.beginPath();
+          ctx.arc(b.originX, b.originY, 85, 0, Math.PI * 2);
+          ctx.fill();
+
+          for (const s of b.segments) {
+            const df = s.depth === 0 ? 1 : 0.55;
+            ctx.strokeStyle = `rgba(96,165,250,${a * 0.25 * df})`;
+            ctx.lineWidth = s.width * 4.2;
+            ctx.beginPath();
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255,255,255,${a * 0.9 * df})`;
+            ctx.lineWidth = Math.max(0.5, s.width * 0.75);
+            ctx.beginPath();
+            ctx.moveTo(s.x1, s.y1);
+            ctx.lineTo(s.x2, s.y2);
+            ctx.stroke();
+          }
+          b.alpha *= 0.955;
+          if (b.alpha < 0.03) bolts.splice(i, 1);
+        }
+
+        ctx.lineWidth = 0.8;
+        for (const d of drops) {
+          d.x += d.vx;
+          d.y += d.vy;
+          if (d.y > h + 10) {
+            d.y = -15;
+            d.x = Math.random() * (w + 60);
+          }
+          ctx.strokeStyle = `rgba(226,232,240,${d.alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x + d.vx * 1.2, d.y + d.len);
+          ctx.stroke();
+        }
+        rafId = requestAnimationFrame(draw);
+      };
+      rafId = requestAnimationFrame(draw);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+    };
+  }, [mode, fireworkColors, ribbonColors]);
+
+  return <canvas ref={ref} className="pointer-events-none absolute inset-0 w-full h-full z-0" />;
 };
 
 function formatTrophyDisplayName(t: any): string {
@@ -1280,39 +1179,42 @@ function getTrophyTierLabel(t: any): string {
 }
 
 export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
-  // 1. Mid-Season / Final Single Trophy Celebration (Upgraded with Real Fireworks!)
+  // 1. Mid-Season / Final Single Trophy Celebration
   if (ceremony.type === 'trophy') {
     const t = ceremony.data;
     const theme = getClubVisualTheme(t.club_id, t.club_name);
     return (
       <div
         className="fixed inset-0 z-[70] flex items-center justify-center p-4 overflow-y-auto"
-        style={{ background: 'radial-gradient(circle at 50% 35%, rgba(15,23,42,0.72), rgba(2,6,23,0.92))' }}
+        style={{ background: 'radial-gradient(circle at 50% 30%, rgba(15,23,42,0.78), rgba(2,6,23,0.95))' }}
       >
-        <ParticleCanvas mode="fireworks" fireworkColors={theme.fireworkColors} ribbonColors={theme.ribbonColors} />
-        <div className="relative z-10 max-w-lg w-full rounded-3xl overflow-hidden border border-amber-300/85 bg-white text-slate-900 shadow-[0_24px_80px_rgba(0,0,0,0.52)] ceremony-pop">
+        <WhitespaceBackdropCanvas mode="fireworks" fireworkColors={theme.fireworkColors} ribbonColors={theme.ribbonColors} />
+        <div className="relative z-10 max-w-lg w-full rounded-3xl overflow-hidden border border-amber-300/80 bg-white text-slate-900 shadow-[0_24px_80px_rgba(0,0,0,0.55)] ceremony-pop">
           <div className={`h-1.5 w-full bg-gradient-to-r ${theme.accentStrip}`} />
-          <div className="relative px-6 pt-8 pb-7 text-center bg-gradient-to-b from-amber-50 via-amber-50/40 to-white border-b border-amber-100 overflow-hidden">
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-100/90 border border-amber-300/80 text-amber-900 text-[11px] font-extrabold tracking-wider uppercase mb-5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>CHAMPIONS · 冠军加冕</span>
-            </div>
-
-            <div className="relative mx-auto w-24 h-24 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-[3px] crest-halo-gold mb-4">
-              <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
-                <Trophy className="w-11 h-11 text-amber-500" />
+          <div className="relative px-6 pt-8 pb-7 text-center text-white overflow-hidden" style={{ background: theme.heroBg }}>
+            <HeroSkyCanvas mode="fireworks" fireworkColors={theme.fireworkColors} ribbonColors={theme.ribbonColors} />
+            <div className="relative z-10">
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/30 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold tracking-wider uppercase mb-5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>CHAMPIONS · 冠军加冕</span>
               </div>
-            </div>
 
-            <div className="text-xs text-slate-500 font-semibold tracking-wide">
-              {fmtSeason(t.season)} 赛季 · {t.date}
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 mt-1 font-display">
-              {formatTrophyDisplayName(t)}
-            </h2>
-            <div className="mt-2.5 inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-amber-200 shadow-2xs">
-              {t.club_logo && <img src={t.club_logo} alt="" className="w-6 h-6 object-contain" />}
-              <span className="text-base font-extrabold text-amber-800">{t.club_name}</span>
+              <div className="relative mx-auto w-24 h-24 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-[3px] crest-halo-gold mb-4">
+                <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
+                  <Trophy className="w-11 h-11 text-amber-500" />
+                </div>
+              </div>
+
+              <div className="text-xs text-white/75 font-semibold tracking-wide">
+                {fmtSeason(t.season)} 赛季 · {t.date}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1 font-display">
+                {formatTrophyDisplayName(t)}
+              </h2>
+              <div className="mt-2.5 inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 border border-amber-200 shadow-2xs">
+                {t.club_logo && <img src={t.club_logo} alt="" className="w-6 h-6 object-contain" />}
+                <span className="text-base font-extrabold text-slate-900">{t.club_name}</span>
+              </div>
             </div>
           </div>
 
@@ -1347,16 +1249,16 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     );
   }
 
-  // 2. Sacked Press Release Card (Dramatic Thunderstorm + Breaking News)
+  // 2. Sacked Press Release Card (Refined Storm Whitespace)
   if (ceremony.type === 'sacked') {
     const s = ceremony.data;
     return (
       <div
         className="fixed inset-0 z-[70] flex items-center justify-center p-4 overflow-y-auto"
-        style={{ background: 'radial-gradient(circle at 50% 25%, rgba(30,15,24,0.78), rgba(2,6,23,0.95))' }}
+        style={{ background: 'radial-gradient(circle at 50% 25%, rgba(28,16,24,0.84), rgba(2,6,23,0.96))' }}
       >
-        <ParticleCanvas mode="storm" />
-        <div className="relative z-10 max-w-lg w-full rounded-3xl overflow-hidden border border-rose-400/50 bg-white text-slate-900 shadow-[0_28px_90px_rgba(0,0,0,0.62)] ceremony-storm">
+        <WhitespaceBackdropCanvas mode="storm" />
+        <div className="relative z-10 max-w-lg w-full rounded-3xl overflow-hidden border border-rose-400/45 bg-white text-slate-900 shadow-[0_28px_90px_rgba(0,0,0,0.62)] ceremony-storm">
           <div className="bg-gradient-to-r from-rose-700 via-red-700 to-slate-900 text-white px-5 py-3 flex items-center justify-between text-[11px] font-black tracking-wider uppercase">
             <span className="flex items-center gap-1.5">
               <AlertOctagon className="w-3.5 h-3.5 text-rose-200" />
@@ -1407,7 +1309,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     );
   }
 
-  // 3. Grand End-of-Season Editorial Summary Report (Broadcast Gala Grade)
+  // 3. Grand End-of-Season Editorial Summary Report (Clean Whitespace Stage + Photographic Sky FX)
   const sum = ceremony.data;
   const trophiesList: any[] = Array.isArray(sum.trophies) ? sum.trophies : [];
   const wonUCL = trophiesList.some((t) => t?.comp === 'UCL') || (sum.finance?.e_comp === 'UCL' && sum.finance?.e_stage === 'WINNER');
@@ -1442,22 +1344,22 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
   const newLgShort = (LEAGUE_ZH[sum.new_league] || sum.new_league || '').replace(/联赛$/, '');
 
   const backdropStyle = isRelegated
-    ? 'radial-gradient(circle at 50% 28%, rgba(42,14,22,0.8), rgba(2,6,23,0.95))'
+    ? 'radial-gradient(circle at 50% 20%, rgba(30,18,28,0.86), rgba(2,6,23,0.97))'
     : isGrandSlam
-    ? `radial-gradient(circle at 50% 22%, rgba(${clubTheme.glowRgb}, 0.28), rgba(6,10,22,0.92) 68%)`
+    ? `radial-gradient(circle at 50% 18%, rgba(${clubTheme.glowRgb}, 0.22), rgba(5,9,20,0.95) 66%)`
     : isGlory
-    ? 'radial-gradient(circle at 50% 25%, rgba(15,23,42,0.72), rgba(2,6,23,0.9))'
+    ? 'radial-gradient(circle at 50% 22%, rgba(15,23,42,0.82), rgba(3,7,18,0.95))'
     : isPoorSeason
-    ? 'radial-gradient(circle at 50% 28%, rgba(30,41,59,0.82), rgba(15,23,42,0.94))'
-    : 'radial-gradient(circle at 50% 35%, rgba(15,23,42,0.62), rgba(15,23,42,0.82))';
+    ? 'radial-gradient(circle at 50% 26%, rgba(30,41,59,0.86), rgba(9,13,26,0.96))'
+    : 'radial-gradient(circle at 50% 35%, rgba(15,23,42,0.68), rgba(10,16,30,0.86))';
 
   const heroStyle: React.CSSProperties = isRelegated
-    ? { background: 'linear-gradient(135deg, #5C0B1B 0%, #881337 46%, #0F172A 100%)' }
+    ? { background: 'linear-gradient(155deg, #2E0914 0%, #5B1026 48%, #0F172A 100%)' }
     : isPoorSeason
-    ? { background: 'linear-gradient(135deg, #1E293B 0%, #3F242B 52%, #0F172A 100%)' }
+    ? { background: 'linear-gradient(155deg, #1E293B 0%, #3F242B 52%, #0F172A 100%)' }
     : isGlory
     ? { background: clubTheme.heroBg }
-    : { background: 'linear-gradient(135deg, #064E3B 0%, #0F766E 50%, #0F172A 100%)' };
+    : { background: 'linear-gradient(155deg, #064E3B 0%, #0F766E 50%, #0F172A 100%)' };
 
   const topAccentStrip = isRelegated
     ? 'from-rose-500 via-red-600 to-slate-800'
@@ -1506,52 +1408,57 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     : '赛季落幕 · 蓄力新征程';
 
   const cardOuterClass = isGrandSlam
-    ? 'border-amber-300/90 shadow-[0_0_95px_rgba(245,158,11,0.34),0_28px_80px_rgba(0,0,0,0.6)]'
+    ? 'border-amber-300/80 shadow-[0_0_80px_rgba(245,158,11,0.22),0_28px_80px_rgba(0,0,0,0.62)]'
     : isRelegated
-    ? 'border-rose-400/55 shadow-[0_0_80px_rgba(225,29,72,0.25),0_28px_80px_rgba(0,0,0,0.62)]'
+    ? 'border-rose-400/45 shadow-[0_0_70px_rgba(225,29,72,0.18),0_28px_80px_rgba(0,0,0,0.65)]'
     : isGlory
-    ? 'border-amber-200/85 shadow-[0_0_70px_rgba(245,158,11,0.2),0_28px_80px_rgba(0,0,0,0.52)]'
-    : 'border-slate-200/90 shadow-[0_28px_80px_rgba(15,23,42,0.4)]';
+    ? 'border-amber-200/75 shadow-[0_0_60px_rgba(245,158,11,0.16),0_28px_80px_rgba(0,0,0,0.55)]'
+    : 'border-slate-200/90 shadow-[0_28px_80px_rgba(15,23,42,0.42)]';
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[70] flex items-center justify-center pt-20 pb-3 px-2.5 sm:p-5 overflow-y-auto"
       style={{ background: backdropStyle }}
     >
-      <ParticleCanvas
+      {/* Clean outer whitespace dark-sky FX (z-0: NEVER overlaps card text!) */}
+      <WhitespaceBackdropCanvas
         mode={particleMode}
         fireworkColors={clubTheme.fireworkColors}
         ribbonColors={clubTheme.ribbonColors}
       />
 
       <div
-        className={`relative z-10 max-w-2xl w-full max-h-[94vh] rounded-[26px] sm:rounded-3xl overflow-hidden border bg-white text-slate-900 flex flex-col ${cardOuterClass} ${
+        className={`relative z-10 max-w-2xl w-full max-h-[88vh] sm:max-h-[94vh] rounded-[26px] sm:rounded-3xl overflow-hidden border bg-white text-slate-900 flex flex-col ${cardOuterClass} ${
           isRelegated || isPoorSeason ? 'ceremony-storm' : 'ceremony-pop'
         }`}
       >
         {/* Top Metallic Prestige Ribbon */}
-        <div className={`h-2 w-full bg-gradient-to-r ${topAccentStrip} shrink-0`} />
+        <div className={`h-1.5 w-full bg-gradient-to-r ${topAccentStrip} shrink-0`} />
 
-        {/* Broadcast Gala Stadium Hero Banner */}
+        {/* Dedicated Dark Sky Celebration / Storm Hero Stage */}
         <div
-          className="relative px-4 sm:px-7 py-5 sm:py-6 text-white shrink-0 overflow-hidden"
+          className="relative px-4 sm:px-7 py-6 sm:py-7 text-white shrink-0 overflow-hidden"
           style={heroStyle}
         >
-          {/* Rotating Championship Spotlight Rays for Glory / Grand Slam */}
-          {isGlory && (
-            <div
-              className="pointer-events-none absolute left-1/2 top-1/2 w-[560px] h-[560px] opacity-20 ceremony-spotlight"
-              style={{
-                background:
-                  'conic-gradient(from 0deg, transparent 0deg, rgba(253,224,71,0.55) 18deg, transparent 42deg, transparent 90deg, rgba(255,255,255,0.4) 110deg, transparent 138deg, transparent 180deg, rgba(253,224,71,0.55) 205deg, transparent 235deg, transparent 270deg, rgba(255,255,255,0.35) 295deg, transparent 325deg)',
-              }}
+          {/* Dedicated Hero Sky FX Canvas strictly inside dark Hero whitespace */}
+          {(isGlory || isRelegated) && (
+            <HeroSkyCanvas
+              mode={particleMode}
+              fireworkColors={clubTheme.fireworkColors}
+              ribbonColors={clubTheme.ribbonColors}
             />
           )}
-          {/* Warm ambient corner glows */}
-          <div className="pointer-events-none absolute -right-12 -top-14 w-56 h-56 rounded-full bg-amber-300/15 blur-2xl" />
-          <div className="pointer-events-none absolute -left-12 -bottom-16 w-52 h-52 rounded-full bg-white/10 blur-2xl" />
 
-          <div className="relative flex items-start sm:items-center justify-between gap-3 sm:gap-4">
+          {/* Subtle text-protection vignette on the left so headline stays razor sharp */}
+          <div
+            className="pointer-events-none absolute inset-0 z-[1]"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.18) 55%, rgba(0,0,0,0.05) 100%)',
+            }}
+          />
+
+          <div className="relative z-10 flex items-start sm:items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <div
                 className={`relative w-13 h-13 sm:w-16 sm:h-16 rounded-2xl bg-white p-1.5 sm:p-2 flex items-center justify-center shrink-0 ${
@@ -1581,7 +1488,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
               </div>
 
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/28 border border-white/15 backdrop-blur-xs text-[10px] sm:text-[11px] font-extrabold tracking-wider text-amber-200 mb-1.5 max-w-full">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/38 border border-white/15 backdrop-blur-xs text-[10px] sm:text-[11px] font-extrabold tracking-wider text-amber-200 mb-1.5 max-w-full">
                   {isGrandSlam ? (
                     <Flame className="w-3 h-3 text-amber-300 shrink-0" />
                   ) : isGlory ? (
@@ -1593,10 +1500,10 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
                   )}
                   <span className="truncate">{prestigeTag}</span>
                 </div>
-                <div className="text-[11px] sm:text-xs font-bold text-white/80 tracking-wide">
+                <div className="text-[11px] sm:text-xs font-bold text-white/85 tracking-wide">
                   {fmtSeason(sum.season)} 赛季 · {sum.club_name} · {LEAGUE_ZH[sum.old_league] || sum.old_league}
                 </div>
-                <h2 className="text-lg sm:text-[26px] font-black text-white leading-tight font-display mt-0.5 tracking-tight drop-shadow-xs">
+                <h2 className="text-lg sm:text-[26px] font-black text-white leading-tight font-display mt-0.5 tracking-tight drop-shadow-sm">
                   {headline}
                 </h2>
               </div>
@@ -1625,7 +1532,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
           </div>
         </div>
 
-        {/* Bright Editorial Scrollable Content */}
+        {/* Spotless Bright Editorial Content (100% unobstructed & readable) */}
         <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4 sm:space-y-5 bg-[#F8F9F8]">
           {/* 4-Card Season Record Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
