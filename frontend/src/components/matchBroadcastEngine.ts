@@ -274,15 +274,15 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
 
     if (stP && dmP && cbP && wideP) {
       phases.push(
-        { kind: 'hold', fromId: stP.player_id, toX: 50, toY: 50, duration: 4, loft: 0 },
-        { kind: 'pass', fromId: stP.player_id, toId: dmP.player_id, toX: 39, toY: 48, duration: 2.8, loft: 0.03 },
-        { kind: 'carry', fromId: dmP.player_id, toX: 41, toY: 44, duration: 8, loft: 0 },
-        { kind: 'pass', fromId: dmP.player_id, toId: cbP.player_id, toX: 32, toY: 36, duration: 2.8, loft: 0.04 },
-        { kind: 'carry', fromId: cbP.player_id, toX: 38, toY: 34, duration: 9, loft: 0 },
-        { kind: 'pass', fromId: cbP.player_id, toId: wideP.player_id, toX: 54, toY: 18, duration: 3.8, loft: 0.25 },
-        { kind: 'carry', fromId: wideP.player_id, toX: 62, toY: 20, duration: 12, loft: 0 },
-        { kind: 'pass', fromId: wideP.player_id, toId: dmP.player_id, toX: 56, toY: 42, duration: 3.2, loft: 0.06 },
-        { kind: 'carry', fromId: dmP.player_id, toX: 62, toY: 45, duration: 14.4, loft: 0 }
+        { kind: 'hold', fromId: stP.player_id, toX: 50, toY: 50, duration: 1.0, loft: 0 },
+        { kind: 'pass', fromId: stP.player_id, toId: dmP.player_id, toX: 39, toY: 48, duration: 2.0, loft: 0.03 },
+        { kind: 'carry', fromId: dmP.player_id, toX: 43, toY: 43, duration: 2.2, loft: 0 },
+        { kind: 'pass', fromId: dmP.player_id, toId: cbP.player_id, toX: 33, toY: 34, duration: 2.1, loft: 0.04 },
+        { kind: 'carry', fromId: cbP.player_id, toX: 42, toY: 31, duration: 2.6, loft: 0 },
+        { kind: 'pass', fromId: cbP.player_id, toId: wideP.player_id, toX: 56, toY: 18, duration: 2.8, loft: 0.24 },
+        { kind: 'carry', fromId: wideP.player_id, toX: 67, toY: 21, duration: 3.0, loft: 0 },
+        { kind: 'pass', fromId: wideP.player_id, toId: dmP.player_id, toX: 58, toY: 44, duration: 2.4, loft: 0.06 },
+        { kind: 'carry', fromId: dmP.player_id, toX: 66, toY: 46, duration: 2.6, loft: 0 }
       );
     }
     sim.script = phases;
@@ -294,17 +294,17 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
     return;
   }
 
-  // Determine spatially continuous starter on attPlayers (NO teleportation!)
+  // Determine spatially continuous starter on attPlayers (NO teleportation or mid-stride hitch!)
   const prevPoss = sim.ball.possSide;
   const eventType: string = lp.event_type || 'buildup';
   const curPhaseNow = sim.script[sim.phaseIdx];
-  // If a pass is mid-air and this is a routine same-side build-up minute, let the pass land seamlessly without snapping!
+  // NEVER interrupt an active same-side open-play buildup sequence on routine minute boundaries!
+  // Let continuous FM-style dribbling & passing keep flowing seamlessly without stopping/jerking.
   if (
     prevPoss === newPossSide &&
     eventType === 'buildup' &&
     curPhaseNow &&
-    curPhaseNow.kind === 'pass' &&
-    sim.phaseElapsed < curPhaseNow.duration * 0.92
+    !(curPhaseNow.kind === 'hold' && curPhaseNow.outcome === 'goal')
   ) {
     sim.lastScriptMinute = minute;
     return;
@@ -337,20 +337,22 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
   // If turnover occurred, add a crisp interception/collection step right at the live ball!
   let curP = starter;
   let curPos = { x: ballNow.x, y: ballNow.y };
-  let timeRem = 60;
 
   if (prevPoss !== newPossSide) {
-    const interDur = 5.5;
+    const startSp = sim.players[curP.player_id];
+    const interceptDist = startSp ? Math.hypot(startSp.x - curPos.x, startSp.y - curPos.y) : 4;
+    const interDur = clamp(interceptDist / 7.0 + 0.9, 1.4, 3.4);
+    const nextX = clamp(curPos.x + dir * 4.5, 8, 92);
+    const nextY = clamp(curPos.y + (50 - curPos.y) * 0.14, 10, 90);
     phases.push({
       kind: 'intercept',
       fromId: curP.player_id,
-      toX: clamp(curPos.x + dir * 2.2, 8, 92),
-      toY: clamp(curPos.y + (50 - curPos.y) * 0.1, 10, 90),
+      toX: nextX,
+      toY: nextY,
       duration: interDur,
       loft: 0,
     });
-    curPos = { x: clamp(curPos.x + dir * 2.2, 8, 92), y: clamp(curPos.y + (50 - curPos.y) * 0.1, 10, 90) };
-    timeRem -= interDur;
+    curPos = { x: nextX, y: nextY };
   }
 
   const shooter = lp.shooter_id ? byId.get(lp.shooter_id) || null : null;
@@ -358,27 +360,31 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
   const isShotEvent =
     eventType === 'goal' || eventType === 'shot_saved' || eventType === 'corner' || eventType === 'shot_missed';
 
+  const calcCarryDur = (x0: number, y0: number, x1: number, y1: number) =>
+    clamp(Math.hypot(x1 - x0, y1 - y0) / 5.4, 1.2, 3.8);
+
   if (isShotEvent && shooter) {
     // Build smoothly from CURRENT ball position into final third -> assister -> shooter -> shot!
     const distToOppGoal = isAway ? curPos.x : 100 - curPos.x;
     const recent = new Set<number>([curP.player_id, shooter.player_id]);
     if (assister) recent.add(assister.player_id);
 
-    // If still in own half, play 1-2 progressive build-up passes first
+    // If still in own half, play a crisp progressive build-up pass first
     if (distToOppGoal > 52) {
       const midLink = pickRealisticReceiver(curP, curPos, attPlayers, defPlayers, sim, isAway, recent, tempo, true);
       if (midLink.player_id !== curP.player_id) {
         const mPos = getLivePos(sim, midLink, isAway);
-        const destX = clamp(curPos.x + dir * 20, 26, 74);
+        const cX = clamp(curPos.x + dir * 6.5, 10, 90);
+        const cY = clamp(curPos.y + (mPos.y - curPos.y) * 0.12, 10, 90);
+        const destX = clamp(cX + dir * 20, 26, 74);
         const destY = clamp(mPos.y, 16, 84);
-        const pDur = clamp(Math.hypot(destX - curPos.x, destY - curPos.y) / 28, 1.8, 3.8);
+        const pDur = clamp(Math.hypot(destX - cX, destY - cY) / 26, 1.4, 3.2);
         phases.push(
-          { kind: 'carry', fromId: curP.player_id, toX: clamp(curPos.x + dir * 4, 10, 90), toY: curPos.y, duration: 5.5, loft: 0 },
-          { kind: 'pass', fromId: curP.player_id, toId: midLink.player_id, toX: destX, toY: destY, duration: pDur, loft: pDur > 2.8 ? 0.22 : 0.05 }
+          { kind: 'carry', fromId: curP.player_id, toX: cX, toY: cY, duration: calcCarryDur(curPos.x, curPos.y, cX, cY), loft: 0 },
+          { kind: 'pass', fromId: curP.player_id, toId: midLink.player_id, toX: destX, toY: destY, duration: pDur, loft: pDur > 2.4 ? 0.22 : 0.05 }
         );
         curP = midLink;
         curPos = { x: destX, y: destY };
-        timeRem -= 5.5 + pDur;
       }
     }
 
@@ -386,49 +392,49 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
     const creator = assister || pickRealisticReceiver(curP, curPos, attPlayers, defPlayers, sim, isAway, new Set([curP.player_id, shooter.player_id]), tempo, true);
     if (creator && creator.player_id !== curP.player_id && creator.player_id !== shooter.player_id) {
       const cBase = baseCoords(creator, isAway);
-      const aX = isAway ? clamp(Math.min(curPos.x - 10, 28), 16, 36) : clamp(Math.max(curPos.x + 10, 72), 64, 84);
+      const cX = clamp(curPos.x + dir * 7.0, 14, 86);
+      const cY = curPos.y;
+      const aX = isAway ? clamp(Math.min(cX - 10, 28), 16, 36) : clamp(Math.max(cX + 10, 72), 64, 84);
       const aY = clamp(cBase.by * 0.7 + curPos.y * 0.3, 14, 86);
-      const pDur = clamp(Math.hypot(aX - curPos.x, aY - curPos.y) / 29, 1.8, 3.8);
+      const pDur = clamp(Math.hypot(aX - cX, aY - cY) / 27, 1.4, 3.2);
       phases.push(
-        { kind: 'carry', fromId: curP.player_id, toX: clamp(curPos.x + dir * 4.5, 14, 86), toY: curPos.y, duration: 6.5, loft: 0 },
-        { kind: 'pass', fromId: curP.player_id, toId: creator.player_id, toX: aX, toY: aY, duration: pDur, loft: pDur > 2.9 ? 0.22 : 0.06 }
+        { kind: 'carry', fromId: curP.player_id, toX: cX, toY: cY, duration: calcCarryDur(curPos.x, curPos.y, cX, cY), loft: 0 },
+        { kind: 'pass', fromId: curP.player_id, toId: creator.player_id, toX: aX, toY: aY, duration: pDur, loft: pDur > 2.5 ? 0.22 : 0.06 }
       );
       curP = creator;
       curPos = { x: aX, y: aY };
-      timeRem -= 6.5 + pDur;
     }
 
     // Key pass into the box for shooter
     const shootX = isAway ? 13.5 + Math.random() * 5.5 : 86.5 - Math.random() * 5.5;
     const shootY = clamp(50 + (Math.random() - 0.5) * 26, 32, 68);
     if (curP.player_id !== shooter.player_id) {
-      const carryToX = clamp(curPos.x + dir * 5.5, 14, 86);
+      const carryToX = clamp(curPos.x + dir * 7.0, 14, 86);
       const carryToY = clamp(curPos.y + (50 - curPos.y) * 0.2, 16, 84);
-      const keyDur = clamp(Math.hypot(shootX - carryToX, shootY - carryToY) / 30, 1.6, 3.4);
+      const keyDur = clamp(Math.hypot(shootX - carryToX, shootY - carryToY) / 28, 1.3, 3.0);
       phases.push(
-        { kind: 'carry', fromId: curP.player_id, toX: carryToX, toY: carryToY, duration: 7.5, loft: 0 },
+        { kind: 'carry', fromId: curP.player_id, toX: carryToX, toY: carryToY, duration: calcCarryDur(curPos.x, curPos.y, carryToX, carryToY), loft: 0 },
         { kind: 'pass', fromId: curP.player_id, toId: shooter.player_id, toX: shootX, toY: shootY, duration: keyDur, loft: 0.12 }
       );
-      timeRem -= 7.5 + keyDur;
     }
 
-    // Shooter controls & strikes!
-    const touchX = clamp(shootX + dir * 2.2, 10, 90);
-    const touchY = clamp(shootY + (50 - shootY) * 0.14, 34, 66);
+    // Shooter controls & strikes immediately in stride!
+    const touchX = clamp(shootX + dir * 3.8, 10, 90);
+    const touchY = clamp(shootY + (50 - shootY) * 0.16, 34, 66);
     const goalY = typeof lp.goal_y === 'number' ? lp.goal_y : 50;
-    phases.push({ kind: 'carry', fromId: shooter.player_id, toX: touchX, toY: touchY, duration: 3.8, loft: 0 });
-    timeRem -= 3.8;
+    phases.push({ kind: 'carry', fromId: shooter.player_id, toX: touchX, toY: touchY, duration: 1.4, loft: 0 });
 
-    const holdDur = Math.max(8, timeRem - 2.6);
+    const defGk = defPlayers.find((p) => getSlotPos(p) === 'GK');
+    const defOut = defPlayers.find((p) => getSlotPos(p) === 'CB' || getSlotPos(p) === 'LB' || getSlotPos(p) === 'RB') || defPlayers[0];
+
     if (eventType === 'goal') {
       const gx = isAway ? 0.8 : 99.2;
       const gy = clamp(goalY, 43.4, 56.6);
       phases.push(
-        { kind: 'shot', fromId: shooter.player_id, toX: gx, toY: gy, duration: 2.4, loft: 0.35, outcome: 'goal' },
-        { kind: 'hold', fromId: shooter.player_id, toX: gx, toY: gy, duration: holdDur, loft: 0, outcome: 'goal' }
+        { kind: 'shot', fromId: shooter.player_id, toX: gx, toY: gy, duration: 2.1, loft: 0.34, outcome: 'goal' },
+        { kind: 'hold', fromId: shooter.player_id, toX: gx, toY: gy, duration: 4.8, loft: 0, outcome: 'goal' }
       );
     } else if (eventType === 'shot_saved' || eventType === 'corner') {
-      const defGk = defPlayers.find((p) => getSlotPos(p) === 'GK');
       const sx = isAway ? 4.2 : 95.8;
       const sy = clamp(goalY, 43.8, 56.2);
       phases.push({
@@ -437,51 +443,84 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
         toId: defGk?.player_id,
         toX: sx,
         toY: sy,
-        duration: 2.3,
+        duration: 2.0,
         loft: 0.28,
         outcome: eventType === 'corner' ? 'corner' : 'saved',
       });
       if (eventType === 'corner') {
-        const cy = sy < 50 ? 2.2 : 97.8;
+        const cy = sy < 50 ? 2.4 : 97.6;
+        const cornerX = isAway ? 1.8 : 98.2;
+        const taker = assister || attPlayers.find((p) => ['LW', 'RW', 'AM', 'CM'].includes(getSlotPos(p))) || shooter;
+        const targetMan = attPlayers.find((p) => p.player_id !== taker.player_id && ['ST', 'CB'].includes(getSlotPos(p))) || shooter;
+        const boxX = isAway ? 14 : 86;
+        const boxY = clamp(50 + (Math.random() - 0.5) * 18, 38, 62);
+        // Quick corner setup (2.4s) -> whip inswinging cross -> immediate continuation!
         phases.push(
-          { kind: 'pass', fromId: defGk?.player_id || shooter.player_id, toX: isAway ? 1.5 : 98.5, toY: cy, duration: 2.6, loft: 0.22 },
-          { kind: 'hold', fromId: defGk?.player_id || shooter.player_id, toX: isAway ? 1.5 : 98.5, toY: cy, duration: Math.max(5, holdDur - 2.6), loft: 0 }
+          { kind: 'pass', fromId: defGk?.player_id || shooter.player_id, toX: cornerX, toY: cy, duration: 1.8, loft: 0.2 },
+          { kind: 'hold', fromId: taker.player_id, toX: cornerX, toY: cy, duration: 2.4, loft: 0 },
+          { kind: 'pass', fromId: taker.player_id, toId: targetMan.player_id, toX: boxX, toY: boxY, duration: 2.5, loft: 0.45 },
+          { kind: 'carry', fromId: targetMan.player_id, toX: clamp(boxX - dir * 5, 12, 88), toY: clamp(boxY + 5, 20, 80), duration: 2.0, loft: 0 }
         );
       } else {
-        phases.push({ kind: 'hold', fromId: defGk?.player_id || shooter.player_id, toX: isAway ? 6.0 : 94.0, toY: sy, duration: holdDur, loft: 0 });
+        // Quick GK hold (2.2s) -> immediate distribution pass out to defender/midfielder -> keep playing!
+        const distX = isAway ? 24 : 76;
+        const distY = sy < 50 ? 22 : 78;
+        phases.push(
+          { kind: 'hold', fromId: defGk?.player_id || shooter.player_id, toX: isAway ? 6.0 : 94.0, toY: sy, duration: 2.2, loft: 0 },
+          { kind: 'pass', fromId: defGk?.player_id || shooter.player_id, toId: defOut?.player_id, toX: distX, toY: distY, duration: 2.2, loft: 0.16 }
+        );
       }
     } else {
       const missY = goalY < 50 ? 37.2 : 62.8;
+      const gkX = isAway ? 5.5 : 94.5;
+      const distX = isAway ? 24 : 76;
+      const distY = missY < 50 ? 24 : 76;
+      // Quick goal kick reset (2.2s) -> immediate distribution into open play!
       phases.push(
-        { kind: 'shot', fromId: shooter.player_id, toX: isAway ? 0.6 : 99.4, toY: missY, duration: 2.6, loft: 0.44, outcome: 'missed' },
-        { kind: 'hold', fromId: shooter.player_id, toX: isAway ? 1.0 : 99.0, toY: missY, duration: holdDur, loft: 0 }
+        { kind: 'shot', fromId: shooter.player_id, toX: isAway ? 0.6 : 99.4, toY: missY, duration: 2.2, loft: 0.42, outcome: 'missed' },
+        { kind: 'hold', fromId: defGk?.player_id || shooter.player_id, toX: gkX, toY: 50, duration: 2.2, loft: 0 },
+        { kind: 'pass', fromId: defGk?.player_id || shooter.player_id, toId: defOut?.player_id, toX: distX, toY: distY, duration: 2.2, loft: 0.14 }
       );
     }
   } else if (eventType === 'foul' || eventType === 'yellow' || eventType === 'red') {
-    const fx = clamp(curPos.x + dir * 10, 22, 78);
+    const cX = clamp(curPos.x + dir * 6.5, 14, 86);
+    const cY = curPos.y;
+    const fx = clamp(cX + dir * 10, 22, 78);
     const fy = clamp(curPos.y + (Math.random() - 0.5) * 14, 16, 84);
     const rcv = pickRealisticReceiver(curP, curPos, attPlayers, defPlayers, sim, isAway, new Set([curP.player_id]), tempo, true);
-    const pDur = clamp(Math.hypot(fx - curPos.x, fy - curPos.y) / 26, 1.8, 3.5);
+    const passToX = clamp(fx - dir * 5, 16, 84);
+    const pDur = clamp(Math.hypot(passToX - cX, fy - cY) / 25, 1.4, 2.8);
+    // Crisp, short free-kick pause (2.8s normal foul / 4.0s yellow or red card), then IMMEDIATELY take the free kick!
+    const foulWait = eventType === 'foul' ? 2.8 : 4.0;
+    const fkTarget = pickRealisticReceiver(rcv, { x: fx, y: fy }, attPlayers, defPlayers, sim, isAway, new Set([rcv.player_id]), tempo, true);
+    const fkPos = getLivePos(sim, fkTarget, isAway);
+    const fkDestX = clamp(fx + dir * 16, 16, 86);
+    const fkDestY = clamp(fkPos.y * 0.65 + fy * 0.35, 14, 86);
+    const fkDist = Math.hypot(fkDestX - fx, fkDestY - fy);
+    const fkPassDur = clamp(fkDist / 26, 1.5, 3.0);
+    const fkCarryX = clamp(fkDestX + dir * 7.5, 12, 88);
+    const fkCarryY = clamp(fkDestY + (50 - fkDestY) * 0.18, 12, 88);
     phases.push(
-      { kind: 'carry', fromId: curP.player_id, toX: clamp(curPos.x + dir * 4, 14, 86), toY: curPos.y, duration: 9, loft: 0 },
-      { kind: 'pass', fromId: curP.player_id, toId: rcv.player_id, toX: fx - dir * 4, toY: fy, duration: pDur, loft: 0.05 },
-      { kind: 'carry', fromId: rcv.player_id, toX: fx, toY: fy, duration: 11, loft: 0 },
+      { kind: 'carry', fromId: curP.player_id, toX: cX, toY: cY, duration: calcCarryDur(curPos.x, curPos.y, cX, cY), loft: 0 },
+      { kind: 'pass', fromId: curP.player_id, toId: rcv.player_id, toX: passToX, toY: fy, duration: pDur, loft: 0.05 },
+      { kind: 'carry', fromId: rcv.player_id, toX: fx, toY: fy, duration: calcCarryDur(passToX, fy, fx, fy), loft: 0 },
       {
         kind: 'foul',
         fromId: rcv.player_id,
         foulerId: lp.fouler_id || undefined,
         toX: fx,
         toY: fy,
-        duration: Math.max(18, timeRem - 20 - pDur),
+        duration: foulWait,
         loft: 0,
         outcome: eventType as 'foul' | 'yellow' | 'red',
-      }
+      },
+      { kind: 'pass', fromId: rcv.player_id, toId: fkTarget.player_id, toX: fkDestX, toY: fkDestY, duration: fkPassDur, loft: fkDist > 22 ? 0.3 : 0.06 },
+      { kind: 'carry', fromId: fkTarget.player_id, toX: fkCarryX, toY: fkCarryY, duration: calcCarryDur(fkDestX, fkDestY, fkCarryX, fkCarryY), loft: 0 }
     );
   } else {
-    // Authentic connected build-up & midfield circulation from live ball position (4-5 passes)
+    // Fluid continuous open-play build-up (realistic dribble lengths matched 1:1 to running speed — ZERO standing still!)
     const recent = new Set<number>([curP.player_id]);
-    const steps = tempo === 2 ? 4 : 5;
-    const perStep = timeRem / steps;
+    const steps = 6;
 
     for (let s = 0; s < steps; s++) {
       const nextP = pickRealisticReceiver(curP, curPos, attPlayers, defPlayers, sim, isAway, recent, tempo, s >= 1);
@@ -491,21 +530,20 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
         if (first !== undefined) recent.delete(first);
       }
 
-      // Carrier dribbles forward/diagonally into natural channel (4-7 units)
-      const dribbleDist = tempo === 2 ? 6.5 : 4.6;
+      // Natural progressive dribble (8-13 units at ~5.5 u/s = 1.5-2.4s continuous stride, then instant pass!)
+      const dribbleDist = tempo === 2 ? 11.5 : 8.5;
       const carryX = clamp(curPos.x + dir * dribbleDist, 12, 88);
-      const carryY = clamp(curPos.y + (Math.random() - 0.5) * 9, 10, 90);
+      const carryY = clamp(curPos.y + (Math.random() - 0.5) * 11, 10, 90);
 
-      // Receiver runs into natural tactical zone relative to their base shape & current ball X
       const nextLive = getLivePos(sim, nextP, isAway);
       const nextBase = baseCoords(nextP, isAway);
-      const targetX = clamp(nextLive.x * 0.5 + (nextBase.bx + (carryX - 50) * 0.35 + dir * 4) * 0.5, 14, 86);
-      const targetY = clamp(nextLive.y * 0.55 + nextBase.by * 0.45, 9, 91);
+      const targetX = clamp(nextLive.x * 0.45 + (nextBase.bx + (carryX - 50) * 0.35 + dir * 6) * 0.55, 14, 86);
+      const targetY = clamp(nextLive.y * 0.5 + nextBase.by * 0.5, 9, 91);
 
       const passDist = Math.hypot(targetX - carryX, targetY - carryY);
-      const passDur = clamp(passDist / 28, 1.5, 3.8);
-      const carryDur = Math.max(4.2, perStep - passDur);
-      const loft = passDist > 26 ? clamp((passDist - 22) / 52, 0.14, 0.42) : 0.03;
+      const passDur = clamp(passDist / 26, 1.3, 3.2);
+      const carryDur = calcCarryDur(curPos.x, curPos.y, carryX, carryY);
+      const loft = passDist > 26 ? clamp((passDist - 22) / 52, 0.14, 0.40) : 0.03;
 
       phases.push(
         { kind: 'carry', fromId: curP.player_id, toX: carryX, toY: carryY, duration: carryDur, loft: 0 },
@@ -563,16 +601,16 @@ function appendSeamlessContinuation(st: any, sim: BroadcastSimState): void {
   const inFinalThird = isAway ? ballPos.x < 34 : ballPos.x > 66;
   const nextP = pickRealisticReceiver(curP, ballPos, attPlayers, defPlayers, sim, isAway, recent, tempo, !inFinalThird);
   const nextPos = getLivePos(sim, nextP, isAway);
-  const leadX = clamp(nextPos.x + dir * (inFinalThird ? 1.5 : 4.0), 10, 90);
-  const leadY = clamp(nextPos.y + (Math.random() - 0.5) * 6, 10, 90);
+  const leadX = clamp(nextPos.x + dir * (inFinalThird ? 2.5 : 5.5), 10, 90);
+  const leadY = clamp(nextPos.y + (Math.random() - 0.5) * 7, 10, 90);
   const passDist = Math.hypot(leadX - ballPos.x, leadY - ballPos.y);
-  const passDur = clamp(passDist * 0.085 + 0.9, 1.4, 3.6);
-  const loft = passDist > 26 ? 0.34 : passDist > 16 ? 0.12 : 0.03;
+  const passDur = clamp(passDist / 26, 1.2, 3.0);
+  const loft = passDist > 26 ? 0.32 : passDist > 16 ? 0.12 : 0.03;
 
-  const carryX = clamp(leadX + dir * (inFinalThird ? 2.5 : 6.0), 10, 90);
-  const carryY = clamp(leadY + (Math.random() - 0.5) * 9, 10, 90);
+  const carryX = clamp(leadX + dir * (inFinalThird ? 5.0 : 9.5), 10, 90);
+  const carryY = clamp(leadY + (Math.random() - 0.5) * 10, 10, 90);
   const carryDist = Math.hypot(carryX - leadX, carryY - leadY);
-  const carryDur = clamp(carryDist * 0.32 + 2.2, 2.8, 6.2);
+  const carryDur = clamp(carryDist / 5.4, 1.3, 3.4);
 
   sim.script.push(
     { kind: 'pass', fromId: curP.player_id, toId: nextP.player_id, toX: leadX, toY: leadY, duration: passDur, loft },
@@ -604,10 +642,10 @@ function stepBroadcastSubTick(
   if (isPlaying && !st.halftime && !st.finished && activePhase) {
     sim.phaseElapsed += simDtSub;
 
-    // Smooth early-complete when carrier arrives (avoids standing still at carry endpoint)
-    if (activePhase.kind === 'carry' && sim.players[activePhase.fromId]) {
+    // Immediately release next pass as soon as carrier arrives in stride (ZERO standing still at dribble endpoint!)
+    if ((activePhase.kind === 'carry' || activePhase.kind === 'intercept') && sim.players[activePhase.fromId]) {
       const cSp = sim.players[activePhase.fromId];
-      if (Math.hypot(cSp.x - activePhase.toX, cSp.y - activePhase.toY) < 1.35 && sim.phaseElapsed > activePhase.duration * 0.35) {
+      if (Math.hypot(cSp.x - activePhase.toX, cSp.y - activePhase.toY) < 1.5 && sim.phaseElapsed > 0.35) {
         sim.phaseElapsed = activePhase.duration;
       }
     }
@@ -615,10 +653,31 @@ function stepBroadcastSubTick(
     let safety = 0;
     while (activePhase && sim.phaseElapsed >= activePhase.duration && safety < 6) {
       safety++;
-      // Goal celebration hold stays calmly until next minute resets kickoff
+      // After brief goal celebration hold (4.8s), smoothly reset to kickoff & flip possession so match flows without freezing!
       if (activePhase.kind === 'hold' && activePhase.outcome === 'goal') {
-        sim.phaseElapsed = activePhase.duration;
+        sim.phaseElapsed = 0;
+        sim.ball.possSide = sim.ball.possSide === 'home' ? 'away' : 'home';
+        sim.ball.x = 50;
+        sim.ball.y = 50;
+        sim.ball.z = 0;
+        sim.ball.carrierId = null;
+        appendSeamlessContinuation(st, sim);
+        if (sim.phaseIdx < sim.script.length - 1) {
+          sim.phaseIdx += 1;
+          activePhase = sim.script[sim.phaseIdx];
+          sim.phaseStartX = 50;
+          sim.phaseStartY = 50;
+          continue;
+        }
         break;
+      }
+
+      // If a GK save/goal-kick pass handed the ball to the defending team, flip possSide seamlessly!
+      if (activePhase.toId) {
+        const toOnHome = homePlayers.some((p) => p.player_id === activePhase!.toId);
+        const toOnAway = awayPlayers.some((p) => p.player_id === activePhase!.toId);
+        if (toOnHome) sim.ball.possSide = 'home';
+        else if (toOnAway) sim.ball.possSide = 'away';
       }
 
       // If we reached the end of the minute's script during open play, immediately chain continuous FM-style play!
@@ -884,12 +943,12 @@ function stepBroadcastSubTick(
         }
       }
 
-      // Subtle continuous organic off-the-ball pocket drifting (prevents statue-like freezing!)
+      // Continuous organic off-the-ball pocket drifting & channel runs (eliminates robotic statue-stopping!)
       if (isPlaying) {
         const phase = (p.player_id * 1.73) % 6.28;
-        const driftAmp = isMidfielder(slot) || isAttacker(slot) ? 1.85 : 0.95;
-        tx += Math.sin(sim.timeSec * 1.15 + phase) * driftAmp;
-        ty += Math.cos(sim.timeSec * 0.95 + phase * 1.3) * driftAmp * 1.15;
+        const driftAmp = isMidfielder(slot) || isAttacker(slot) ? 2.6 : 1.35;
+        tx += Math.sin(sim.timeSec * 1.35 + phase) * driftAmp + Math.cos(sim.timeSec * 0.68 + phase * 0.7) * (driftAmp * 0.45);
+        ty += Math.cos(sim.timeSec * 1.12 + phase * 1.3) * driftAmp * 1.18;
       }
     }
 
@@ -926,7 +985,7 @@ function stepBroadcastSubTick(
     }
   }
 
-  // Smooth sub-stepped athletic velocity & acceleration integration
+  // Smooth sub-stepped athletic velocity & acceleration integration (natural pacing, zero stop-start braking!)
   const effDt = isPlaying && simDtSub > 0 ? simDtSub : dtRealSub * 3.5;
   for (const { p } of allPlayers) {
     const sp = sim.players[p.player_id];
@@ -936,33 +995,27 @@ function stepBroadcastSubTick(
     const dx = tgt.tx - sp.x;
     const dy = tgt.ty - sp.y;
     const dist = Math.hypot(dx, dy);
-    const maxSpd = tgt.sprint ? 9.8 : 6.6;
-    const desiredSpd = dist < 0.18 ? 0 : Math.min(maxSpd, dist * 2.25);
-    const dvx = dist > 0.01 ? (dx / dist) * desiredSpd : 0;
-    const dvy = dist > 0.01 ? (dy / dist) * desiredSpd : 0;
+    const isCarrierNow = sim.ball.carrierId === p.player_id;
+    const maxSpd = isCarrierNow ? 6.2 : tgt.sprint ? 7.8 : 5.0;
+    const desiredSpd = Math.min(maxSpd, dist * 1.85);
+    const dvx = dist > 0.02 ? (dx / dist) * desiredSpd : 0;
+    const dvy = dist > 0.02 ? (dy / dist) * desiredSpd : 0;
 
-    // Critically damped steering blend (zero jerky snaps!)
-    const blend = 1 - Math.exp(-6.2 * Math.min(0.4, effDt));
+    // Critically damped steering blend (silky inertia, zero jerky snaps!)
+    const blend = 1 - Math.exp(-5.4 * Math.min(0.4, effDt));
     sp.vx += (dvx - sp.vx) * blend;
     sp.vy += (dvy - sp.vy) * blend;
 
-    const stepX = sp.vx * effDt;
-    const stepY = sp.vy * effDt;
-    if (Math.hypot(stepX, stepY) > dist && dist > 0.01) {
-      sp.x = tgt.tx;
-      sp.y = tgt.ty;
-    } else {
-      sp.x = clamp(sp.x + stepX, 3.5, 96.5);
-      sp.y = clamp(sp.y + stepY, 5, 95);
-    }
+    sp.x = clamp(sp.x + sp.vx * effDt, 3.5, 96.5);
+    sp.y = clamp(sp.y + sp.vy * effDt, 5, 95);
 
     const curSpd = Math.hypot(sp.vx, sp.vy);
     const desiredAngle =
-      curSpd > 1.6 ? Math.atan2(sp.vy, sp.vx) : Math.atan2(sim.ball.y - sp.y, sim.ball.x - sp.x);
+      curSpd > 1.2 ? Math.atan2(sp.vy, sp.vx) : Math.atan2(sim.ball.y - sp.y, sim.ball.x - sp.x);
     let diff = desiredAngle - sp.angle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    sp.angle += diff * Math.min(1, dtRealSub * 11);
+    sp.angle += diff * Math.min(1, dtRealSub * 10);
   }
 }
 
@@ -998,10 +1051,9 @@ export function stepBroadcastSimulation(
     if (sim.fxRing.timer <= 0) sim.fxRing = null;
   }
 
-  // FM-Classic visual cadence: at 1x..6x visual == match speed; at 8x..64x cap visual playback at a crisp,
-  // readable fast-forward rate and sub-step into <= 0.14 match-sec physics slices for 100% butter-smooth 60fps!
+  // FM-Classic visual cadence: smooth sub-stepping into <= 0.10 match-sec physics slices across 1x..64x!
   const visualDt = isPlaying && matchDtSec > 0 ? Math.min(dtReal * 24, matchDtSec) : 0;
-  const subSteps = visualDt > 0 ? Math.max(1, Math.min(4, Math.ceil(visualDt / 0.14))) : 1;
+  const subSteps = visualDt > 0 ? Math.max(1, Math.min(6, Math.ceil(visualDt / 0.10))) : 1;
   const dtRealSub = dtReal / subSteps;
   const simDtSub = visualDt / subSteps;
 
@@ -1022,9 +1074,10 @@ interface LabelBox {
   isCarrier: boolean;
 }
 
-// Offscreen cached pitch canvas (renders static turf + chalk markings ONCE instead of 60x/sec!)
+// Offscreen cached pitch canvas & text width cache (zero redundant measureText/gradient work at 60fps!)
 let cachedPitchCanvas: HTMLCanvasElement | null = null;
 let cachedPitchKey = '';
+const nameWidthCache = new Map<string, number>();
 
 function getCachedPitchCanvas(W: number, H: number, dpr: number, padX: number, padY: number, pw: number, ph: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -1363,11 +1416,15 @@ export function renderBroadcastCanvas(
         ctx.strokeRect(px + 8.5, py - 11.5, 4.5, 6.5);
       }
 
-      // Queue floating surname label (NO heavy black box!)
+      // Queue floating surname label (cached width -> zero per-frame measureText stalls!)
       const rawLast = shortPlayerName(p.name);
       const shortName = rawLast.length > 5 ? rawLast.slice(0, 5) : rawLast;
-      ctx.font = '700 10.5px "Noto Sans SC", sans-serif';
-      const w = Math.max(28, Math.ceil(ctx.measureText(shortName).width + 6));
+      let w = nameWidthCache.get(shortName);
+      if (w === undefined) {
+        ctx.font = '700 10.5px "Noto Sans SC", sans-serif';
+        w = Math.max(28, Math.ceil(ctx.measureText(shortName).width + 6));
+        nameWidthCache.set(shortName, w);
+      }
       const h = 13;
       const defaultY = teamTone === 'away' ? py - R - 11 : py + R + 13.5;
       labelBoxes.push({

@@ -135,7 +135,6 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       const next = await api.matchStep(saveId, matchId, Math.max(1, count), false);
       targetRef.current = next;
       setState(next);
-      buildMinuteChoreography(next, simRef.current);
       if (next.last_event_type === 'goal') {
         setGoalBanner(next.last_event_text);
         if (goalBannerTimerRef.current) window.clearTimeout(goalBannerTimerRef.current);
@@ -162,7 +161,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     let lastClockSync = 0;
 
     const frame = (now: number) => {
-      const dtReal = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dtReal = Math.min(0.034, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const st = targetRef.current;
