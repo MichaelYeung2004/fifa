@@ -367,6 +367,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 <span className="text-slate-600 font-bold text-lg leading-none">:</span>
                 <span className="text-2xl sm:text-3xl font-black leading-none tracking-tight">{state.away.goals}</span>
               </div>
+              {state.penalties && (
+                <span className="mt-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
+                  点球 {state.penalties.home} - {state.penalties.away}
+                </span>
+              )}
             </div>
 
             {/* Away Team */}

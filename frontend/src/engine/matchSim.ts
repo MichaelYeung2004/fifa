@@ -270,6 +270,7 @@ export class LiveMatchSession {
   ball_carrier_id: number | null = null;
   events: any[] = [];
   goal_scorers: any[] = [];
+  penalties: { home: number; away: number } | null = null;
   last_event_text = '';
   last_event_type = 'kickoff';
   last_play: any = { minute: 0, poss_side: 'home', event_type: 'kickoff' };
@@ -748,14 +749,14 @@ export class LiveMatchSession {
           hp += Math.random() < 0.5 ? 1 : 0;
           ap += Math.random() < 0.5 ? 1 : 0;
         }
-        if (hp > ap) this.home.goals += 1;
-        else this.away.goals += 1;
+        // Keep regular-time score exact (always matches goal_scorers count!) and store penalty shootout separately
+        this.penalties = { home: hp, away: ap };
         const wn = hp > ap ? this.home.club_name : this.away.club_name;
         this.events.push({
           minute: 90,
           type: 'fulltime',
           side: 'neutral',
-          text: `【点球大战】常规时间战平，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
+          text: `【点球大战】常规时间 ${this.home.goals}-${this.away.goals} 战平，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
         });
       } else {
         this.events.push({
@@ -840,6 +841,7 @@ export class LiveMatchSession {
       last_play: this.last_play,
       events: this.events.slice(-40),
       goal_scorers: this.goal_scorers,
+      penalties: this.penalties,
       home: {
         club_id: this.home.club_id,
         club_name: this.home.club_name,

@@ -229,8 +229,15 @@ export const DashboardView: React.FC<Props> = ({
             <div className={`flex-1 text-right pr-3 text-sm font-bold truncate ${aiReport.player_side === 'home' ? 'text-green-800' : 'text-slate-900'}`}>
               {aiReport.home_name}
             </div>
-            <div className="px-3.5 py-1 rounded-md bg-slate-900 text-white text-base font-black tabular-nums">
-              {aiReport.home_goals} - {aiReport.away_goals}
+            <div className="flex flex-col items-center">
+              <div className="px-3.5 py-1 rounded-md bg-slate-900 text-white text-base font-black tabular-nums">
+                {aiReport.home_goals} - {aiReport.away_goals}
+              </div>
+              {aiReport.penalties && (
+                <span className="mt-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
+                  点球 {aiReport.penalties.home} - {aiReport.penalties.away}
+                </span>
+              )}
             </div>
             <div className={`flex-1 text-left pl-3 text-sm font-bold truncate ${aiReport.player_side === 'away' ? 'text-green-800' : 'text-slate-900'}`}>
               {aiReport.away_name}
@@ -253,11 +260,13 @@ export const DashboardView: React.FC<Props> = ({
           </div>
 
           {aiReport.scorers?.length > 0 && (
-            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
+            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1 items-center">
               <span className="font-semibold text-slate-500">进球：</span>
               {aiReport.scorers.map((s: any, idx: number) => (
-                <span key={idx} className="tabular-nums">
-                  {s.minute}' {s.player_name}
+                <span key={idx} className="inline-flex items-center gap-1 tabular-nums">
+                  <span className={`w-1.5 h-1.5 rounded-full ${s.side === 'home' ? 'bg-blue-600' : 'bg-rose-500'}`} />
+                  <span>{s.minute}' {s.player_name}</span>
+                  <span className="text-[10px] text-slate-400">({s.side === 'home' ? aiReport.home_name : aiReport.away_name})</span>
                 </span>
               ))}
             </div>
@@ -504,13 +513,19 @@ export const DashboardView: React.FC<Props> = ({
                   const isHome = m.home_club_id === club.club_id;
                   const myG = isHome ? m.home_goals : m.away_goals;
                   const opG = isHome ? m.away_goals : m.home_goals;
-                  const cls = myG > opG ? 'bg-green-100 text-green-800' : myG < opG ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-700';
-                  const tag = myG > opG ? '胜' : myG < opG ? '负' : '平';
+                  const myP = m.penalties ? (isHome ? m.penalties.home : m.penalties.away) : 0;
+                  const opP = m.penalties ? (isHome ? m.penalties.away : m.penalties.home) : 0;
+                  const won = myG > opG || (myG === opG && m.penalties && myP > opP);
+                  const lost = myG < opG || (myG === opG && m.penalties && myP < opP);
+                  const cls = won ? 'bg-green-100 text-green-800' : lost ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-700';
+                  const tag = won ? '胜' : lost ? '负' : '平';
                   return (
                     <div key={m.match_id} className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-slate-50">
                       <span className="text-[11px] text-slate-400 tabular-nums hidden sm:inline w-20">{m.match_date}</span>
                       <span className="flex-1 text-center font-medium text-slate-800 truncate">
-                        {m.home_name} <strong className="mx-1.5 tabular-nums">{m.home_goals}-{m.away_goals}</strong> {m.away_name}
+                        {m.home_name} <strong className="mx-1.5 tabular-nums">{m.home_goals}-{m.away_goals}</strong>
+                        {m.penalties && <span className="text-[10px] text-amber-700 font-bold mr-1">(点{m.penalties.home}-{m.penalties.away})</span>}
+                        {m.away_name}
                       </span>
                       <span className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${cls}`}>{tag}</span>
                     </div>

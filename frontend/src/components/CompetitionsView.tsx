@@ -424,6 +424,7 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                         {m.played ? (
                           <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-900">
                             {m.home_goals} - {m.away_goals}
+                            {m.penalties ? <span className="ml-1 text-[10px] text-amber-700 font-bold">(点{m.penalties.home}-{m.penalties.away})</span> : null}
                           </span>
                         ) : (
                           <span className="text-xs font-medium text-slate-400">待赛</span>

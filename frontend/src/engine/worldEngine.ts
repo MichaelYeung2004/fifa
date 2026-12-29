@@ -10,6 +10,14 @@
 import { FORMATIONS, OUTFIELD_POSITIONS, autoPickLineup, computeSecondaryPositions, posFit } from './formations';
 import { fetchGzipJson, idbDeleteSave, idbGetSave, idbListSaves, idbPutSave } from './idbStore';
 import { LiveMatchSession, MENTALITY_LABELS, buildTeamMatchState, quickSimulateMatch } from './matchSim';
+import {
+  deleteCloudSave,
+  downloadCloudSave,
+  flushPendingCloudUploads,
+  getCachedCloudMeta,
+  listCloudSaves,
+  scheduleCloudUpload,
+} from './cloudSaveSync';
 
 const BIG5_CODES = ['GB1', 'ES1', 'IT1', 'L1', 'FR1'];
 const SECOND_TIER_MAP: Record<string, string> = {
@@ -3429,8 +3437,18 @@ async function ensurePyramidV1IfNeeded(save: any): Promise<boolean> {
 }
 
 async function loadSave(saveId: string): Promise<any> {
+  const cloudMeta = getCachedCloudMeta(saveId);
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
+    // If another device pushed a strictly newer version to Supabase Cloud, pull it transparently!
+    if (cloudMeta && cloudMeta.updated_at_ms > Number(cached.updated_at || 0) + 1500) {
+      const remote = await downloadCloudSave(saveId);
+      if (remote) {
+        saveCache.set(saveId, remote);
+        await idbPutSave(remote);
+        return loadSave(saveId);
+      }
+    }
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
     const b1 = ensureSecondaryCupIfNeeded(cached);
     const b2 = await enrichGlobalLeaguesIfNeeded(cached);
@@ -3450,7 +3468,15 @@ async function loadSave(saveId: string): Promise<any> {
     if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13 || b14) await persistSave(cached);
     return cached;
   }
-  const s = await idbGetSave(saveId);
+  let s = await idbGetSave(saveId);
+  // Pull from Supabase Cloud if missing locally OR if cloud has a strictly newer version!
+  if (!s || (cloudMeta && cloudMeta.updated_at_ms > Number(s.updated_at || 0) + 1500)) {
+    const remote = await downloadCloudSave(saveId);
+    if (remote) {
+      s = remote;
+      await idbPutSave(s);
+    }
+  }
   if (!s) throw new Error(`Save ${saveId} not found`);
   saveCache.set(saveId, s);
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
@@ -3473,9 +3499,15 @@ async function loadSave(saveId: string): Promise<any> {
   return s;
 }
 
-async function persistSave(save: any): Promise<void> {
+async function persistSave(save: any, immediateCloud = false): Promise<void> {
+  if (!save.updated_at) save.updated_at = Date.now();
   saveCache.set(save.save_id, save);
   await idbPutSave(save);
+  if (immediateCloud) {
+    await scheduleCloudUpload(save, true);
+  } else {
+    void scheduleCloudUpload(save, false);
+  }
 }
 
 function addInbox(save: any, msg_date: string, category: string, title: string, body: string) {
@@ -3617,6 +3649,15 @@ function computeStandings(save: any, leagueCode: string, season: number): any[] 
   return rows;
 }
 
+function getKnockoutWinnerId(m: any): number {
+  if (m.home_goals > m.away_goals) return m.home_club_id;
+  if (m.away_goals > m.home_goals) return m.away_club_id;
+  if (m.penalties && m.penalties.home !== m.penalties.away) {
+    return m.penalties.home > m.penalties.away ? m.home_club_id : m.away_club_id;
+  }
+  return m.home_club_id;
+}
+
 function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   const compMatches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp);
   if (!compMatches.length) return;
@@ -3674,7 +3715,7 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
     // Knockout progression: 32-team (7=R16->8=QF->9=SF->10=Final) or 16-team (7=QF->8=SF->9=Final)
     const curRound = compMatches.filter((f: any) => f.round_num === maxR);
     if (curRound.some((f: any) => !f.played)) return;
-    const winners = curRound.map((m: any) => (m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id));
+    const winners = curRound.map((m: any) => getKnockoutWinnerId(m));
     if (winners.length < 2) return;
     const nextR = maxR + 1;
     const stageLabel =
@@ -3717,7 +3758,7 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   const curRound = compMatches.filter((f: any) => f.round_num === maxR);
   if (curRound.some((f: any) => !f.played)) return;
 
-  const winners = curRound.map((m: any) => (m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id));
+  const winners = curRound.map((m: any) => getKnockoutWinnerId(m));
   if (winners.length < 2) return;
   const nextR = maxR + 1;
   const stageNames: Record<number, string> = { 2: '8强', 3: '半决赛', 4: '决赛' };
@@ -3767,8 +3808,8 @@ function recordFinalTrophy(save: any, m: any) {
   const isEightGroup = isEuro && (save.fixtures || []).some((f: any) => f.season === m.season && f.competition === m.competition && ['E', 'F', 'G', 'H'].includes(f.group_name));
   const finalRound = isEuro ? (isEightGroup ? 10 : 9) : 4;
   if (m.round_num !== finalRound) return;
-  const winnerId = m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id;
-  const loserId = m.home_goals >= m.away_goals ? m.away_club_id : m.home_club_id;
+  const winnerId = getKnockoutWinnerId(m);
+  const loserId = winnerId === m.home_club_id ? m.away_club_id : m.home_club_id;
   const wClub = save.clubs[String(winnerId)];
   const lClub = save.clubs[String(loserId)];
   if (!wClub) return;
@@ -3977,10 +4018,20 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
     return eff;
   };
 
-  const [hg, ag] = quickSimulateMatch(getOvr(m.home_club_id), getOvr(m.away_club_id), Boolean(m.is_knockout), m.competition);
+  const [hg, ag] = quickSimulateMatch(getOvr(m.home_club_id), getOvr(m.away_club_id), false, m.competition);
   m.played = 1;
   m.home_goals = hg;
   m.away_goals = ag;
+  m.penalties = null;
+  if (m.is_knockout && hg === ag) {
+    let hp = 3 + Math.floor(Math.random() * 3);
+    let ap = 3 + Math.floor(Math.random() * 3);
+    while (hp === ap) {
+      hp += Math.random() < 0.5 ? 1 : 0;
+      ap += Math.random() < 0.5 ? 1 : 0;
+    }
+    m.penalties = { home: hp, away: ap };
+  }
   m.scorers = [];
 
   for (const [cid, gc, side] of [[m.home_club_id, hg, 'home'], [m.away_club_id, ag, 'away']] as [number, number, string][]) {
@@ -5189,16 +5240,58 @@ export const localApi = {
   },
 
   async getSaves(ownerEmail?: string) {
-    const all = await idbListSaves();
+    const [allLocal, cloudRows] = await Promise.all([idbListSaves(), listCloudSaves()]);
     const normEmail = ownerEmail?.trim().toLowerCase() || '';
-    const filtered = normEmail
-      ? all.filter((s) => (s.owner_email || '').toLowerCase() === normEmail)
-      : all;
-    const saves = filtered
-      .map((s) => {
-        const cid = Number(s.meta.player_club_id);
-        const club = s.clubs[String(cid)];
-        return {
+    const filteredLocal = normEmail
+      ? allLocal.filter((s) => (s.owner_email || '').toLowerCase() === normEmail)
+      : allLocal;
+
+    const localById = new Map<string, any>();
+    for (const s of filteredLocal) localById.set(s.save_id, s);
+    const cloudById = new Map<string, any>();
+    for (const r of cloudRows) cloudById.set(r.save_id, r);
+
+    const merged: any[] = [];
+    const seen = new Set<string>();
+
+    // 1. Process all local saves & sync discrepancies with cloud
+    for (const s of filteredLocal) {
+      seen.add(s.save_id);
+      const cid = Number(s.meta.player_club_id);
+      const club = s.clubs[String(cid)];
+      const cr = cloudById.get(s.save_id);
+      const localUpdated = Number(s.updated_at || 0);
+      const cloudUpdated = Number(cr?.updated_at_ms || 0);
+
+      if (!cr || localUpdated > cloudUpdated + 1500) {
+        // Local save is not yet in cloud (e.g. existing PC save) or newer -> upload automatically!
+        void scheduleCloudUpload(s, false);
+      }
+
+      if (cr && cloudUpdated > localUpdated + 1500) {
+        // Cloud has a strictly newer version from another device -> show cloud's latest metadata (loadSave will auto-download!)
+        merged.push({
+          save_id: cr.save_id,
+          owner_email: normEmail || s.owner_email || '',
+          manager_name: cr.manager_name || s.meta.manager_name,
+          club_id: cid,
+          club_name: cr.club_name || club?.name || 'Unknown',
+          league_code: cr.league_code || club?.league_code || 'GB1',
+          season: cr.season || Number(s.meta.current_season),
+          start_season: Number(s.meta.start_season),
+          current_date: cr.current_date_str || s.meta.current_date,
+          game_mode: cr.game_mode || s.meta.game_mode || 'pro',
+          transfer_budget: club?.transfer_budget || 0,
+          reputation: club?.reputation || 75,
+          save_slot_name: cr.slot_name || s.meta.save_slot_name || '',
+          is_manual_slot: Boolean(s.meta.is_manual_slot || cr.save_id.startsWith('save_slot_')),
+          saved_from_id: s.meta.saved_from_id || '',
+          updated_at: cloudUpdated,
+          cloud_synced: true,
+          cloud_newer: true,
+        });
+      } else {
+        merged.push({
           save_id: s.save_id,
           owner_email: s.owner_email || '',
           manager_name: s.meta.manager_name,
@@ -5214,11 +5307,44 @@ export const localApi = {
           save_slot_name: s.meta.save_slot_name || '',
           is_manual_slot: Boolean(s.meta.is_manual_slot),
           saved_from_id: s.meta.saved_from_id || '',
-          updated_at: s.updated_at || 0,
-        };
-      })
-      .sort((a, b) => b.updated_at - a.updated_at);
-    return { saves };
+          updated_at: localUpdated,
+          cloud_synced: Boolean(cr),
+        });
+      }
+    }
+
+    // 2. Include cloud-only saves from other devices!
+    for (const cr of cloudRows) {
+      if (seen.has(cr.save_id)) continue;
+      merged.push({
+        save_id: cr.save_id,
+        owner_email: normEmail,
+        manager_name: cr.manager_name || '主教练',
+        club_id: 0,
+        club_name: cr.club_name || '云端存档',
+        league_code: cr.league_code || 'GB1',
+        season: cr.season || 2022,
+        start_season: cr.season || 2022,
+        current_date: cr.current_date_str || '',
+        game_mode: cr.game_mode || 'pro',
+        transfer_budget: 0,
+        reputation: 75,
+        save_slot_name: cr.slot_name || '',
+        is_manual_slot: cr.save_id.startsWith('save_slot_'),
+        saved_from_id: '',
+        updated_at: cr.updated_at_ms || 0,
+        cloud_synced: true,
+        cloud_only: true,
+      });
+    }
+
+    merged.sort((a, b) => b.updated_at - a.updated_at);
+    return { saves: merged };
+  },
+
+  async syncCloudSaves(ownerEmail?: string) {
+    await flushPendingCloudUploads();
+    return this.getSaves(ownerEmail);
   },
 
   async quickSave(saveId: string, note?: string) {
@@ -5228,7 +5354,7 @@ export const localApi = {
     }
     save.updated_at = Date.now();
     save.last_manual_save_at = save.updated_at;
-    await persistSave(save);
+    await persistSave(save, true);
     const cid = Number(save.meta.player_club_id);
     const club = save.clubs[String(cid)];
     return {
@@ -5254,7 +5380,7 @@ export const localApi = {
     clone.meta.save_slot_name = (slotName || '').trim().slice(0, 40) || `手动存档 ${save.meta.current_date}`;
     clone.updated_at = Date.now();
     clone.last_manual_save_at = clone.updated_at;
-    await persistSave(clone);
+    await persistSave(clone, true);
     return {
       ok: true,
       save_id: newId,
@@ -5277,7 +5403,7 @@ export const localApi = {
     for (const k of Array.from(activeMatches.keys())) {
       if (String(k).startsWith(`${targetSaveId}:`)) activeMatches.delete(k);
     }
-    await persistSave(clone);
+    await persistSave(clone, true);
     return {
       ok: true,
       save_id: targetSaveId,
@@ -5290,7 +5416,7 @@ export const localApi = {
     const save = await loadSave(saveId);
     save.meta.save_slot_name = (newName || '').trim().slice(0, 40);
     save.updated_at = Date.now();
-    await persistSave(save);
+    await persistSave(save, true);
     return { ok: true, save_slot_name: save.meta.save_slot_name };
   },
 
@@ -5309,7 +5435,7 @@ export const localApi = {
     parsed.meta.save_id = newId;
     parsed.owner_email = ownerEmail.trim().toLowerCase();
     parsed.updated_at = Date.now();
-    await persistSave(parsed);
+    await persistSave(parsed, true);
     return { save_id: newId };
   },
 
@@ -5596,7 +5722,7 @@ export const localApi = {
       `全球真实数据库已同步至 ${season} 年夏窗（共 ${players.length.toLocaleString()} 名真实活跃球员）。尚未到青训年龄的未来巨星将在其真实年份陆续涌现！`
     );
 
-    await persistSave(save);
+    await persistSave(save, true);
     return { save_id: saveId, club_name: myClub.name, season, current_date: startDate };
   },
 
@@ -5608,6 +5734,7 @@ export const localApi = {
   async deleteSave(saveId: string) {
     saveCache.delete(saveId);
     await idbDeleteSave(saveId);
+    await deleteCloudSave(saveId);
     return { deleted: true };
   },
 
@@ -7229,6 +7356,7 @@ export const localApi = {
       away_name: finalState.away.club_name,
       home_goals: finalState.home.goals,
       away_goals: finalState.away.goals,
+      penalties: finalState.penalties || null,
       home_shots: finalState.home.shots,
       away_shots: finalState.away.shots,
       home_poss: finalState.home.possession,
@@ -7318,10 +7446,18 @@ export const localApi = {
     m.played = 1;
     m.home_goals = sess.home.goals;
     m.away_goals = sess.away.goals;
+    m.penalties = sess.penalties || null;
     m.scorers = sess.goal_scorers;
 
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
-    const hRes = sess.home.goals > sess.away.goals ? 1 : sess.home.goals < sess.away.goals ? -1 : 0;
+    const hRes =
+      sess.home.goals > sess.away.goals
+        ? 1
+        : sess.home.goals < sess.away.goals
+        ? -1
+        : sess.penalties
+        ? (sess.penalties.home > sess.penalties.away ? 1 : -1)
+        : 0;
     const goalDiff = Math.abs(sess.home.goals - sess.away.goals);
     const hRep = save.clubs[String(sess.home.club_id)]?.reputation || 75;
     const aRep = save.clubs[String(sess.away.club_id)]?.reputation || 75;
@@ -7540,7 +7676,7 @@ export const localApi = {
     }
 
     save.updated_at = Date.now();
-    await persistSave(save);
+    await persistSave(save, true);
     activeMatches.delete(key);
     return st;
   },

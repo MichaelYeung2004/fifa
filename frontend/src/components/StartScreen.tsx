@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Trash2, Play, Shield, ChevronRight, LogOut, Download, Upload, Settings, X, Check } from 'lucide-react';
+import { Trash2, Play, Shield, ChevronRight, LogOut, Download, Upload, Settings, X, Check, Cloud, RefreshCw } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, shortPlayerName } from '../api';
 import { AuthUser, updateAccountProfile } from '../engine/authStore';
+import { CloudSyncState, subscribeCloudSyncStatus } from '../engine/cloudSaveSync';
 
 interface Props {
   user: AuthUser;
@@ -34,15 +35,23 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   const [accNickname, setAccNickname] = useState(user.nickname);
   const [newPwd, setNewPwd] = useState('');
   const [accMsg, setAccMsg] = useState('');
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncState>('idle');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const refreshSaves = () => {
-    api.getSaves(user.email).then((r) => setSaves(r.saves || [])).catch(() => {});
+  const refreshSaves = (forceCloud = false) => {
+    setSyncingCloud(true);
+    const p = forceCloud ? api.syncCloudSaves(user.email) : api.getSaves(user.email);
+    p.then((r) => setSaves(r.saves || []))
+      .catch(() => {})
+      .finally(() => setSyncingCloud(false));
   };
 
   useEffect(() => {
+    const unsub = subscribeCloudSyncStatus((info) => setCloudStatus(info.state));
     api.getSeasons().then(setMeta).catch((e) => setError(e.message));
-    refreshSaves();
+    refreshSaves(false);
+    return unsub;
   }, [user.email]);
 
   useEffect(() => {
@@ -170,9 +179,28 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
 
         {/* Saved Careers */}
         <section className="bg-white rounded-xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wide">我的存档 ({saves.length})</h2>
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wide">我的存档 ({saves.length})</h2>
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                cloudStatus === 'syncing' || syncingCloud
+                  ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                  : cloudStatus === 'error'
+                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              }`}>
+                <Cloud className="w-3 h-3" />
+                {cloudStatus === 'syncing' || syncingCloud ? '正在同步云端...' : cloudStatus === 'error' ? '本地模式' : '多端云同步已开启'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => refreshSaves(true)}
+                disabled={syncingCloud}
+                className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 text-[11px] font-semibold text-emerald-800 flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${syncingCloud ? 'animate-spin' : ''}`} /> 同步云端
+              </button>
               <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportFile} className="hidden" />
               <button
                 onClick={() => fileInputRef.current?.click()}
@@ -208,12 +236,17 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                       }`}>
                         {s.game_mode === 'beginner' ? '新手版' : '专业版'}
                       </span>
+                      {s.cloud_synced && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 shrink-0 inline-flex items-center gap-0.5">
+                          <Cloud className="w-2.5 h-2.5" /> {s.cloud_only ? '云端' : '已同步'}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 tabular-nums flex-wrap">
                       {s.save_slot_name && <span className="text-slate-700 font-medium">{s.club_name}</span>}
                       <span>{fmtSeason(s.season)}</span>
                       <span>{s.current_date}</span>
-                      <span className="text-green-700 font-semibold">{fmtEur(s.transfer_budget)}</span>
+                      {s.transfer_budget > 0 && <span className="text-green-700 font-semibold">{fmtEur(s.transfer_budget)}</span>}
                     </div>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">

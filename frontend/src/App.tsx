@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar, Save, FolderOpen, Check
+  LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar, Save, FolderOpen, Check, Cloud
 } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from './api';
 import { AuthUser, getActiveAuthUser, logoutUser, subscribeAuthChanges, updateAccountProfile } from './engine/authStore';
+import { CloudSyncState, flushPendingCloudUploads, listCloudSaves, subscribeCloudSyncStatus } from './engine/cloudSaveSync';
 import { AuthView } from './components/AuthView';
 import { StartScreen } from './components/StartScreen';
 import { DashboardView } from './components/DashboardView';
@@ -43,6 +44,9 @@ export function App() {
   const [saveToast, setSaveToast] = useState<string>('');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [cloudState, setCloudState] = useState<CloudSyncState>('idle');
+
+  useEffect(() => subscribeCloudSyncStatus((info) => setCloudState(info.state)), []);
 
   const enqueueCeremonies = (items: CeremonyPayload[]) => {
     if (!items.length) return;
@@ -79,6 +83,7 @@ export function App() {
   }, []);
 
   const handleLogout = async () => {
+    await flushPendingCloudUploads().catch(() => {});
     await logoutUser();
     setActiveMatchId(null);
     setSaveId(null);
@@ -110,13 +115,20 @@ export function App() {
   };
 
   useEffect(() => {
-    if (saveId) {
-      localStorage.setItem('fm_active_save', saveId);
-      loadDashboard(saveId);
-    } else {
+    if (!saveId) {
       localStorage.removeItem('fm_active_save');
+      return;
     }
-  }, [saveId]);
+    if (!user) return;
+    localStorage.setItem('fm_active_save', saveId);
+    let cancelled = false;
+    (async () => {
+      // Prime cloud metadata first so if another device saved newer progress, loadSave auto-pulls it!
+      await listCloudSaves().catch(() => {});
+      if (!cancelled) await loadDashboard(saveId);
+    })();
+    return () => { cancelled = true; };
+  }, [saveId, user?.id]);
 
   const handleQuickSaveNow = async () => {
     if (!saveId) return;
@@ -424,7 +436,15 @@ export function App() {
               最近存档：{new Date(lastSavedAt).toTimeString().slice(0, 8)}
             </div>
           )}
-          <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
+          <div className="text-[10px] px-1 flex items-center justify-between gap-1 text-slate-400">
+            <span className="truncate">{user.email}</span>
+            <span className={`inline-flex items-center gap-0.5 shrink-0 font-medium ${
+              cloudState === 'syncing' ? 'text-sky-600' : cloudState === 'synced' ? 'text-emerald-600' : cloudState === 'error' ? 'text-amber-600' : 'text-slate-400'
+            }`}>
+              <Cloud className="w-3 h-3" />
+              {cloudState === 'syncing' ? '同步中' : cloudState === 'synced' ? '已云同步' : cloudState === 'error' ? '本地' : '云端'}
+            </span>
+          </div>
           <button
             onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
             className="w-full py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer transition"

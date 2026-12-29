@@ -25,10 +25,11 @@ export interface RegisterResult {
 }
 
 // Public publishable Supabase client config (safe for frontend; RLS enforced in Postgres)
+const _env: Record<string, any> = (import.meta as any).env || {};
 const SUPABASE_URL =
-  import.meta.env.VITE_SUPABASE_URL || 'https://jujklstvrglhclrnhngi.supabase.co';
+  _env.VITE_SUPABASE_URL || 'https://jujklstvrglhclrnhngi.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  _env.VITE_SUPABASE_ANON_KEY ||
   'sb_publishable_LHsqQbvUHx_IDgjnEAUVNA_WimS5Wc6';
 
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
