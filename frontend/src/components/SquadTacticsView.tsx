@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
-import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
 
 interface Props {
   saveId: string;
@@ -1060,7 +1060,9 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     )}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                          {p.pos} {POS_ZH[p.pos] || ''}
+                        </span>
                         <span className="font-bold text-sm text-slate-900">{p.name}</span>
                         {isStarter && <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0">首发</span>}
                         {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0">替补席</span>}
@@ -1134,7 +1136,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <tr>
                 <th className="py-2.5 px-4 text-left">球员</th>
                 <th className="py-2.5 px-2 text-center">位置</th>
-                <th className="py-2.5 px-2 text-center">定位承诺</th>
+                <th className="py-2.5 px-2 text-center">{isBeginner ? '定位 (AI月度调整)' : '定位承诺'}</th>
                 <th className="py-2.5 px-2 text-center">年龄</th>
                 <th className="py-2.5 px-2 text-center">能力 (基准)</th>
                 <th className="py-2.5 px-2 text-center">成长</th>
@@ -1215,7 +1217,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             )}
                           </div>
                           <div className="text-[10px] text-slate-400 flex items-center gap-1.5 flex-wrap">
-                            <span>{p.nationality} · 合同至 {p.contract_until}</span>
+                            <span>{POS_ZH[p.pos] || p.pos} · {p.nationality} · 合同至 {p.contract_until}</span>
                             {!p.is_loaned_in && squadTab !== 'loaned' && Number(p.contract_until) <= Number(data.season || 2010) + 1 && (
                               <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold whitespace-nowrap">
                                 合同剩1年
@@ -1225,8 +1227,10 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 px-2 text-center">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                    <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                        {p.pos} {POS_ZH[p.pos] || ''}
+                      </span>
                     </td>
                     <td className="py-2.5 px-2 text-center whitespace-nowrap">
                       {squadTab !== 'loaned' && p.squad_role ? (
@@ -1404,7 +1408,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <div>
                 <h3 className="text-sm font-bold text-slate-900">全球转会报价 · {sellModal.player.name}</h3>
                 <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {sellModal.player.pos} · {sellModal.player.age}岁 · 能力 {sellModal.player.ovr} / 潜力 {sellModal.player.potential} · 身价 {fmtEur(sellModal.player.market_value)} · 现周薪 {fmtEur(sellModal.player.wage)}
+                  {sellModal.player.pos}（{POS_ZH[sellModal.player.pos] || sellModal.player.pos}） · {sellModal.player.age}岁 · 能力 {sellModal.player.ovr} / 潜力 {sellModal.player.potential} · 身价 {fmtEur(sellModal.player.market_value)} · 现周薪 {fmtEur(sellModal.player.wage)}
                 </p>
               </div>
               <button onClick={() => setSellModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -1483,7 +1487,9 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             <div className="flex items-start justify-between gap-2 shrink-0">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold ${posBadgeClass(renewModal.player.pos)}`}>{renewModal.player.pos}</span>
+                  <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold whitespace-nowrap ${posBadgeClass(renewModal.player.pos)}`}>
+                    {renewModal.player.pos} {POS_ZH[renewModal.player.pos] || ''}
+                  </span>
                   <h3 className="text-base font-bold text-slate-900">合同续约谈判 · {renewModal.player.name}</h3>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">

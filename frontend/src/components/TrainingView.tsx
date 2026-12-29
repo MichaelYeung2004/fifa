@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Dumbbell, Flame, Save, Check, TrendingUp } from 'lucide-react';
-import { api, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass } from '../api';
+import { api, fitnessStatus, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass } from '../api';
 
 interface Props {
   saveId: string;
@@ -150,7 +150,9 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
               <div key={p.player_id} className="p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                      {p.pos} {POS_ZH[p.pos] || ''}
+                    </span>
                     <span className="font-semibold text-xs text-slate-900 truncate">{p.name}</span>
                     {p.is_youth === 1 && (
                       <span className="px-1 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[9px] font-bold shrink-0">U19</span>
@@ -205,8 +207,10 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                       {p.name}
                       {p.is_youth === 1 && <span className="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[10px]">U19</span>}
                     </td>
-                    <td className="py-2.5 px-2 text-center">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                    <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                        {p.pos} {POS_ZH[p.pos] || ''}
+                      </span>
                     </td>
                     <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                     <td className="py-2.5 px-2 text-center tabular-nums">

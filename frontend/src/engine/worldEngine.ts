@@ -102,6 +102,109 @@ const ROLE_LABELS: Record<RolePromise, string> = {
 };
 const ROLE_RANK: Record<RolePromise, number> = { key: 4, starter: 3, rotation: 2, prospect: 1 };
 
+function calcClubWeeklyWages(save: any, cid: number): number {
+  const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
+  const myLoansOut = save.players.filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid);
+  const squadWages = mySquad.reduce((s: number, p: any) => s + Math.round((p.wage || 0) * (p.loan_parent_club_id ? (p.loan_wage_share ?? 1) : 1)), 0);
+  const outResidual = myLoansOut.reduce((s: number, p: any) => s + Math.round((p.wage || 0) * Math.max(0, 1 - (p.loan_wage_share ?? 1))), 0);
+  return squadWages + outResidual;
+}
+
+function checkWageBudgetCap(save: any, cid: number, addedWeeklyWage: number, newPlayerWage: number): string | null {
+  const myClub = save.clubs[String(cid)];
+  if (!myClub) return null;
+  const budget = Math.max(80_000, Number(myClub.wage_budget_weekly || 150_000));
+  const singleCap = Math.max(350_000, Math.round(budget * 0.38));
+  if (newPlayerWage > singleCap) {
+    return `董事会薪资结构限制：单名球员周薪报价 ${fmtEurLocal(newPlayerWage)} 超过本队顶薪红线（${fmtEurLocal(singleCap)}/周），请降低周薪报价。`;
+  }
+  const curWages = calcClubWeeklyWages(save, cid);
+  const totalCap = Math.max(Math.round(budget * 1.25), curWages + Math.round(budget * 0.08));
+  if (addedWeeklyWage > 0 && curWages + addedWeeklyWage > totalCap) {
+    return `周薪预算不足！签约后全队周薪将达 ${fmtEurLocal(curWages + addedWeeklyWage)}/周，超出董事会容忍上限（${fmtEurLocal(totalCap)}/周，基准预算 ${fmtEurLocal(budget)}/周）。请先出售/外租高薪球员或降低周薪报价。`;
+  }
+  return null;
+}
+
+function aiAutoManageRoles(save: any, curDate: string) {
+  if (!isBeginnerSave(save) || save.meta.is_unemployed === '1') return;
+  const curMonth = String(curDate || '').slice(0, 7);
+  if (!curMonth || save.meta.last_ai_role_month === curMonth) return;
+  save.meta.last_ai_role_month = curMonth;
+
+  const cid = Number(save.meta.player_club_id);
+  const season = Number(save.meta.current_season);
+  assignDefaultSquadRoles(save, cid);
+
+  // 1. Auto-promote breakout academy wonderkids (OVR >= 72 or club top-16) into First Team
+  const allActive = save.players
+    .filter((p: any) => p.club_id === cid && !p.retired)
+    .sort((a: any, b: any) => b.ovr - a.ovr || b.potential - a.potential);
+  const top16Ids = new Set(allActive.slice(0, 16).map((p: any) => p.player_id));
+  const promotedNotes: string[] = [];
+  for (const p of allActive) {
+    if (p.is_youth && (p.ovr >= 72 || top16Ids.has(p.player_id))) {
+      p.is_youth = 0;
+      p.squad_role = 'prospect';
+      p.last_role_change_month = curMonth;
+      p.morale = Math.min(98, (p.morale ?? 78) + 6);
+      p.morale_reason = '凭借出色天赋获 AI 助教提拔升入一线队，斗志昂扬';
+      promotedNotes.push(`${p.name}（${p.pos}，${season - p.birth_year}岁，能力 ${p.ovr}）`);
+    }
+  }
+
+  // 2. Rebalance First-Team squad roles based on latest squad competition & playing time
+  const first = save.players
+    .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth)
+    .sort((a: any, b: any) => b.ovr - a.ovr || (b.season_starts || 0) - (a.season_starts || 0));
+
+  const roleChanges: string[] = [];
+  first.forEach((p: any, idx: number) => {
+    // Respect 1-month grace period for newly signed, renewed, or already-adjusted players
+    if (p.last_role_change_month === curMonth) return;
+    const oldRole: RolePromise = (p.squad_role as RolePromise) || 'rotation';
+    const age = season - p.birth_year;
+    const missed = p.missed_matches || 0;
+    const starts = p.season_starts || 0;
+
+    let nextRole: RolePromise = oldRole;
+    if (oldRole === 'key') {
+      // Displaced key star who fell out of top tier or missed consecutive matches -> step down to starter
+      if ((idx >= 6 && missed >= 3) || (idx >= 10 && missed >= 2) || idx >= 12) nextRole = 'starter';
+    } else if (oldRole === 'starter') {
+      if (idx < 4 && p.ovr >= 82 && (starts >= 5 || idx < 2)) nextRole = 'key';
+      else if ((idx >= 11 && missed >= 3) || idx >= 15) nextRole = 'rotation';
+    } else if (oldRole === 'rotation') {
+      if (idx < 11 && (starts >= 4 || idx < 8)) nextRole = 'starter';
+      else if (age <= 20 && idx >= 18 && missed >= 3) nextRole = 'prospect';
+    } else if (oldRole === 'prospect') {
+      if (idx < 11 && (starts >= 4 || p.ovr >= 78)) nextRole = 'starter';
+      else if (idx < 16 && (starts >= 2 || age >= 22)) nextRole = 'rotation';
+    }
+
+    if (nextRole !== oldRole) {
+      const { delta, reason } = calcRoleChangeMoraleDelta(p, oldRole, nextRole, season);
+      p.squad_role = nextRole;
+      p.last_role_change_month = curMonth;
+      p.morale = Math.max(20, Math.min(99, Math.round((p.morale ?? 75) + delta)));
+      p.morale_reason = `AI 助教微调定位：${reason}`;
+      if (ROLE_RANK[nextRole] < ROLE_RANK[oldRole]) p.missed_matches = 0;
+      roleChanges.push(`${p.name}（${ROLE_LABELS[oldRole]} → ${ROLE_LABELS[nextRole]}，心态 ${delta >= 0 ? '+' : ''}${delta}）`);
+    }
+  });
+
+  if (promotedNotes.length || roleChanges.length) {
+    const parts: string[] = [];
+    if (promotedNotes.length) parts.push(`青训提拔一线队：${promotedNotes.join('、')}`);
+    if (roleChanges.length) parts.push(`队内定位动态调整：${roleChanges.slice(0, 8).join('、')}${roleChanges.length > 8 ? ` 等 ${roleChanges.length} 人` : ''}`);
+    addInbox(
+      save, curDate, 'squad',
+      `AI 助教月度定位评估（${promotedNotes.length + roleChanges.length} 项调整）`,
+      `新手版 AI 助理教练已根据最新队内竞争与出场表现自动完成月度阵容定位优化：\n${parts.join('\n')}`
+    );
+  }
+}
+
 function assignDefaultSquadRoles(save: any, clubId: number) {
   const season = Number(save.meta.current_season);
   const first = save.players
@@ -1900,16 +2003,20 @@ function applyWeeklyTraining(save: any, curDate: string) {
     }
   }
 
-  // Track loaned-out players' match development & growth every Monday (once per week!)
+  // Track loaned-out players' match development & growth every Monday (respecting potential headroom!)
   for (const lp of save.players) {
     if (lp.retired || lp.loan_parent_club_id !== myCid || lp.club_id === myCid) continue;
     const age = season - lp.birth_year;
     const hostClub = save.clubs[String(lp.club_id)];
-    const leagueBonus = hostClub && BIG5_CODES.includes(hostClub.league_code) ? 1.25 : 1.0;
-    const ageF = age <= 21 ? 1.55 : age <= 24 ? 1.1 : 0.4;
-    const gain = Math.min(0.22, 0.058 * ageF * leagueBonus);
-    lp.dynamic_delta = Math.min(9, (lp.dynamic_delta || 0) + gain);
-    lp.ovr = Math.max(45, Math.min(99, Math.round(lp.base_ovr + lp.dynamic_delta)));
+    const leagueBonus = hostClub && BIG5_CODES.includes(hostClub.league_code) ? 1.2 : 1.0;
+    const ageF = age <= 21 ? 1.45 : age <= 24 ? 1.0 : 0.35;
+    const maxDelta = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
+    const headroom = Math.max(0, (lp.potential || lp.ovr) - lp.ovr);
+    let gain = Math.min(0.14, 0.042 * ageF * leagueBonus);
+    if (headroom <= 0) gain *= 0.15;
+    else if ((lp.dynamic_delta || 0) >= maxDelta - 0.8) gain *= 0.2;
+    lp.dynamic_delta = Math.min(maxDelta, (lp.dynamic_delta || 0) + gain);
+    lp.ovr = Math.max(45, Math.min(96, Math.round(lp.base_ovr + lp.dynamic_delta)));
     if (Math.random() < 0.8) {
       lp.season_apps = (lp.season_apps || 0) + 1;
       if (['ST', 'LW', 'RW', 'AM'].includes(lp.pos) && Math.random() < 0.28) lp.season_goals = (lp.season_goals || 0) + 1;
@@ -3551,7 +3658,12 @@ export const localApi = {
       page,
       season,
       players: slice,
-      club_budget: { transfer_budget: myClub.transfer_budget, wage_budget_weekly: myClub.wage_budget_weekly, reputation: myClub.reputation },
+      club_budget: {
+        transfer_budget: myClub.transfer_budget,
+        wage_budget_weekly: myClub.wage_budget_weekly,
+        weekly_wages: calcClubWeeklyWages(save, cid),
+        reputation: myClub.reputation,
+      },
     };
   },
 
@@ -3593,9 +3705,13 @@ export const localApi = {
       }
     }
 
-    // Step 2: Player personal terms & consent (including 1-5 year contract length!)
+    // Step 2: Player personal terms & consent (including 1-5 year contract length & board wage cap!)
     const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
     const finalWage = Math.max(1500, Math.round(offeredWage ?? p.wage * 1.15));
+    const wageCapErr = checkWageBudgetCap(save, cid, finalWage, finalWage);
+    if (wageCapErr) {
+      return { accepted: false, stage: 'wage_cap', reason: wageCapErr };
+    }
     const consent = evaluateIncomingConsent(save, p, myClub, finalWage, rolePromise, false, yrs);
     if (!consent.accepted) {
       return {
@@ -3614,7 +3730,7 @@ export const localApi = {
     p.transfer_listed = 0;
     p.missed_matches = 0;
     p.squad_role = rolePromise;
-    p.last_role_change_month = '';
+    p.last_role_change_month = String(curDate || '').slice(0, 7);
     p.morale = Math.min(96, Math.max(80, Math.round(74 + consent.score * 0.2)));
     p.morale_reason = `签下 ${yrs} 年合约并以「${ROLE_LABELS[rolePromise]}」承诺加盟新东家，干劲十足`;
 
@@ -3672,6 +3788,10 @@ export const localApi = {
 
     const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
     const finalWage = Math.max(1500, Math.round(offeredWage || p.wage));
+    const wageCapErr = checkWageBudgetCap(save, cid, Math.max(0, finalWage - (p.wage || 0)), finalWage);
+    if (wageCapErr) {
+      return { accepted: false, stage: 'wage_cap', reason: wageCapErr };
+    }
     const consent = evaluateRenewalConsent(save, p, myClub, finalWage, yrs, rolePromise);
     if (!consent.accepted) {
       return {
@@ -3685,6 +3805,7 @@ export const localApi = {
     p.wage = finalWage;
     p.contract_until = season + yrs;
     p.squad_role = rolePromise;
+    p.last_role_change_month = String(curDate || '').slice(0, 7);
     p.morale = Math.min(98, Math.max(78, (p.morale ?? 75) + 6));
     p.morale_reason = `刚刚签下 ${yrs} 年新约（合同至 ${p.contract_until} 年），军心大振`;
 
@@ -3779,7 +3900,7 @@ export const localApi = {
     p.club_id = cid;
     p.is_youth = 0;
     p.squad_role = rolePromise;
-    p.last_role_change_month = '';
+    p.last_role_change_month = String(curDate || '').slice(0, 7);
     p.morale = 82;
     p.morale_reason = `以「${ROLE_LABELS[rolePromise]}」定位租借加盟，期待表现`;
 
@@ -4347,6 +4468,7 @@ export const localApi = {
       if (dayOfWeek(curDate) === 1) {
         if (!isUnemployed) {
           applyWeeklyTraining(save, curDate);
+          if (isBeginnerSave(save)) aiAutoManageRoles(save, curDate);
           trainingSessions++;
           maybeGenerateAiOffer(save, curDate);
           maybeGeneratePoachingOffer(save, curDate, false);

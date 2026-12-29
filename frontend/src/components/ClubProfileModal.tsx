@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Users, Shield, Trophy, TrendingUp } from 'lucide-react';
-import { api, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
+import { api, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
@@ -349,8 +349,10 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
                           {p.name}
                           <span className="ml-1.5 text-[10px] font-normal text-slate-400">{p.nationality}</span>
                         </td>
-                        <td className="py-2 px-2 text-center">
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                        <td className="py-2 px-2 text-center whitespace-nowrap">
+                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                            {p.pos} {POS_ZH[p.pos] || ''}
+                          </span>
                         </td>
                         <td className="py-2 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                         <td className="py-2 px-2 text-center tabular-nums">

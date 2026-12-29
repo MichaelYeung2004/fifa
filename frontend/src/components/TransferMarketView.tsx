@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Search, Check, X, AlertCircle } from 'lucide-react';
-import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, posBadgeClass } from '../api';
+import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass } from '../api';
 
 interface Props {
   saveId: string;
@@ -186,8 +186,13 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
           </button>
         </div>
 
-        <div className="text-xs tabular-nums flex items-center gap-3">
+        <div className="text-xs tabular-nums flex items-center gap-3 flex-wrap">
           <span className="font-bold text-green-700">预算 {fmtEur(results.club_budget?.transfer_budget)}</span>
+          {results.club_budget?.wage_budget_weekly > 0 && (
+            <span className="text-slate-500">
+              周薪 {fmtEur(results.club_budget?.weekly_wages)} / {fmtEur(results.club_budget?.wage_budget_weekly)}
+            </span>
+          )}
           <span className="text-slate-400">声望 {results.club_budget?.reputation}</span>
         </div>
       </div>
@@ -226,7 +231,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
 
               <select value={pos} onChange={(e) => setPos(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="">全部位置</option>
-                {POS_LIST.filter(Boolean).map((p) => <option key={p} value={p}>{p}</option>)}
+                {POS_LIST.filter(Boolean).map((p) => <option key={p} value={p}>{p} · {POS_ZH[p] || p}</option>)}
               </select>
 
               <select value={league} onChange={(e) => setLeague(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
@@ -264,7 +269,9 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                   <div key={p.player_id} className="p-3.5 flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                          {p.pos} {POS_ZH[p.pos] || ''}
+                        </span>
                         <span className="font-bold text-sm text-slate-900 truncate">{p.name}</span>
                         {p.is_youth === 1 && <span className="px-1 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                       </div>
@@ -329,7 +336,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                             <span>{p.name}</span>
                             {p.is_youth === 1 && <span className="px-1.5 py-0.2 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                           </div>
-                          <div className="text-[10px] text-slate-400">{p.nationality} · 合同至 {p.contract_until}</div>
+                          <div className="text-[10px] text-slate-400">{POS_ZH[p.pos] || p.pos} · {p.nationality} · 合同至 {p.contract_until}</div>
                         </td>
                         <td className="py-2.5 px-2">
                           {p.club_id > 0 && onInspectClub ? (
@@ -345,8 +352,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                           )}
                           <div className="text-[10px] text-slate-400">{LEAGUE_ZH[p.club_league] || '其他联赛'}</div>
                         </td>
-                        <td className="py-2.5 px-2 text-center">
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                            {p.pos} {POS_ZH[p.pos] || ''}
+                          </span>
                         </td>
                         <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                         <td className="py-2.5 px-2 text-center tabular-nums">
@@ -480,7 +489,9 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold ${posBadgeClass(target.pos)}`}>{target.pos}</span>
+                  <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold whitespace-nowrap ${posBadgeClass(target.pos)}`}>
+                    {target.pos} {POS_ZH[target.pos] || ''}
+                  </span>
                   <h3 className="text-base font-bold text-slate-900">{target.name}</h3>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
