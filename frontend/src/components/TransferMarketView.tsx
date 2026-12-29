@@ -154,8 +154,46 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
     onRefreshGlobal();
   };
 
+  const tw = results.transfer_window || offersData.transfer_window || null;
+  const windowOpen = tw ? Boolean(tw.is_open) : true;
+
   return (
     <div className="space-y-4">
+      {/* Transfer Window Live Status Banner */}
+      {tw && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            tw.is_open
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                tw.is_open ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'
+              }`}
+            >
+              {tw.is_open ? `${tw.window_name}开放中` : '休窗期'}
+            </span>
+            {tw.is_open ? (
+              <span className="font-medium">
+                {tw.range_text} · 距离截止还剩 <strong className="tabular-nums">{tw.days_remaining}</strong> 天（{tw.close_date} 关闭）
+              </span>
+            ) : (
+              <span className="font-medium">
+                俱乐部间转会与租借已关闭 · 下次开窗：<strong>{tw.next_open_date}（{tw.next_window_name}，还剩 {tw.days_until_open} 天）</strong>
+              </span>
+            )}
+          </div>
+          {!tw.is_open && (
+            <span className="text-[11px] text-amber-800/80">
+              休窗期仍支持球探考察、自由球员免签与队内续约
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Top Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-1.5">
@@ -300,11 +338,27 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         )}
                       </div>
                       <div className="flex flex-col gap-1">
-                        <button onClick={() => openNegotiation(p, 'buy')} className="px-2.5 py-1 rounded bg-green-700 text-white text-[11px] font-semibold">
-                          {p.club_id === 0 ? '免签' : '转会'}
+                        <button
+                          onClick={() => openNegotiation(p, 'buy')}
+                          disabled={p.club_id > 0 && !windowOpen}
+                          title={p.club_id > 0 && !windowOpen ? tw?.closed_reason : undefined}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                            p.club_id > 0 && !windowOpen
+                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                              : 'bg-green-700 text-white cursor-pointer'
+                          }`}
+                        >
+                          {p.club_id === 0 ? '免签' : windowOpen ? '转会' : '休窗'}
                         </button>
                         {p.club_id > 0 && !p.is_already_loaned && (
-                          <button onClick={() => openNegotiation(p, 'loan')} className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                          <button
+                            onClick={() => openNegotiation(p, 'loan')}
+                            disabled={!windowOpen}
+                            title={!windowOpen ? tw?.closed_reason : undefined}
+                            className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                              !windowOpen ? 'bg-slate-50 text-slate-300 cursor-not-allowed' : 'bg-slate-100 text-slate-700 cursor-pointer'
+                            }`}
+                          >
                             租借
                           </button>
                         )}
@@ -393,11 +447,29 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         </td>
                         <td className="py-2.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button onClick={() => openNegotiation(p, 'buy')} className="px-2.5 py-1 rounded-md bg-green-700 hover:bg-green-800 text-white text-[11px] font-semibold cursor-pointer">
-                              {p.club_id === 0 ? '免签' : '转会'}
+                            <button
+                              onClick={() => openNegotiation(p, 'buy')}
+                              disabled={p.club_id > 0 && !windowOpen}
+                              title={p.club_id > 0 && !windowOpen ? tw?.closed_reason : undefined}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
+                                p.club_id > 0 && !windowOpen
+                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                  : 'bg-green-700 hover:bg-green-800 text-white cursor-pointer'
+                              }`}
+                            >
+                              {p.club_id === 0 ? '免签' : windowOpen ? '转会' : '休窗'}
                             </button>
                             {p.club_id > 0 && !p.is_already_loaned && (
-                              <button onClick={() => openNegotiation(p, 'loan')} className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer">
+                              <button
+                                onClick={() => openNegotiation(p, 'loan')}
+                                disabled={!windowOpen}
+                                title={!windowOpen ? tw?.closed_reason : undefined}
+                                className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${
+                                  !windowOpen
+                                    ? 'bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed'
+                                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                                }`}
+                              >
                                 租借
                               </button>
                             )}

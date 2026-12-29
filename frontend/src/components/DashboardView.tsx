@@ -279,7 +279,20 @@ export const DashboardView: React.FC<Props> = ({
       {/* 2x2 Mobile / 4-col Desktop Editorial KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div onClick={() => onNavigate('finances')} className="cursor-pointer bg-white rounded-xl border border-slate-200/90 border-l-4 border-l-emerald-700 p-3.5 hover:shadow-sm transition">
-          <div className="text-[11px] font-semibold text-slate-500">转会预算</div>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-semibold text-slate-500">转会预算</span>
+            {data.transfer_window && (
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-bold whitespace-nowrap ${
+                  data.transfer_window.is_open
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {data.transfer_window.is_open ? `${data.transfer_window.window_name}开放` : '休窗期'}
+              </span>
+            )}
+          </div>
           <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5 font-display">{fmtEur(club.transfer_budget)}</div>
           <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1 tabular-nums">
             <span>基准 {fmtEur(club.hist_base_budget)}</span>

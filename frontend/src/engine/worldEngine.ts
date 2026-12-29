@@ -199,6 +199,67 @@ function buildScoutPotential(save: any, p: any, season: number) {
   return { stars, stars_text: starsText, label, tier, est, uncertainty };
 }
 
+function daysBetween(a: string, b: string): number {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  const da = Date.UTC(ay || 2010, (am || 7) - 1, ad || 1);
+  const db = Date.UTC(by || 2010, (bm || 7) - 1, bd || 1);
+  return Math.max(0, Math.round((db - da) / 86_400_000));
+}
+
+export function getTransferWindowStatus(curDate: string) {
+  const safe = String(curDate || '2010-07-01');
+  const [y, m] = safe.split('-').map(Number);
+  if (m === 7 || m === 8) {
+    const closeDate = `${y}-08-31`;
+    const rem = daysBetween(safe, closeDate) + 1;
+    return {
+      is_open: true,
+      window_key: 'summer' as const,
+      window_name: '夏窗',
+      range_text: '7月1日 – 8月31日',
+      close_date: closeDate,
+      days_remaining: rem,
+      next_window_name: '冬窗',
+      next_open_date: `${y + 1}-01-01`,
+      days_until_open: 0,
+      closed_reason: '',
+    };
+  }
+  if (m === 1) {
+    const closeDate = `${y}-01-31`;
+    const rem = daysBetween(safe, closeDate) + 1;
+    return {
+      is_open: true,
+      window_key: 'winter' as const,
+      window_name: '冬窗',
+      range_text: '1月1日 – 1月31日',
+      close_date: closeDate,
+      days_remaining: rem,
+      next_window_name: '夏窗',
+      next_open_date: `${y}-07-01`,
+      days_until_open: 0,
+      closed_reason: '',
+    };
+  }
+  const nextIsWinter = m >= 9;
+  const nextWindowName = nextIsWinter ? '冬窗' : '夏窗';
+  const nextOpenDate = nextIsWinter ? `${y + 1}-01-01` : `${y}-07-01`;
+  const daysUntil = daysBetween(safe, nextOpenDate);
+  return {
+    is_open: false,
+    window_key: 'closed' as const,
+    window_name: '休窗期',
+    range_text: '仅夏窗(7-8月)与冬窗(1月)开放转会',
+    close_date: '',
+    days_remaining: 0,
+    next_window_name: nextWindowName,
+    next_open_date: nextOpenDate,
+    days_until_open: daysUntil,
+    closed_reason: `当前为休窗期（仅夏窗 7–8 月、冬窗 1 月开放俱乐部间转会与租借），下次开窗：${nextOpenDate}（${nextWindowName}，还剩 ${daysUntil} 天）。`,
+  };
+}
+
 function calcClubWeeklyWages(save: any, cid: number): number {
   const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
   const myLoansOut = save.players.filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid);
@@ -3491,6 +3552,7 @@ export const localApi = {
       inbox: save.inbox.slice(0, 20),
       unread_inbox: save.inbox.filter((m: any) => !m.is_read).length,
       pending_offers: save.transfer_offers.filter((o: any) => o.status === 'PENDING').length,
+      transfer_window: getTransferWindowStatus(save.meta.current_date),
       squad_summary: {
         total: mySquad.length,
         youth_cnt: youthCnt,
@@ -3555,6 +3617,7 @@ export const localApi = {
     return {
       season,
       current_month: curMonth,
+      transfer_window: getTransferWindowStatus(save.meta.current_date),
       formation,
       tactics,
       starter_ids: starters.map((p: any) => p.player_id),
@@ -3792,6 +3855,7 @@ export const localApi = {
       total: filtered.length,
       page,
       season,
+      transfer_window: getTransferWindowStatus(save.meta.current_date),
       players: slice,
       club_budget: {
         transfer_budget: myClub.transfer_budget,
@@ -3820,6 +3884,10 @@ export const localApi = {
     const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
     if (!p) throw new Error('球员不存在');
     if (p.club_id === cid) throw new Error('该球员已在本队');
+    const tw = getTransferWindowStatus(curDate);
+    if (p.club_id > 0 && !tw.is_open) {
+      return { accepted: false, stage: 'window_closed', reason: `${tw.closed_reason}自由球员免签不受转会窗限制。` };
+    }
     if (fee > myClub.transfer_budget) {
       return { accepted: false, reason: `转会预算不足！当前可用预算 ${fmtEurLocal(myClub.transfer_budget)}，报价 ${fmtEurLocal(fee)}。` };
     }
@@ -3969,6 +4037,10 @@ export const localApi = {
     if (!p) throw new Error('球员不存在');
     if (p.club_id === cid) return { accepted: false, reason: '该球员已经在本队阵中。' };
     if (p.club_id === 0) return { accepted: false, reason: '自由球员无需租借，请直接使用永久免签。' };
+    const tw = getTransferWindowStatus(curDate);
+    if (!tw.is_open) {
+      return { accepted: false, stage: 'window_closed', reason: tw.closed_reason };
+    }
     if (p.loan_parent_club_id && p.loan_parent_club_id > 0) {
       return { accepted: false, reason: '该球员目前正处于外租状态，本赛季无法再次转租。' };
     }
@@ -4079,6 +4151,11 @@ export const localApi = {
     if (!p || !p.loan_parent_club_id || !p.loan_buy_option) {
       throw new Error('该球员没有可激活的买断条款');
     }
+    const tw = getTransferWindowStatus(curDate);
+    const curMonth = Number(String(curDate || '').slice(5, 7));
+    if (!tw.is_open && curMonth !== 5) {
+      throw new Error(`仅转会窗（夏窗 7–8 月 / 冬窗 1 月）或赛季末 5 月租借到期前可激活买断条款。${tw.closed_reason}`);
+    }
     const fee = p.loan_buy_option;
     if (fee > myClub.transfer_budget) {
       throw new Error(`转会预算不足！激活买断条款需要 ${fmtEurLocal(fee)}，当前预算 ${fmtEurLocal(myClub.transfer_budget)}。`);
@@ -4114,6 +4191,8 @@ export const localApi = {
 
   async getLoanDestinations(saveId: string, playerId: number) {
     const save = await loadSave(saveId);
+    const tw = getTransferWindowStatus(save.meta.current_date);
+    if (!tw.is_open) throw new Error(tw.closed_reason);
     const cid = Number(save.meta.player_club_id);
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
@@ -4148,6 +4227,8 @@ export const localApi = {
 
   async loanOutPlayer(saveId: string, playerId: number, destClubId: number, loanFee: number, wageShare: number) {
     const save = await loadSave(saveId);
+    const tw = getTransferWindowStatus(save.meta.current_date);
+    if (!tw.is_open) throw new Error(tw.closed_reason);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const curDate = save.meta.current_date;
@@ -4220,7 +4301,7 @@ export const localApi = {
           scout_potential: p ? buildScoutPotential(save, p, season) : null,
         };
       });
-    return { offers, history: save.transfers.slice(0, 25) };
+    return { offers, history: save.transfers.slice(0, 25), transfer_window: getTransferWindowStatus(save.meta.current_date) };
   },
 
   async respondOffer(saveId: string, offerId: number, action: 'accept' | 'reject') {
@@ -4229,6 +4310,10 @@ export const localApi = {
     const offer = save.transfer_offers.find((o: any) => o.offer_id === offerId && o.status === 'PENDING');
     if (!offer) throw new Error('报价不存在');
     if (action === 'accept') {
+      const tw = getTransferWindowStatus(save.meta.current_date);
+      if (!tw.is_open) {
+        return { ok: false, reason: tw.closed_reason, message: tw.closed_reason };
+      }
       const p = save.players.find((x: any) => x.player_id === offer.player_id);
       const myClub = save.clubs[String(cid)];
       const buyer = save.clubs[String(offer.from_club_id)];
@@ -4277,6 +4362,8 @@ export const localApi = {
 
   async getSellOffers(saveId: string, playerId: number) {
     const save = await loadSave(saveId);
+    const tw = getTransferWindowStatus(save.meta.current_date);
+    if (!tw.is_open) throw new Error(tw.closed_reason);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const myClub = save.clubs[String(cid)];
@@ -4404,6 +4491,10 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const curDate = save.meta.current_date;
+    const tw = getTransferWindowStatus(curDate);
+    if (!tw.is_open) {
+      return { accepted: false, reason: tw.closed_reason };
+    }
     const myClub = save.clubs[String(cid)];
     const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
@@ -4629,8 +4720,34 @@ export const localApi = {
         return { status: 'season_finished', current_date: curDate, days_passed: daysPassed, next_match: null };
       }
 
+      const prevMonthDay = curDate.slice(5);
       curDate = addDays(curDate, 1);
       daysPassed++;
+      const newMonthDay = curDate.slice(5);
+      if (!isUnemployed && newMonthDay !== prevMonthDay) {
+        if (newMonthDay === '01-01') {
+          addInbox(
+            save, curDate, 'transfer',
+            `冬季转会窗正式开启（1月1日 – 1月31日）`,
+            `欧洲足坛冬季转会窗已开放！你可以在本月进行转会引援、租借补强与球员出售，冬窗将于 1 月 31 日关闭。`
+          );
+        } else if (newMonthDay === '09-01' || newMonthDay === '02-01') {
+          const closedLabel = newMonthDay === '09-01' ? '夏季转会窗' : '冬季转会窗';
+          const nextLabel = newMonthDay === '09-01' ? '明年 1 月 1 日冬窗' : '今年 7 月 1 日夏窗';
+          let expiredCnt = 0;
+          for (const o of save.transfer_offers || []) {
+            if (o.status === 'PENDING') {
+              o.status = 'EXPIRED';
+              expiredCnt++;
+            }
+          }
+          addInbox(
+            save, curDate, 'transfer',
+            `${closedLabel}已正式关闭`,
+            `${closedLabel}已经截止，俱乐部间转会与租借通道暂时关闭，下次开窗时间为 ${nextLabel}。休窗期内仍可进行球探考察、自由球员免签、队内续约与挂牌操作。${expiredCnt > 0 ? `（${expiredCnt} 份未处理报价已自动失效）` : ''}`
+          );
+        }
+      }
     }
 
     const avgFitAfter = calcAvgFit();

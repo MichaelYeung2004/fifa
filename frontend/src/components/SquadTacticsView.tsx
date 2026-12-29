@@ -463,6 +463,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
     }
   };
 
+  const tw = data.transfer_window || null;
+  const windowOpen = tw ? Boolean(tw.is_open) : true;
   const loanedOutList: any[] = data.loaned_out || [];
   const activeList = squadTab === 'first' ? data.first_team : squadTab === 'youth' ? data.youth_team : loanedOutList;
   const draggedPlayer = drag?.active ? byId[drag.pid] : null;
@@ -492,7 +494,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenLoanOut(p.player_id)}
-            className="px-2 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+            disabled={!windowOpen}
+            title={!windowOpen ? tw?.closed_reason : undefined}
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 ${
+              !windowOpen
+                ? 'bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+            }`}
           >
             <Plane className="w-3 h-3" /> 外租
           </button>
@@ -522,7 +530,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenLoanOut(p.player_id)}
-            className="px-2 py-1 rounded-md text-[11px] font-medium border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-0.5 cursor-pointer"
+            disabled={!windowOpen}
+            title={!windowOpen ? tw?.closed_reason : undefined}
+            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 ${
+              !windowOpen
+                ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
+            }`}
           >
             <Plane className="w-3 h-3" /> 外租
           </button>
@@ -536,7 +550,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenSellOffers(p.player_id)}
-            className="px-2 py-1 rounded-md text-[11px] font-medium border border-red-200 text-red-700 hover:bg-red-50 flex items-center gap-0.5 cursor-pointer"
+            disabled={!windowOpen}
+            title={!windowOpen ? tw?.closed_reason : undefined}
+            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 ${
+              !windowOpen
+                ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
+                : 'border-red-200 text-red-700 hover:bg-red-50 cursor-pointer'
+            }`}
           >
             <DollarSign className="w-3 h-3" /> 出售
           </button>
