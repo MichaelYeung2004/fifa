@@ -13,12 +13,27 @@ interface Props {
   onUpdateUser: (u: AuthUser) => void;
 }
 
-const BIG5 = [
-  { code: 'GB1', label: '英超' },
-  { code: 'ES1', label: '西甲' },
-  { code: 'IT1', label: '意甲' },
-  { code: 'L1', label: '德甲' },
-  { code: 'FR1', label: '法甲' },
+const LEAGUE_GROUPS = [
+  {
+    tierLabel: '一级联赛',
+    leagues: [
+      { code: 'GB1', label: '英超' },
+      { code: 'ES1', label: '西甲' },
+      { code: 'IT1', label: '意甲' },
+      { code: 'L1', label: '德甲' },
+      { code: 'FR1', label: '法甲' },
+    ],
+  },
+  {
+    tierLabel: '二级联赛',
+    leagues: [
+      { code: 'GB2', label: '英冠' },
+      { code: 'ES2', label: '西乙' },
+      { code: 'IT2', label: '意乙' },
+      { code: 'L2', label: '德乙' },
+      { code: 'FR2', label: '法乙' },
+    ],
+  },
 ];
 
 export const StartScreen: React.FC<Props> = ({ user, loadError, onClearLoadError, onSelectSave, onLogout, onUpdateUser }) => {
@@ -148,7 +163,7 @@ export const StartScreen: React.FC<Props> = ({ user, loadError, onClearLoadError
                 </span>
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block">
-                {meta ? `收录 ${meta.total_players.toLocaleString()} 名真实历史球员 · 五大联赛任意年代开档` : '正在加载真实历史数据库...'}
+                {meta ? `收录 ${meta.total_players.toLocaleString()} 名真实历史球员 · 五大联赛一二级全部球队任意年代开档` : '正在加载真实历史数据库...'}
               </p>
             </div>
           </div>
@@ -364,24 +379,33 @@ export const StartScreen: React.FC<Props> = ({ user, loadError, onClearLoadError
             </div>
           </div>
 
-          {/* League Selector */}
-          <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 overflow-x-auto">
-            <div className="flex gap-1.5">
-              {BIG5.map((lg) => (
-                <button
-                  key={lg.code}
-                  onClick={() => setLeague(lg.code)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer ${
-                    league === lg.code
-                      ? 'bg-green-700 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {lg.label}
-                </button>
+          {/* League Selector (Tier 1 + Tier 2 across all 5 countries) */}
+          <div className="px-4 py-2.5 border-b border-slate-100 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500">选择联赛（支持当年一级与二级全部球队）</span>
+              <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">{LEAGUE_ZH[league] || league} · {clubs.length} 队</span>
+            </div>
+            <div className="space-y-1.5">
+              {LEAGUE_GROUPS.map((grp) => (
+                <div key={grp.tierLabel} className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <span className="text-[10px] font-bold text-slate-400 w-12 shrink-0">{grp.tierLabel}</span>
+                  {grp.leagues.map((lg) => (
+                    <button
+                      key={lg.code}
+                      type="button"
+                      onClick={() => setLeague(lg.code)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer ${
+                        league === lg.code
+                          ? 'bg-green-700 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {lg.label}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
-            <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">{clubs.length} 队</span>
           </div>
 
           {/* Club Grid + Desktop Detail Panel */}
@@ -413,7 +437,12 @@ export const StartScreen: React.FC<Props> = ({ user, loadError, onClearLoadError
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="font-bold text-sm text-slate-900 truncate">{c.name}</div>
+                              <div className="font-bold text-sm text-slate-900 truncate flex items-center gap-1.5">
+                                <span className="truncate">{c.name}</span>
+                                {c.is_reserve_team && (
+                                  <span className="text-[9px] font-semibold px-1 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">B队</span>
+                                )}
+                              </div>
                               <div className="text-[11px] text-slate-500 truncate">
                                 预算 <span className="text-green-700 font-semibold tabular-nums">{fmtEur(c.transfer_budget)}</span> · 声望 {c.reputation}
                               </div>
