@@ -251,6 +251,9 @@ export class LiveMatchSession {
   save_id: string;
   competition: string;
   match_date: string;
+  kickoff_time = '';
+  leg = 0;
+  round_label = '';
   home: TeamMatchState;
   away: TeamMatchState;
   player_side: 'home' | 'away';
@@ -271,6 +274,8 @@ export class LiveMatchSession {
   events: any[] = [];
   goal_scorers: any[] = [];
   penalties: { home: number; away: number } | null = null;
+  extra_time = false;
+  aggregate_before: { home: number; away: number } = { home: 0, away: 0 };
   last_event_text = '';
   last_event_type = 'kickoff';
   last_play: any = { minute: 0, poss_side: 'home', event_type: 'kickoff' };
@@ -284,17 +289,25 @@ export class LiveMatchSession {
     away: TeamMatchState,
     player_side: 'home' | 'away',
     is_knockout: boolean,
-    ai_coach_both = false
+    ai_coach_both = false,
+    aggregate_before?: { home: number; away: number },
+    kickoff_time = '',
+    leg = 0,
+    round_label = ''
   ) {
     this.match_id = match_id;
     this.save_id = save_id;
     this.competition = competition;
     this.match_date = match_date;
+    this.kickoff_time = kickoff_time;
+    this.leg = leg;
+    this.round_label = round_label;
     this.home = home;
     this.away = away;
     this.player_side = player_side;
     this.is_knockout = is_knockout;
     this.ai_coach_both = ai_coach_both;
+    if (aggregate_before) this.aggregate_before = aggregate_before;
     // Matchday tactical/form variance in [-1.6, +1.6] so super-teams have realistic occasional off-days
     this.match_form_h = (Math.random() + Math.random() - 1) * 1.6;
     this.match_form_a = (Math.random() + Math.random() - 1) * 1.6;
@@ -316,7 +329,8 @@ export class LiveMatchSession {
 
   private aiManage(team: TeamMatchState, opp: TeamMatchState) {
     const side: 'home' | 'away' = team === this.home ? 'home' : 'away';
-    if (this.minute >= 58 && team.subs_used < 4 && team.bench.length > 0) {
+    const subCap = this.extra_time ? Math.min(team.max_subs, 5) : 4;
+    if (this.minute >= 58 && team.subs_used < subCap && team.bench.length > 0) {
       const cands = team.starters.filter((p) => p.red === 0 && p.slot_pos !== 'GK');
       cands.sort((a, b) => a.stamina + (a.rating - 6) * 18 - (b.stamina + (b.rating - 6) * 18));
       const outP = cands[0];
@@ -338,8 +352,10 @@ export class LiveMatchSession {
         }
       }
     }
+    const aggSelf = side === 'home' ? this.aggregate_before.home : this.aggregate_before.away;
+    const aggOpp = side === 'home' ? this.aggregate_before.away : this.aggregate_before.home;
+    const diff = (team.goals + aggSelf) - (opp.goals + aggOpp);
     if (this.minute >= 70) {
-      const diff = team.goals - opp.goals;
       if (diff < 0) {
         const nextM = Math.min(2, Math.max(1, team.mentality + 1));
         if (nextM !== team.mentality && this.ai_coach_both && side === this.player_side) {
@@ -356,7 +372,6 @@ export class LiveMatchSession {
       }
     }
     if (this.ai_coach_both && side === this.player_side) {
-      const diff = team.goals - opp.goals;
       if (this.minute === 65 && diff < 0) {
         this.applyShout(side, 'attack');
         this.ai_decisions.push(`65' 场边喊话：全军压上`);
@@ -739,10 +754,37 @@ export class LiveMatchSession {
       this.last_event_text = eventText;
       this.last_event_type = eventType;
       this.events.push({ minute: this.minute, type: eventType, side: this.poss_side, text: eventText });
+    } else {
+      // Clear transient event type (e.g. 'goal') on quiet buildup minutes so notifications never repeat!
+      this.last_event_type = 'buildup';
     }
 
-    if (this.minute >= 90) {
-      if (this.is_knockout && this.home.goals === this.away.goals) {
+    const tied = this.home.goals + this.aggregate_before.home === this.away.goals + this.aggregate_before.away;
+    if (this.minute === 90 && this.is_knockout && tied) {
+      this.extra_time = true;
+      // FIFA rule: +1 extra substitution in Extra Time (max 6) & brief pre-ET breather
+      this.home.max_subs = Math.max(this.home.max_subs, 6);
+      this.away.max_subs = Math.max(this.away.max_subs, 6);
+      for (const team of [this.home, this.away]) {
+        team.starters.forEach((p) => {
+          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 4.0);
+        });
+      }
+      this.last_event_type = 'extra_time';
+      this.events.push({ minute: 90, type: 'extra_time', side: 'neutral', text: '【加时赛】90分钟晋级比分战平，进入30分钟加时赛（双方各获1个额外换人名额）。' });
+      this.last_event_text = this.events[this.events.length - 1].text;
+    } else if (this.minute === 105 && this.extra_time) {
+      for (const team of [this.home, this.away]) {
+        team.starters.forEach((p) => {
+          if (p.red === 0) p.stamina = Math.min(100, p.stamina + 3.0);
+        });
+      }
+      this.last_event_type = 'et_halftime';
+      this.events.push({ minute: 105, type: 'extra_time', side: 'neutral', text: `【加时半场】加时赛上半场结束，当前比分 ${this.home.goals}-${this.away.goals}，双方交换场地。` });
+      this.last_event_text = this.events[this.events.length - 1].text;
+    }
+    if (this.minute >= (this.extra_time ? 120 : 90)) {
+      if (this.is_knockout && tied) {
         let hp = 3 + Math.floor(Math.random() * 3);
         let ap = 3 + Math.floor(Math.random() * 3);
         while (hp === ap) {
@@ -753,14 +795,14 @@ export class LiveMatchSession {
         this.penalties = { home: hp, away: ap };
         const wn = hp > ap ? this.home.club_name : this.away.club_name;
         this.events.push({
-          minute: 90,
+          minute: this.minute,
           type: 'fulltime',
           side: 'neutral',
-          text: `【点球大战】常规时间 ${this.home.goals}-${this.away.goals} 战平，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
+          text: `【点球大战】加时赛后晋级比分仍战平，本场 ${this.home.goals}-${this.away.goals}，点球大战 ${this.home.club_name} ${hp}-${ap} ${this.away.club_name}，${wn} 晋级。`,
         });
       } else {
         this.events.push({
-          minute: 90,
+          minute: this.minute,
           type: 'fulltime',
           side: 'neutral',
           text: `【终场】全场比赛结束，${this.home.club_name} ${this.home.goals} - ${this.away.goals} ${this.away.club_name}。`,
@@ -830,6 +872,9 @@ export class LiveMatchSession {
       match_id: this.match_id,
       competition: this.competition,
       match_date: this.match_date,
+      kickoff_time: this.kickoff_time,
+      leg: this.leg,
+      round_label: this.round_label,
       minute: this.minute,
       finished: this.finished,
       halftime: this.minute === 45 && this.halftime_paused,
@@ -842,6 +887,8 @@ export class LiveMatchSession {
       events: this.events.slice(-40),
       goal_scorers: this.goal_scorers,
       penalties: this.penalties,
+      extra_time: this.extra_time,
+      aggregate: { home: this.home.goals + this.aggregate_before.home, away: this.away.goals + this.aggregate_before.away },
       home: {
         club_id: this.home.club_id,
         club_name: this.home.club_name,
@@ -888,7 +935,7 @@ export class LiveMatchSession {
   }
 }
 
-export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false, competition = ''): [number, number] {
+export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false, competition = '', duration = 1): [number, number] {
   const lgMult = getLeagueGoalMult(competition);
   const diff = Math.max(-13, Math.min(13, homeOvr + 1.5 - awayOvr));
   const lamH = Math.max(0.38, Math.min(3.55, 1.37 * lgMult * Math.exp(diff * 0.049)));
@@ -903,8 +950,8 @@ export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout 
     }
     return Math.min(7, k - 1);
   };
-  let hg = pois(lamH);
-  let ag = pois(lamA);
+  let hg = pois(lamH * duration);
+  let ag = pois(lamA * duration);
   if (isKnockout && hg === ag) {
     if (Math.random() < 0.5 + diff * 0.015) hg += 1;
     else ag += 1;

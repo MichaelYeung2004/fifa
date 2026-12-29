@@ -15,6 +15,31 @@ export function fmtSeason(y: number): string {
   return `${y}/${String(y + 1).slice(-2)}`;
 }
 
+const WEEKDAY_ZH_SHORT = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+
+export function weekdayZh(dateStr?: string | null): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return WEEKDAY_ZH_SHORT[dow] || '';
+}
+
+export function fmtFullDateWithWeekday(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const wd = weekdayZh(dateStr);
+  return wd ? `${dateStr} ${wd}` : dateStr;
+}
+
+export function fmtMatchDateTime(dateStr?: string | null, kickoffTime?: string | null, includeYear = false): string {
+  if (!dateStr) return '';
+  const base = includeYear ? dateStr : dateStr.slice(5);
+  const wd = weekdayZh(dateStr);
+  const parts = [base];
+  if (wd) parts.push(wd);
+  if (kickoffTime) parts.push(kickoffTime);
+  return parts.join(' ');
+}
+
 export function shortPlayerName(name: string): string {
   if (!name) return '';
   if (name === '克里斯蒂亚诺·罗纳尔多') return 'C罗';

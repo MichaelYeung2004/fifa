@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "vite build",
-    "preview": "vite preview --port 5173"
+    "preview": "vite preview --port 5173",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/regression.mjs",
+    "test:seasons": "node tests/seasons.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

@@ -1,0 +1,129 @@
+import {api,engine,assert,read,create,restore,cleanup} from './harness.mjs';
+let passed=0;
+const check=(name,fn)=>Promise.resolve().then(fn).then(()=>console.log(`PASS ${++passed} ${name}`));
+try {
+ const id=await create(2025,131), raw=await read(id);
+ await check('valid save roundtrip and missing legacy training plan',async()=>{
+   const old=structuredClone(raw);delete old.training_plan;
+   const copy=await restore(old);await api.updateTraining(copy,{team_focus:'balanced',intensity:'light'});
+   assert.equal((await api.getTraining(copy)).plan.intensity,'light');
+ });
+ await check('reject corrupt records anywhere, invalid dates and duplicates',async()=>{
+   for(const mutate of [s=>s.players[1]=null,s=>s.fixtures[7]=null,s=>s.players.push(s.players[0]),s=>s.meta.current_date='2025-02-30',s=>delete s.inbox,s=>s.clubs[131].balance=null,s=>s.fixtures[0].home_goals=-1]){
+     const bad=structuredClone(raw);mutate(bad);await assert.rejects(()=>restore(bad),/损坏|无效/);
+   }
+ });
+ await check('mutations advance save timestamp',async()=>{
+   const before=(await read(id)).updated_at;await api.updateTraining(id,{intensity:'light'});assert((await read(id)).updated_at>before);
+ });
+ await check('cannot settle unfinished season or play future fixture',async()=>{
+   await assert.rejects(()=>api.seasonRollover(id),/本赛季/);
+   await assert.rejects(()=>api.matchStart(id,raw.fixtures.find(f=>f.home_club_id===131).match_id),/比赛日/);
+ });
+ await check('aggregate tied: penalty winner overrides second-leg winner',()=>{
+   const first={season:2025,competition:'UCL',leg:1,tie_idx:0,round_num:9,home_club_id:2,away_club_id:1,home_goals:1,away_goals:0,played:1};
+   const second={...first,leg:2,round_num:10,home_club_id:1,away_club_id:2,penalties:{home:3,away:4}};
+   assert.equal(engine.getTwoLegWinnerId({fixtures:[first,second]},second),2);
+   second.home_goals=2;assert.equal(engine.getTwoLegWinnerId({fixtures:[first,second]},second),1);assert.equal(second.penalties,null);
+ });
+ await check('old single playoff saves complete without duplicated R16',()=>{
+   for(const atR16 of [false,true]){
+     const save=structuredClone(raw);
+     for(const m of save.fixtures){m.played=1;m.home_goals=1;m.away_goals=0;}
+     engine.advanceAllCups(save,2025);
+     save.fixtures=save.fixtures.filter(f=>f.competition!=='UCL'||f.round_num!==10);
+     for(const m of save.fixtures.filter(f=>f.competition==='UCL'&&f.round_num===9)){delete m.leg;delete m.tie_idx;m.is_knockout=1;m.played=atR16?1:0;}
+     if(atR16)engine.advanceAllCups(save,2025);
+     const before=save.fixtures.filter(f=>f.competition==='UCL'&&f.round_num===10).map(f=>f.match_id);
+     engine.finishSeasonFixtures(save,2025);
+     const fs=save.fixtures.filter(f=>f.competition==='UCL');
+     assert.equal(fs.filter(f=>f.round_num===13).length,1);assert(fs.every(f=>f.played));
+     assert.equal(fs.filter(f=>f.round_num===10).length,16);
+     assert(before.every(id=>fs.some(f=>f.match_id===id)));
+   }
+ });
+ await check('trophy is idempotent and European prize is not added twice',()=>{
+   const save=structuredClone(raw);
+   const final={season:2025,competition:'UCL',round_num:14,match_date:'2026-05-30',home_club_id:131,away_club_id:985,home_goals:2,away_goals:0,played:1};
+   const before=save.clubs[131].season_prize_money||0, titles=save.clubs[131].titles_ucl||0;
+   engine.recordFinalTrophy(save,final);engine.recordFinalTrophy(save,final);
+   assert.equal(save.clubs[131].titles_ucl,titles+1);assert.equal(save.clubs[131].season_prize_money||0,before);
+ });
+ await check('30 European draws: opponent quotas, associations, matchdays, home/away',()=>{
+   const assoc=id=>raw.clubs[id].league_code.replace(/\d+$/,'');
+   for(const comp of ['UCL','UEL','UECL']){
+     const ids=[...new Set(raw.fixtures.filter(f=>f.competition===comp).flatMap(f=>[f.home_club_id,f.away_club_id]))];
+     assert.equal(ids.length,36);
+     for(let trial=0;trial<10;trial++){
+       let n=0;const fs=engine.generateUclLeaguePhase(ids,2025,()=>++n,raw.clubs,comp), games=comp==='UECL'?6:8;
+       for(const cid of ids){
+         const mine=fs.filter(f=>f.home_club_id===cid||f.away_club_id===cid);
+         assert.equal(mine.length,games);assert.equal(mine.filter(f=>f.home_club_id===cid).length,games/2);
+         const opps=mine.map(f=>f.home_club_id===cid?f.away_club_id:f.home_club_id);
+         assert.equal(new Set(opps).size,games);assert(opps.every(o=>assoc(o)!==assoc(cid)));
+         const counts={};for(const o of opps)counts[assoc(o)]=(counts[assoc(o)]||0)+1;
+         assert(Object.values(counts).every(n=>n<=2));
+         const pots={};for(const f of mine){const pot=f.home_club_id===cid?f.away_pot:f.home_pot;(pots[pot]??=[]).push(f.home_club_id===cid?'H':'A');}
+         assert.equal(Object.keys(pots).length,comp==='UECL'?6:4);
+         for(const list of Object.values(pots))assert.equal(list.length,comp==='UECL'?1:2);
+         if(comp!=='UECL')for(const list of Object.values(pots))assert.equal(new Set(list).size,2);
+       }
+       for(let r=1;r<=games;r++){const round=fs.filter(f=>f.round_num===r);assert.equal(round.length,18);assert.equal(new Set(round.flatMap(f=>[f.home_club_id,f.away_club_id])).size,36);}
+     }
+   }
+ });
+ await check('live extra time uses aggregate, grants 6th sub, runs 105 halftime, clears transient goal type',()=>{
+   const team=id=>engine.buildTeamMatchState(id,'Test','4-3-3',{},[],[],false);
+   const make=(h,a)=>new engine.LiveMatchSession(1,'test','UCL','2025-05-01',team(1),team(2),'home',true,false,{home:h,away:a},'21:00',2,'半决赛 次回合');
+   const leading=make(2,0);leading.minute=89;leading.stepMinute();assert(leading.finished);assert.equal(leading.penalties,null);
+   const tied=make(0,1);tied.home.goals=1;tied.minute=89;tied.stepMinute();
+   assert(tied.extra_time);assert(!tied.finished);assert.equal(tied.home.max_subs,6);assert.equal(tied.away.max_subs,6);
+   assert.equal(tied.last_event_type,'extra_time');
+   let sawEtHt=false;
+   while(!tied.finished){const st=tied.stepMinute();if(st.minute===105&&st.last_event_type==='et_halftime')sawEtHt=true;}
+   assert(sawEtHt,'must emit 105-minute extra time halftime');
+   assert.equal(tied.minute,120);assert(tied.penalties);assert.notEqual(tied.penalties.home,tied.penalties.away);
+ });
+ await check('schedule calendar: 100% kickoff_time, zero clashes, zero Dec 24/25, zero leg/round inversions',()=>{
+   const fx=raw.fixtures.filter(f=>f.season===2025);
+   assert(fx.every(f=>typeof f.kickoff_time==='string'&&/^\d{2}:\d{2}$/.test(f.kickoff_time)),'every fixture needs HH:MM kickoff_time');
+   assert(fx.every(f=>f.match_date.slice(5)!=='12-24'&&f.match_date.slice(5)!=='12-25'),'no Dec 24/25 matches');
+   const uclMd1=fx.filter(f=>f.competition==='UCL'&&f.round_num===1);
+   const uclMd1Days=new Set(uclMd1.map(f=>new Date(f.match_date+'T00:00:00Z').getUTCDay()));
+   assert(uclMd1Days.has(2)&&uclMd1Days.has(3),'UCL MD1 splits Tue and Wed');
+   const uclMd8=fx.filter(f=>f.competition==='UCL'&&f.round_num===8);
+   assert.equal(new Set(uclMd8.map(f=>f.match_date+' '+f.kickoff_time)).size,1,'UCL MD8 simultaneous kickoff');
+   const byClub=new Map();
+   for(const f of fx)for(const c of [f.home_club_id,f.away_club_id])(byClub.get(c)||byClub.set(c,[]).get(c)).push(f);
+   for(const [c,list] of byClub){
+     list.sort((a,b)=>a.match_date.localeCompare(b.match_date));
+     for(let i=0;i<list.length-1;i++){
+       const diff=Math.round((Date.parse(list[i+1].match_date)-Date.parse(list[i].match_date))/86400000);
+       assert(diff>=2,`club ${c} clash ${list[i].match_date} vs ${list[i+1].match_date}`);
+     }
+   }
+ });
+ await check('match settlement cannot duplicate player stats or revenue',async()=>{
+   const next=await api.advance(id);const mid=next.next_match.match_id;
+   await api.aiPlayMatch(id,mid);const before=await read(id);
+   await assert.rejects(()=>api.aiPlayMatch(id,mid),/已经结束/);
+   const after=await read(id);assert.deepEqual(after.players,before.players);assert.deepEqual(after.clubs,before.clubs);
+ });
+ await check('loan validation and recall conserve money even after the fee is spent',async()=>{
+   const loanId=await restore(raw);
+   const p=raw.players.find(p=>p.club_id===131&&p.is_youth&&!p.retired);
+   const dest=(await api.getLoanDestinations(loanId,p.player_id)).destinations[0];
+   for(const [fee,share,to] of [[NaN,.8,dest.club_id],[-1,.8,dest.club_id],[10,2,dest.club_id],[10,.8,131],[1e15,.8,dest.club_id]]){
+     await assert.rejects(()=>api.loanOutPlayer(loanId,p.player_id,to,fee,share));
+   }
+   await api.loanOutPlayer(loanId,p.player_id,dest.club_id,dest.loan_fee,dest.wage_share);
+   const spent=await read(loanId);spent.clubs[131].balance=0;
+   const copy=await restore(spent), before=spent.clubs[131].balance+spent.clubs[dest.club_id].balance;
+   await api.recallLoanPlayer(copy,p.player_id);const after=await read(copy);
+   assert.equal(after.clubs[131].balance+after.clubs[dest.club_id].balance,before);
+   assert.equal(after.players.find(x=>x.player_id===p.player_id).is_youth,1);
+   await assert.rejects(()=>api.loanOutPlayer(copy,p.player_id,dest.club_id,dest.loan_fee,dest.wage_share),/不可重复/);
+   await assert.rejects(()=>api.submitBid(copy,1,NaN),/参数/);
+ });
+ console.log(`ALL ${passed} REGRESSION GROUPS PASSED`);
+}finally{await cleanup();}

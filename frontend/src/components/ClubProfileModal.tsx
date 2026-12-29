@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Users, Shield, Trophy, TrendingUp } from 'lucide-react';
-import { api, clubLeagueLabel, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName } from '../api';
+import { api, clubLeagueLabel, compLabel, fmtEur, fmtMatchDateTime, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
@@ -309,8 +309,8 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
                           const oppName = isH ? m.away_name : m.home_name;
                           return (
                             <div key={m.match_id} className="flex items-center justify-between gap-2 py-1 px-2 rounded bg-slate-50 tabular-nums">
-                              <span className="text-slate-400">{m.match_date}</span>
-                              <span className="text-slate-500">{compLabel(m.competition, club.league_code)}</span>
+                              <span className="text-slate-400">{fmtMatchDateTime(m.match_date, m.kickoff_time)}</span>
+                              <span className="text-slate-500">{compLabel(m.competition, club.league_code, data.season)}</span>
                               <button
                                 type="button"
                                 onClick={() => onInspectClub && oppId !== club.club_id && onInspectClub(oppId)}

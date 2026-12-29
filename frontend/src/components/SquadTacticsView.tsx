@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
-import { api, clubLeagueLabel, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { api, clubLeagueLabel, compLabel, fitnessStatus, fmtEur, fmtMatchDateTime, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
 import { posFit } from '../engine/formations';
 
 interface Props {
@@ -628,7 +628,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 </button>
               </span>
               <span className="text-[11px] text-slate-500 tabular-nums">
-                {preview.match.match_date} · {compLabel(preview.match.competition, preview.opponent.league_code)} · {preview.match.round_label}
+                {fmtMatchDateTime(preview.match.match_date, preview.match.kickoff_time, true)} · {compLabel(preview.match.competition, preview.opponent.league_code, preview.match.season)} · {preview.match.round_label}
               </span>
             </div>
             <div className="flex items-center gap-2 text-[11px] shrink-0">

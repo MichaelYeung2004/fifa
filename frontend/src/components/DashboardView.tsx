@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar, Play, FastForward, ArrowUpRight, ArrowDownRight, X, ShieldAlert } from 'lucide-react';
-import { boardConfidenceStatus, compLabel, fitnessStatus, fmtEur, fmtSeason, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass } from '../api';
+import { boardConfidenceStatus, compLabel, fitnessStatus, fmtEur, fmtFullDateWithWeekday, fmtMatchDateTime, fmtSeason, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass } from '../api';
 
 interface Props {
   data: any;
@@ -84,7 +84,7 @@ export const DashboardView: React.FC<Props> = ({
               )}
             </div>
             <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
-              <span className="flex items-center gap-1"><Calendar className="w-3 h-3 text-slate-400" /> {curDate}（{fmtSeason(season)} 赛季）</span>
+              <span className="flex items-center gap-1"><Calendar className="w-3 h-3 text-slate-400" /> {fmtFullDateWithWeekday(curDate)}（{fmtSeason(season)} 赛季）</span>
               <span>俱乐部声望 <strong className="text-slate-700">{club.reputation}</strong></span>
             </div>
             <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-1.5 tabular-nums">
@@ -124,7 +124,7 @@ export const DashboardView: React.FC<Props> = ({
                   className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <FastForward className="w-3.5 h-3.5" />
-                  <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${next_match.match_date.slice(5)}）` : '推进至赛季结束'}</span>
+                  <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${fmtMatchDateTime(next_match.match_date, next_match.kickoff_time)}）` : '推进至赛季结束'}</span>
                 </button>
                 {next_match && (
                   <button
@@ -154,7 +154,7 @@ export const DashboardView: React.FC<Props> = ({
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
             >
               <FastForward className="w-3.5 h-3.5" />
-              <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${next_match.match_date.slice(5)}）` : '推进至赛季结束'}</span>
+              <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${fmtMatchDateTime(next_match.match_date, next_match.kickoff_time)}）` : '推进至赛季结束'}</span>
             </button>
           )}
         </div>
@@ -166,7 +166,7 @@ export const DashboardView: React.FC<Props> = ({
           <div className="space-y-0.5">
             <div className="font-bold text-emerald-950 flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">备战完成 · 比赛日</span>
-              <span>已推进 {trainingBrief.days_passed} 天至 {trainingBrief.arrived_date}</span>
+              <span>已推进 {trainingBrief.days_passed} 天至 {fmtFullDateWithWeekday(trainingBrief.arrived_date)}</span>
               {trainingBrief.training_sessions > 0 && (
                 <span className="text-emerald-800">· 完成 {trainingBrief.training_sessions} 次周训（{trainingBrief.team_focus}）</span>
               )}
@@ -217,7 +217,7 @@ export const DashboardView: React.FC<Props> = ({
             <div className="flex items-center gap-2 text-xs">
               <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-bold text-[10px]">AI 完赛战报</span>
               <span className="text-slate-500">
-                {compLabel(aiReport.competition, club.league_code)} · {aiReport.round_label} · {aiReport.match_date}
+                {compLabel(aiReport.competition, club.league_code, season)} · {aiReport.round_label} · {fmtMatchDateTime(aiReport.match_date, aiReport.kickoff_time)}
               </span>
             </div>
             <button onClick={onDismissReport} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -233,11 +233,23 @@ export const DashboardView: React.FC<Props> = ({
               <div className="px-3.5 py-1 rounded-md bg-slate-900 text-white text-base font-black tabular-nums">
                 {aiReport.home_goals} - {aiReport.away_goals}
               </div>
-              {aiReport.penalties && (
-                <span className="mt-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
-                  点球 {aiReport.penalties.home} - {aiReport.penalties.away}
-                </span>
-              )}
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                {aiReport.extra_time && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                    加时赛
+                  </span>
+                )}
+                {aiReport.aggregate && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold tabular-nums">
+                    总比分 {aiReport.aggregate.home} - {aiReport.aggregate.away}
+                  </span>
+                )}
+                {aiReport.penalties && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
+                    点球 {aiReport.penalties.home} - {aiReport.penalties.away}
+                  </span>
+                )}
+              </div>
             </div>
             <div className={`flex-1 text-left pl-3 text-sm font-bold truncate ${aiReport.player_side === 'away' ? 'text-green-800' : 'text-slate-900'}`}>
               {aiReport.away_name}
@@ -374,9 +386,9 @@ export const DashboardView: React.FC<Props> = ({
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between text-[11px] text-slate-500">
                 <span className="font-semibold text-slate-700">
-                  下一场 · {compLabel(next_match.competition, club.league_code)} · {next_match.round_label}
+                  下一场 · {compLabel(next_match.competition, club.league_code, season)} · {next_match.round_label}
                 </span>
-                <span className="tabular-nums">{next_match.match_date}</span>
+                <span className="tabular-nums font-medium text-slate-600">{fmtMatchDateTime(next_match.match_date, next_match.kickoff_time, true)}</span>
               </div>
               <div className="flex items-center justify-between bg-slate-50 rounded-lg px-4 py-3">
                 <button
@@ -445,9 +457,9 @@ export const DashboardView: React.FC<Props> = ({
                       return (
                         <div key={m.match_id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">{m.match_date}</span>
+                            <span className="font-mono text-[11px] text-slate-500 tabular-nums shrink-0">{fmtMatchDateTime(m.match_date, m.kickoff_time)}</span>
                             <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium shrink-0">
-                              {compLabel(m.competition, club.league_code)}
+                              {compLabel(m.competition, club.league_code, season)}
                             </span>
                             <span className="text-[10px] text-slate-400 hidden sm:inline truncate">{m.round_label}</span>
                           </div>
@@ -515,15 +527,16 @@ export const DashboardView: React.FC<Props> = ({
                   const opG = isHome ? m.away_goals : m.home_goals;
                   const myP = m.penalties ? (isHome ? m.penalties.home : m.penalties.away) : 0;
                   const opP = m.penalties ? (isHome ? m.penalties.away : m.penalties.home) : 0;
-                  const won = myG > opG || (myG === opG && m.penalties && myP > opP);
-                  const lost = myG < opG || (myG === opG && m.penalties && myP < opP);
+                  const won = m.penalties ? myP > opP : myG > opG;
+                  const lost = m.penalties ? myP < opP : myG < opG;
                   const cls = won ? 'bg-green-100 text-green-800' : lost ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-700';
                   const tag = won ? '胜' : lost ? '负' : '平';
                   return (
                     <div key={m.match_id} className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-slate-50">
-                      <span className="text-[11px] text-slate-400 tabular-nums hidden sm:inline w-20">{m.match_date}</span>
+                      <span className="text-[11px] text-slate-400 tabular-nums hidden sm:inline w-28 shrink-0">{fmtMatchDateTime(m.match_date, m.kickoff_time)}</span>
                       <span className="flex-1 text-center font-medium text-slate-800 truncate">
                         {m.home_name} <strong className="mx-1.5 tabular-nums">{m.home_goals}-{m.away_goals}</strong>
+                        {m.extra_time && <span className="text-[10px] text-emerald-700 font-bold mr-1">(加时)</span>}
                         {m.penalties && <span className="text-[10px] text-amber-700 font-bold mr-1">(点{m.penalties.home}-{m.penalties.away})</span>}
                         {m.away_name}
                       </span>

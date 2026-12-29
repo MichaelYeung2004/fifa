@@ -12,7 +12,7 @@ import {
   Radio,
   Sparkles,
 } from 'lucide-react';
-import { api, compLabel, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
+import { api, compLabel, fitnessStatus, fmtMatchDateTime, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
 import {
   buildMinuteChoreography,
   createBroadcastSimState,
@@ -47,7 +47,7 @@ const SHOUTS = [
 const SPEED_OPTIONS = [1, 2, 4, 8, 16, 32, 64];
 
 function formatMatchClock(totalMatchSec: number): string {
-  const clamped = Math.max(0, Math.min(5400, Math.floor(totalMatchSec)));
+  const clamped = Math.max(0, Math.min(7200, Math.floor(totalMatchSec)));
   const mm = Math.floor(clamped / 60);
   const ss = clamped % 60;
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
@@ -85,7 +85,13 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const [speed, setSpeed] = useState<number>(4);
   const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts' | 'opponent'>('opponent');
   const [selectedOut, setSelectedOut] = useState<number | null>(null);
-  const [goalBanner, setGoalBanner] = useState<string>('');
+  const [goalBanner, setGoalBanner] = useState<{
+    minute: number;
+    scorer: string;
+    assister: string;
+    club: string;
+    scoreLine: string;
+  } | null>(null);
   const [committing, setCommitting] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -96,6 +102,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const speedRef = useRef(4);
   const matchSecRef = useRef(0);
   const steppingRef = useRef(false);
+  const shownGoalCountRef = useRef(0);
   const goalBannerTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -114,10 +121,12 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
   useEffect(() => {
     simRef.current = createBroadcastSimState();
+    setGoalBanner(null);
     Promise.all([api.matchStart(saveId, matchId), api.getMatchPreview(saveId, matchId)]).then(([s, pv]) => {
       setState(s);
       targetRef.current = s;
       setPreview(pv);
+      shownGoalCountRef.current = Array.isArray(s.goal_scorers) ? s.goal_scorers.length : 0;
       matchSecRef.current = (s.minute || 0) * 60;
       syncClockDom(matchSecRef.current);
       buildMinuteChoreography(s, simRef.current);
@@ -135,19 +144,30 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       const next = await api.matchStep(saveId, matchId, Math.max(1, count), false);
       targetRef.current = next;
       setState(next);
-      if (next.last_event_type === 'goal') {
-        setGoalBanner(next.last_event_text);
+      // Fire goal announcement STRICTLY ONCE per new goal (never repeats on subsequent minutes!)
+      const scorersList = Array.isArray(next.goal_scorers) ? next.goal_scorers : [];
+      if (scorersList.length > shownGoalCountRef.current) {
+        shownGoalCountRef.current = scorersList.length;
+        const latestGoal = scorersList[scorersList.length - 1];
+        const clubName = latestGoal.side === 'home' ? next.home?.club_name : next.away?.club_name;
+        setGoalBanner({
+          minute: latestGoal.minute,
+          scorer: latestGoal.player_name || '',
+          assister: latestGoal.assister_name || '',
+          club: clubName || '',
+          scoreLine: `${next.home?.goals ?? 0} - ${next.away?.goals ?? 0}`,
+        });
         if (goalBannerTimerRef.current) window.clearTimeout(goalBannerTimerRef.current);
-        const dur = speedRef.current >= 32 ? 1400 : 2800;
-        goalBannerTimerRef.current = window.setTimeout(() => setGoalBanner(''), dur);
+        const dur = speedRef.current >= 32 ? 1500 : 2800;
+        goalBannerTimerRef.current = window.setTimeout(() => setGoalBanner(null), dur);
       }
       if (next.halftime) {
         matchSecRef.current = 45 * 60;
         syncClockDom(45 * 60);
         setPlaying(false);
       } else if (next.finished) {
-        matchSecRef.current = 90 * 60;
-        syncClockDom(90 * 60);
+        matchSecRef.current = next.minute * 60;
+        syncClockDom(next.minute * 60);
         setPlaying(false);
       }
     } finally {
@@ -174,9 +194,9 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         if (isLive) {
           const curMin = st.minute || 0;
           const leadMins = speedRef.current >= 32 ? 2 : 1;
-          const maxAhead = Math.min(5400, (curMin + leadMins) * 60 + 8);
+          const maxAhead = Math.min((st.extra_time ? 120 : 90) * 60, (curMin + leadMins) * 60 + 8);
           matchSecRef.current = Math.min(maxAhead, matchSecRef.current + matchDtSec);
-          const desiredMin = Math.min(90, Math.floor(matchSecRef.current / 60));
+          const desiredMin = Math.min(st.extra_time ? 120 : 90, Math.floor(matchSecRef.current / 60));
           if (desiredMin > curMin && !steppingRef.current) {
             // Clamp strictly at halftime (45') so 32x/64x still pauses cleanly for team talks & subs
             const delta =
@@ -228,11 +248,13 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
   const handleSkipToEnd = async () => {
     setPlaying(false);
+    setGoalBanner(null);
     const fin = await api.matchStep(saveId, matchId, 1, true);
+    shownGoalCountRef.current = Array.isArray(fin.goal_scorers) ? fin.goal_scorers.length : 0;
     setState(fin);
     targetRef.current = fin;
-    matchSecRef.current = 90 * 60;
-    syncClockDom(90 * 60);
+    matchSecRef.current = fin.minute * 60;
+    syncClockDom(fin.minute * 60);
   };
 
   const handleCommitAndReturn = async () => {
@@ -291,26 +313,43 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const isPossHome = (state.ball?.poss || 'home') === 'home';
 
   const statusTag = state.finished
-    ? '完场'
+    ? state.penalties
+      ? '点球完场'
+      : state.extra_time
+      ? '加时完场'
+      : '完场'
     : state.halftime
     ? '中场休息'
     : state.minute === 0 && !playing
     ? '赛前布阵'
+    : state.extra_time && playing
+    ? '加时赛进行中'
+    : state.extra_time
+    ? '加时赛已暂停'
     : playing
     ? '比赛进行中'
     : '已暂停';
+  const matchSeason = Number(preview?.match?.season || String(state.match_date || '2025').slice(0, 4));
+  const isSecondLeg = state.leg === 2 || preview?.match?.leg === 2;
 
   return (
     <div className="space-y-4">
       {/* Sleek TV Broadcast Scorebug Header */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
         {/* Top Meta Strip */}
-        <div className="px-4 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/80 flex items-center gap-1.5 shrink-0">
-              <Trophy className="w-3 h-3" /> {compLabel(state.competition, myLeague)}
+        <div className="px-3.5 sm:px-4 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/80 flex items-center gap-1 shrink-0 text-[11px] sm:text-xs">
+              <Trophy className="w-3 h-3" /> {compLabel(state.competition, myLeague, matchSeason)}
             </span>
-            <span className="text-slate-400 font-medium tabular-nums truncate">{state.match_date}</span>
+            {(state.round_label || preview?.match?.round_label) && (
+              <span className="hidden md:inline text-slate-500 font-medium truncate">
+                {state.round_label || preview?.match?.round_label}
+              </span>
+            )}
+            <span className="text-slate-500 font-medium tabular-nums truncate text-[11px] sm:text-xs">
+              {fmtMatchDateTime(state.match_date, state.kickoff_time || preview?.match?.kickoff_time, false)}
+            </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -330,7 +369,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
               {playing && !state.finished && !state.halftime && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               )}
-              <span ref={clockSpanRef}>{state.finished ? '90:00' : state.halftime ? '45:00' : formatMatchClock(matchSecRef.current)}</span>
+              <span ref={clockSpanRef}>{state.finished ? formatMatchClock(state.minute * 60) : state.halftime ? '45:00' : formatMatchClock(matchSecRef.current)}</span>
             </div>
           </div>
         </div>
@@ -367,11 +406,23 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 <span className="text-slate-600 font-bold text-lg leading-none">:</span>
                 <span className="text-2xl sm:text-3xl font-black leading-none tracking-tight">{state.away.goals}</span>
               </div>
-              {state.penalties && (
-                <span className="mt-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
-                  点球 {state.penalties.home} - {state.penalties.away}
-                </span>
-              )}
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                {isSecondLeg && state.aggregate && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold tabular-nums">
+                    总比分 {state.aggregate.home} - {state.aggregate.away}
+                  </span>
+                )}
+                {state.extra_time && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                    加时赛
+                  </span>
+                )}
+                {state.penalties && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold tabular-nums">
+                    点球 {state.penalties.home} - {state.penalties.away}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Away Team */}
@@ -554,26 +605,36 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 className="w-full h-auto block"
               />
               {goalBanner && (
-                <div className="absolute inset-x-4 top-3.5 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 px-4 py-2.5 rounded-xl shadow-lg border-2 border-white/90 text-center font-black text-xs sm:text-sm flex items-center justify-center gap-2">
-                  <Sparkles className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{goalBanner}</span>
+                <div className="absolute inset-x-2 sm:inset-x-4 top-2 sm:top-3 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl shadow-lg border-2 border-white/90 text-center pointer-events-none">
+                  <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 font-black text-[11px] sm:text-sm leading-snug">
+                    <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span>进球！{goalBanner.minute}' {goalBanner.scorer}</span>
+                    <span className="px-1.5 py-0.2 rounded bg-slate-950 text-amber-300 text-[10px] sm:text-xs font-extrabold tabular-nums">
+                      {goalBanner.scoreLine}
+                    </span>
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-bold text-slate-800 leading-tight mt-0.5 break-words">
+                    {goalBanner.club} 破门{goalBanner.assister ? ` · ${goalBanner.assister} 助攻` : ''}
+                  </div>
                 </div>
               )}
             </div>
 
             {/* Live Event Ticker */}
             <div
-              className={`px-3.5 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition ${
+              className={`px-3 sm:px-3.5 py-2 rounded-xl border text-[11px] sm:text-xs font-medium flex items-start sm:items-center justify-between gap-2 transition ${
                 state.last_event_type === 'goal'
                   ? 'bg-amber-50 border-amber-200 text-amber-950 font-bold'
                   : state.last_event_type === 'red' || state.last_event_type === 'yellow'
                   ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : state.last_event_type === 'extra_time' || state.last_event_type === 'et_halftime'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900 font-bold'
                   : 'bg-slate-50/90 border-slate-200/70 text-slate-700'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <Radio className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span className="truncate">{state.last_event_text}</span>
+              <div className="flex items-start sm:items-center gap-2 min-w-0">
+                <Radio className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="leading-snug break-words">{state.last_event_text}</span>
               </div>
               <span className="font-mono text-[11px] font-bold text-slate-400 shrink-0 tabular-nums">
                 {state.minute}'
