@@ -63,6 +63,7 @@ def main():
     out["2010"] = {
         "UCL": {
             "g": ["2010-09-15", "2010-09-29", "2010-10-20", "2010-11-03", "2010-11-24", "2010-12-08"],
+            "r16": "2011-02-23",
             "ko": {"7": "2011-04-06", "8": "2011-04-27", "9": "2011-05-28"},
         },
         "UEL": {
@@ -83,17 +84,24 @@ def main():
             if any(c[0].startswith(f"{yr}-{mm:02d}") for mm in (9, 10, 11, 12))
         ]
         ucl_g = [pick_wed(c) for c in aut[:6]]
+        feb_mar = [
+            c for c in cl_clusters
+            if any(c[0].startswith(f"{yr + 1}-{mm:02d}") for mm in (2, 3))
+        ]
         spring = [
             c for c in cl_clusters
             if any(c[0].startswith(f"{yr + 1}-{mm:02d}") for mm in (3, 4, 5, 6))
         ]
         if yr == 2019:
             # 2019/20 original UEFA calendar before Aug 2020 COVID bubble so season finishes cleanly in May
+            ucl_r16 = "2020-02-26"
             ucl_ko = {"7": "2020-04-08", "8": "2020-04-29", "9": "2020-05-30"}
         else:
             final_d = spring[-1][-1]
             sf_d = pick_wed(spring[-3])
             qf_d = pick_wed(spring[-5])
+            r16_candidates = [c for c in feb_mar if pick_wed(c) < qf_d]
+            ucl_r16 = pick_wed(r16_candidates[min(1, len(r16_candidates) - 1)]) if r16_candidates else add_days(qf_d, -42)
             ucl_ko = {"7": qf_d, "8": sf_d, "9": final_d}
 
         # UEL from real el.txt when available (2020-2024), else exact UEFA Thursday (+1 day from UCL Wed)
@@ -141,7 +149,7 @@ def main():
             uecl_ko = {"7": uel_ko["7"], "8": uel_ko["8"], "9": add_days(ucl_ko["9"], -3)}
 
         out[str(yr)] = {
-            "UCL": {"g": ucl_g, "ko": ucl_ko},
+            "UCL": {"g": ucl_g, "r16": ucl_r16, "ko": ucl_ko},
             "UEL": {"g": uel_g, "ko": uel_ko},
             "UECL": {"g": uecl_g, "ko": uecl_ko},
         }
@@ -153,7 +161,7 @@ def main():
     for yr in sorted(out.keys()):
         u = out[yr]["UCL"]
         e = out[yr]["UEL"]
-        print(f"  {yr}: UCL MD={u['g']} | QF={u['ko']['7']} SF={u['ko']['8']} F={u['ko']['9']} | UEL F={e['ko']['9']}")
+        print(f"  {yr}: UCL MD={u['g']} | R16={u['r16']} QF={u['ko']['7']} SF={u['ko']['8']} F={u['ko']['9']} | UEL F={e['ko']['9']}")
 
 
 if __name__ == "__main__":

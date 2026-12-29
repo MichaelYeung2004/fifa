@@ -57,22 +57,43 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
 
   const totalTeams = data.standings.length;
   const isTopTier = ['GB1', 'ES1', 'IT1', 'L1', 'FR1'].includes(data.selected_league);
-  const promoSpots: number = isTopTier ? 0 : (data.promo_spots ?? 3);
-  const relSpots: number = data.rel_spots ?? 3;
-  const promoEligibleIds = new Set(
-    isTopTier
-      ? []
-      : data.standings.filter((r: any) => !r.is_reserve_team).slice(0, promoSpots).map((r: any) => r.club_id)
+  const zones = data.zones || {
+    ucl: ['GB1', 'ES1'].includes(data.selected_league) ? 4 : 3,
+    uel: 2,
+    uecl: data.season >= 2021 ? 1 : 0,
+    promo_direct: isTopTier ? 0 : 2,
+    promo_playoff_range: isTopTier ? null : [3, 6],
+    promo_playoff_label: isTopTier ? '' : '3-6名升级附加赛',
+    rel_direct: 3,
+    rel_playoff: 0,
+    rel_playoff_label: '',
+    promo_label: isTopTier ? '' : `前2名直升${LEAGUE_ZH[data.upper_league] || '上级'}`,
+    rel_label: `后3名直降${LEAGUE_ZH[data.lower_league] || '下级'}`,
+  };
+  const nonReserveRows = data.standings.filter((r: any) => !r.is_reserve_team);
+  const promoDirectIds = new Set(
+    isTopTier ? [] : nonReserveRows.slice(0, zones.promo_direct || 0).map((r: any) => r.club_id)
   );
-  const uclCut = ['GB1', 'ES1'].includes(data.selected_league) ? 4 : ['IT1', 'L1'].includes(data.selected_league) ? 3 : 2;
-  const uelCut = uclCut + (data.selected_league === 'FR1' ? 4 : 3);
-  const ueclCut = uelCut + (data.selected_league === 'FR1' ? 4 : 3);
+  const promoPlayoffIds = new Set(
+    isTopTier || !zones.promo_playoff_range
+      ? []
+      : nonReserveRows
+          .slice(zones.promo_playoff_range[0] - 1, zones.promo_playoff_range[1])
+          .map((r: any) => r.club_id)
+  );
+  const uclCut = zones.ucl || 0;
+  const uelCut = uclCut + (zones.uel || 0);
+  const ueclCut = uelCut + (zones.uecl || 0);
+  const relDirectStart = totalTeams - (zones.rel_direct || 0) + 1;
+  const relPlayoffStart = relDirectStart - (zones.rel_playoff || 0);
   const latestPyrMoves = (data.pyramid_history || [])
     .filter((h: any) => (h.moves || []).some((m: any) => m.upper === data.selected_league || m.lower === data.selected_league))
     .slice(-1)[0];
 
   const isEuroTab = tab === 'UCL' || tab === 'UEL' || tab === 'UECL';
   const euroObj = isEuroTab ? data.euro?.[tab] : null;
+  const euroGroupKeys = euroObj ? Object.keys(euroObj.groups || {}).filter((k) => (euroObj.groups[k] || []).length > 0) : [];
+  const isEightGroupEuro = euroGroupKeys.length > 4;
 
   return (
     <div className="space-y-4">
@@ -86,7 +107,7 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
             ...(data.lcup_name ? [{ id: 'lcup', label: data.lcup_name, dot: '' }] : []),
             { id: 'UCL', label: '欧冠', dot: 'bg-indigo-600' },
             { id: 'UEL', label: '欧联杯', dot: 'bg-amber-500' },
-            { id: 'UECL', label: '欧协联', dot: 'bg-emerald-600' },
+            ...(data.has_uecl ? [{ id: 'UECL', label: '欧协联', dot: 'bg-emerald-600' }] : []),
           ].map((t) => (
             <button
               key={t.id}
@@ -137,16 +158,29 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                 <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
                   {isTopTier ? (
                     <>
-                      <span className="flex items-center gap-1 text-indigo-700"><i className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> 欧冠</span>
+                      <span className="flex items-center gap-1 text-indigo-700"><i className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> 欧冠(前{zones.ucl})</span>
                       <span className="flex items-center gap-1 text-amber-700"><i className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> 欧联</span>
-                      <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 欧协</span>
-                      <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> 后{relSpots}名降入{LEAGUE_ZH[data.lower_league] || '次级'}</span>
+                      {zones.uecl > 0 && (
+                        <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 欧协</span>
+                      )}
+                      {zones.rel_playoff > 0 && (
+                        <span className="flex items-center gap-1 text-orange-600"><i className="w-2 h-2 rounded-full bg-orange-400 inline-block" /> {zones.rel_playoff_label}</span>
+                      )}
+                      <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> {zones.rel_label}</span>
                     </>
                   ) : (
                     <>
-                      <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 前{promoSpots}名升入{LEAGUE_ZH[data.upper_league] || '上级'}</span>
-                      {relSpots > 0 && (
-                        <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> 后{relSpots}名降入{LEAGUE_ZH[data.lower_league] || '下级'}</span>
+                      {zones.promo_direct > 0 && (
+                        <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> {zones.promo_label}</span>
+                      )}
+                      {zones.promo_playoff_range && (
+                        <span className="flex items-center gap-1 text-sky-700"><i className="w-2 h-2 rounded-full bg-sky-500 inline-block" /> {zones.promo_playoff_label}</span>
+                      )}
+                      {zones.rel_playoff > 0 && (
+                        <span className="flex items-center gap-1 text-orange-600"><i className="w-2 h-2 rounded-full bg-orange-400 inline-block" /> {zones.rel_playoff_label}</span>
+                      )}
+                      {zones.rel_direct > 0 && (
+                        <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> {zones.rel_label}</span>
                       )}
                     </>
                   )}
@@ -175,12 +209,17 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                       if (isTopTier) {
                         if (r.rank <= uclCut) rankCls = 'bg-indigo-100 text-indigo-800';
                         else if (r.rank <= uelCut) rankCls = 'bg-amber-100 text-amber-800';
-                        else if (r.rank <= ueclCut) rankCls = 'bg-emerald-100 text-emerald-800';
-                        else if (r.rank > totalTeams - relSpots) rankCls = 'bg-rose-100 text-rose-700';
-                      } else if (promoEligibleIds.has(r.club_id)) {
+                        else if (zones.uecl > 0 && r.rank <= ueclCut) rankCls = 'bg-emerald-100 text-emerald-800';
+                        else if (r.rank >= relDirectStart) rankCls = 'bg-rose-100 text-rose-700';
+                        else if (zones.rel_playoff > 0 && r.rank >= relPlayoffStart) rankCls = 'bg-orange-100 text-orange-700';
+                      } else if (promoDirectIds.has(r.club_id)) {
                         rankCls = 'bg-emerald-100 text-emerald-800';
-                      } else if (relSpots > 0 && r.rank > totalTeams - relSpots) {
+                      } else if (promoPlayoffIds.has(r.club_id)) {
+                        rankCls = 'bg-sky-100 text-sky-800';
+                      } else if (zones.rel_direct > 0 && r.rank >= relDirectStart) {
                         rankCls = 'bg-rose-100 text-rose-700';
+                      } else if (zones.rel_playoff > 0 && r.rank >= relPlayoffStart) {
+                        rankCls = 'bg-orange-100 text-orange-700';
                       }
                       return (
                         <tr key={r.club_id} className={isMe ? 'bg-emerald-50/80 font-bold' : 'hover:bg-slate-50'}>
@@ -232,13 +271,20 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                   {(latestPyrMoves.moves || [])
                     .filter((m: any) => m.upper === data.selected_league || m.lower === data.selected_league)
                     .map((m: any, idx: number) => (
-                      <div key={idx} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                        <span className="text-emerald-700 font-medium">
-                          ↑ 升入{LEAGUE_ZH[m.upper]}（来自{LEAGUE_ZH[m.lower]}）：{(m.promoted || []).map((c: any) => c.name).join('、') || '无'}
-                        </span>
-                        <span className="text-rose-600 font-medium">
-                          ↓ 降入{LEAGUE_ZH[m.lower]}（来自{LEAGUE_ZH[m.upper]}）：{(m.relegated || []).map((c: any) => c.name).join('、') || '无'}
-                        </span>
+                      <div key={idx} className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="text-emerald-700 font-medium">
+                            ↑ 升入{LEAGUE_ZH[m.upper]}（来自{LEAGUE_ZH[m.lower]}）：{(m.promoted || []).map((c: any) => c.name).join('、') || '无'}
+                          </span>
+                          <span className="text-rose-600 font-medium">
+                            ↓ 降入{LEAGUE_ZH[m.lower]}（来自{LEAGUE_ZH[m.upper]}）：{(m.relegated || []).map((c: any) => c.name).join('、') || '无'}
+                          </span>
+                        </div>
+                        {(m.playoffs || []).length > 0 && (
+                          <div className="text-[10px] text-sky-700 font-medium">
+                            ★ 附加赛结果：{(m.playoffs || []).join('；')}
+                          </div>
+                        )}
                       </div>
                     ))}
                 </div>
@@ -284,12 +330,16 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
             <span className={`w-2.5 h-8 rounded-full shrink-0 ${EURO_INFO[tab].dot}`} />
             <div>
               <h3 className="text-sm font-bold text-slate-900">{EURO_INFO[tab].title}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">{EURO_INFO[tab].subtitle}</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isEightGroupEuro
+                  ? '32强 · 8组双循环6轮 · 每组前2晋级16强 · 冠军奖金 €115M'
+                  : EURO_INFO[tab].subtitle}
+              </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {['A', 'B', 'C', 'D'].map((gName) => {
+            {euroGroupKeys.map((gName) => {
               const rows = euroObj.groups?.[gName] || [];
               return (
                 <div key={gName} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -345,11 +395,11 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
               <Trophy className="w-4 h-4 text-slate-700" />
-              淘汰赛对阵（8强 / 半决赛 / 决赛）
+              {isEightGroupEuro ? '淘汰赛对阵（16强 / 8强 / 半决赛 / 决赛）' : '淘汰赛对阵（8强 / 半决赛 / 决赛）'}
             </h4>
             {euroObj.knockout_matches?.length === 0 ? (
               <div className="py-7 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-100">
-                小组赛 6 轮结束后自动生成 1/4 决赛对阵
+                {isEightGroupEuro ? '小组赛 6 轮结束后自动生成 1/8 决赛（16强）对阵' : '小组赛 6 轮结束后自动生成 1/4 决赛对阵'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

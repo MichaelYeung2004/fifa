@@ -437,6 +437,173 @@ function computeLowerTierStandings(save: any, lgCode: string, season: number, fo
   return rows;
 }
 
+const EURO_NON_BIG5_LEAGUES = ['PO1', 'NL1', 'SC1', 'TR1', 'BE1', 'A1', 'UKR1', 'C1', 'GR1', 'DK1', 'KR1', 'TS1'];
+
+function getEuroSlots(lg: string, season: number): { ucl: number; uel: number; uecl: number } {
+  const hasUecl = season >= 2021;
+  if (lg === 'GB1' || lg === 'ES1') return { ucl: 4, uel: 2, uecl: hasUecl ? 1 : 0 };
+  if (lg === 'L1') return { ucl: season >= 2012 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
+  if (lg === 'IT1') return { ucl: season >= 2018 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
+  if (lg === 'FR1') return { ucl: season >= 2023 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
+  return { ucl: 0, uel: 0, uecl: 0 };
+}
+
+interface LeagueZoneRule {
+  ucl: number;
+  uel: number;
+  uecl: number;
+  promo_direct: number;
+  promo_playoff_range: [number, number] | null; // inclusive 1-based eligible rank range (e.g. [3, 6])
+  promo_playoff_label: string;
+  rel_direct: number;
+  rel_playoff: number; // number of teams above rel_direct entering relegation playoff (e.g. 1 for L1 16th, 2 for IT2 playout)
+  rel_playoff_label: string;
+  promo_label: string;
+  rel_label: string;
+}
+
+function getLeagueZones(lg: string, season: number, totalTeams: number): LeagueZoneRule {
+  const es = getEuroSlots(lg, season);
+  const pyr = getPyramidForLeague(lg);
+  const upperName = pyr && pyr.tierIdx > 0 ? pyr.cfg.tiers[pyr.tierIdx - 1] : '';
+  const lowerName = pyr ? (pyr.tierIdx < 3 ? pyr.cfg.tiers[pyr.tierIdx + 1] : pyr.cfg.poolCode) : '';
+  const lgZhMap: Record<string, string> = {
+    GB1: '英超', GB2: '英冠', GB3: '英甲', GB4: '英乙', GB5: '全国联赛',
+    ES1: '西甲', ES2: '西乙', ES3: '西协甲', ES4: '西协乙', ES5: '低级别联赛',
+    IT1: '意甲', IT2: '意乙', IT3: '意丙', IT4: '意丁', IT5: '地区联赛',
+    L1: '德甲', L2: '德乙', L3: '德丙', L4: '地区联赛', L5: '高级联赛',
+    FR1: '法甲', FR2: '法乙', FR3: '法丙', FR4: '法丁', FR5: '低级别联赛',
+  };
+  const upZ = lgZhMap[upperName] || '上级';
+  const dnZ = lgZhMap[lowerName] || '下级';
+
+  const base: LeagueZoneRule = {
+    ucl: es.ucl, uel: es.uel, uecl: es.uecl,
+    promo_direct: 0, promo_playoff_range: null, promo_playoff_label: '',
+    rel_direct: 3, rel_playoff: 0, rel_playoff_label: '',
+    promo_label: '', rel_label: `后3名直降${dnZ}`,
+  };
+
+  if (lg === 'GB1') return { ...base, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+  if (lg === 'GB2') return { ...base, promo_direct: 2, promo_playoff_range: [3, 6], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-6名升级附加赛`, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+  if (lg === 'GB3') return { ...base, promo_direct: 2, promo_playoff_range: [3, 6], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-6名升级附加赛`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+  if (lg === 'GB4') return { ...base, promo_direct: 3, promo_playoff_range: [4, 7], promo_label: `前3名直升${upZ}`, promo_playoff_label: `4-7名升级附加赛`, rel_direct: 2, rel_label: `后2名降${dnZ}` };
+
+  if (lg === 'ES1') return { ...base, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+  if (lg === 'ES2') return { ...base, promo_direct: 2, promo_playoff_range: [3, 6], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-6名升级附加赛`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+  if (lg === 'ES3') return { ...base, promo_direct: 2, promo_playoff_range: [3, 6], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-6名附加赛(2席)`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+  if (lg === 'ES4') return { ...base, promo_direct: 2, promo_playoff_range: [3, 6], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-6名附加赛(2席)`, rel_direct: 2, rel_label: `后2名降${dnZ}` };
+
+  if (lg === 'IT1') return { ...base, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+  if (lg === 'IT2') return { ...base, promo_direct: 2, promo_playoff_range: [3, 8], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-8名升级附加赛`, rel_direct: 3, rel_playoff: 2, rel_playoff_label: `第${Math.max(1, totalTeams - 4)}-${Math.max(1, totalTeams - 3)}名保级附加赛`, rel_label: `后3名直降${dnZ}` };
+  if (lg === 'IT3') return { ...base, promo_direct: 3, promo_playoff_range: [4, 7], promo_label: `前3名直升${upZ}`, promo_playoff_label: `4-7名升级附加赛`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+  if (lg === 'IT4') return { ...base, promo_direct: 4, promo_label: `前4名直升${upZ}`, rel_direct: 2, rel_label: `后2名降${dnZ}` };
+
+  if (lg === 'L1') return { ...base, rel_direct: 2, rel_playoff: 1, rel_playoff_label: `第${Math.max(1, totalTeams - 2)}名升降级附加赛`, rel_label: `后2名直降${dnZ}` };
+  if (lg === 'L2') return { ...base, promo_direct: 2, promo_playoff_range: [3, 3], promo_label: `前2名直升${upZ}`, promo_playoff_label: `第3名升级附加赛`, rel_direct: 2, rel_playoff: 1, rel_playoff_label: `第${Math.max(1, totalTeams - 2)}名保级附加赛`, rel_label: `后2名直降${dnZ}` };
+  if (lg === 'L3') return { ...base, promo_direct: 2, promo_playoff_range: [3, 3], promo_label: `前2名直升${upZ}`, promo_playoff_label: `第3名升级附加赛`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+  if (lg === 'L4') return { ...base, promo_direct: 4, promo_label: `前4名直升${upZ}`, rel_direct: 2, rel_label: `后2名降${dnZ}` };
+
+  if (lg === 'FR1') {
+    if (season <= 2015) return { ...base, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+    if (season === 2022) return { ...base, rel_direct: 4, rel_label: `后4名直降${dnZ}(缩军至18队)` };
+    return { ...base, rel_direct: 2, rel_playoff: 1, rel_playoff_label: `第${Math.max(1, totalTeams - 2)}名升降级附加赛`, rel_label: `后2名直降${dnZ}` };
+  }
+  if (lg === 'FR2') {
+    if (season <= 2015) return { ...base, promo_direct: 3, promo_label: `前3名直升${upZ}`, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+    if (season === 2022) return { ...base, promo_direct: 2, promo_label: `前2名直升${upZ}`, rel_direct: 4, rel_label: `后4名直降${dnZ}` };
+    if (season === 2023) return { ...base, promo_direct: 2, promo_playoff_range: [3, 5], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-5名升级附加赛`, rel_direct: 4, rel_label: `后4名直降${dnZ}(缩军至18队)` };
+    return { ...base, promo_direct: 2, promo_playoff_range: [3, 5], promo_label: `前2名直升${upZ}`, promo_playoff_label: `3-5名升级附加赛`, rel_direct: 2, rel_playoff: 1, rel_playoff_label: `第${Math.max(1, totalTeams - 2)}名保级附加赛`, rel_label: `后2名直降${dnZ}` };
+  }
+  if (lg === 'FR3') {
+    const noPo = season === 2022 || season === 2023 || season <= 2015;
+    return { ...base, promo_direct: noPo ? (season <= 2015 ? 3 : 2) : 2, promo_playoff_range: noPo ? null : [3, 3], promo_label: `前${noPo && season <= 2015 ? 3 : 2}名直升${upZ}`, promo_playoff_label: noPo ? '' : `第3名升级附加赛`, rel_direct: 3, rel_label: `后3名直降${dnZ}` };
+  }
+  if (lg === 'FR4') return { ...base, promo_direct: 3, promo_label: `前3名直升${upZ}`, rel_direct: 2, rel_label: `后2名降${dnZ}` };
+  return base;
+}
+
+function getClubMatchStrength(save: any, cid: number): number {
+  const c = save.clubs?.[String(cid)];
+  const ovrs = (save.players || [])
+    .filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth)
+    .map((p: any) => Number(p.ovr || 62))
+    .sort((a: number, b: number) => b - a)
+    .slice(0, 14);
+  const sq = ovrs.length >= 8 ? ovrs.reduce((s: number, v: number) => s + v, 0) / ovrs.length : (c?.reputation || 64);
+  return sq * 0.65 + (c?.reputation || 64) * 0.35;
+}
+
+function simKnockoutTie(save: any, aId: number, bId: number, twoLegged = false): { winner: number; loser: number; scoreText: string } {
+  const sa = getClubMatchStrength(save, aId);
+  const sb = getClubMatchStrength(save, bId);
+  const sampleG = (lam: number) => {
+    const L = Math.exp(-Math.max(0.25, Math.min(3.5, lam)));
+    let k = 0; let p = 1;
+    do { k++; p *= Math.random(); } while (p > L && k < 7);
+    return k - 1;
+  };
+  const diff = (sa - sb) / 13;
+  let ga = sampleG(1.32 + diff * 0.45);
+  let gb = sampleG(1.22 - diff * 0.42);
+  if (twoLegged) {
+    ga += sampleG(1.22 + diff * 0.42);
+    gb += sampleG(1.32 - diff * 0.45);
+  }
+  let winner = aId;
+  let pen = '';
+  if (ga > gb) winner = aId;
+  else if (gb > ga) winner = bId;
+  else {
+    // Extra time / penalties slight edge to stronger side
+    const pWinA = Math.max(0.32, Math.min(0.68, 0.5 + diff * 0.14));
+    winner = Math.random() < pWinA ? aId : bId;
+    pen = ' (点球)';
+  }
+  const loser = winner === aId ? bId : aId;
+  const aName = save.clubs?.[String(aId)]?.name || `Club ${aId}`;
+  const bName = save.clubs?.[String(bId)]?.name || `Club ${bId}`;
+  const prefix = twoLegged ? '总比分 ' : '';
+  return { winner, loser, scoreText: `${aName} ${prefix}${ga}-${gb}${pen} ${bName}` };
+}
+
+function pickNonBig5EuroClubs(clubs: Record<string, any>, players: any[], used: Set<number>, count: number, maxPerLg = 2): number[] {
+  if (count <= 0) return [];
+  const pCnt = new Map<number, number>();
+  const ovrSum = new Map<number, number[]>();
+  for (const p of players || []) {
+    if (!p.retired && !p.is_youth && p.club_id > 0) {
+      pCnt.set(p.club_id, (pCnt.get(p.club_id) || 0) + 1);
+      let arr = ovrSum.get(p.club_id);
+      if (!arr) { arr = []; ovrSum.set(p.club_id, arr); }
+      arr.push(Number(p.ovr || 65));
+    }
+  }
+  const cands = (Object.values(clubs) as any[])
+    .filter((c) => c.club_id > 0 && !used.has(c.club_id) && EURO_NON_BIG5_LEAGUES.includes(c.league_code) && (pCnt.get(c.club_id) || 0) >= 15)
+    .map((c) => {
+      const ovs = (ovrSum.get(c.club_id) || []).sort((a, b) => b - a).slice(0, 14);
+      const topOvr = ovs.length ? ovs.reduce((s, v) => s + v, 0) / ovs.length : 68;
+      const giantBoost = EURO_NON_BIG5_GIANTS.has(String(c.club_id)) ? 8 : 0;
+      return { id: c.club_id, lg: c.league_code, score: (c.reputation || 68) * 0.55 + topOvr * 0.45 + giantBoost };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const picked: number[] = [];
+  const byLg = new Map<string, number>();
+  for (const cap of [maxPerLg, maxPerLg + 1, maxPerLg + 2]) {
+    for (const c of cands) {
+      if (picked.length >= count) break;
+      if (used.has(c.id)) continue;
+      if ((byLg.get(c.lg) || 0) >= cap) continue;
+      picked.push(c.id);
+      used.add(c.id);
+      byLg.set(c.lg, (byLg.get(c.lg) || 0) + 1);
+    }
+  }
+  return picked;
+}
+
 function calcBalancedSwap(curSize: number, targetSize: number, baseSlots: number, maxDown: number, maxUp: number): { down: number; up: number } {
   const delta = curSize - targetSize; // need down - up === delta
   let down = baseSlots;
@@ -1752,20 +1919,61 @@ const CUP_NAMES: Record<string, string> = {
   FR4: '法国杯',
 };
 
-const LCUP_CONFIG: Record<string, { name: string; teams: number; dates: (s: number) => Record<number, string> }> = {
-  GB1: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
-  GB2: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
-  GB3: { name: '英格兰联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-09-24`, 2: `${s}-11-01`, 3: `${s + 1}-01-14`, 4: `${s + 1}-02-26` }) },
-  FR1: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
-  FR2: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
-  FR3: { name: '法国联赛杯', teams: 16, dates: (s) => ({ 1: `${s}-10-29`, 2: `${s}-12-18`, 3: `${s + 1}-01-22`, 4: `${s + 1}-03-30` }) },
-  ES1: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
-  ES2: { name: '西班牙超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-08`, 4: `${s + 1}-01-12` }) },
-  IT1: { name: '意大利超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-03`, 4: `${s + 1}-01-06` }) },
-  IT2: { name: '意大利超级杯', teams: 4, dates: (s) => ({ 3: `${s + 1}-01-03`, 4: `${s + 1}-01-06` }) },
-  L1: { name: '德国超级杯', teams: 2, dates: (s) => ({ 4: `${s}-08-10` }) },
-  L2: { name: '德国超级杯', teams: 2, dates: (s) => ({ 4: `${s}-08-10` }) },
-};
+function getMainCupDates(lg: string, season: number): Record<number, string> {
+  const pref = lg.slice(0, 2);
+  if (pref === 'GB') return { 1: `${season + 1}-01-25`, 2: `${season + 1}-03-08`, 3: `${season + 1}-04-19`, 4: `${season + 1}-05-17` };
+  if (pref === 'ES') return { 1: `${season + 1}-01-15`, 2: `${season + 1}-02-05`, 3: `${season + 1}-02-26`, 4: `${season + 1}-04-26` };
+  if (pref === 'IT') return { 1: `${season + 1}-01-15`, 2: `${season + 1}-02-05`, 3: `${season + 1}-04-02`, 4: `${season + 1}-05-14` };
+  if (lg.startsWith('L')) return { 1: `${season}-12-04`, 2: `${season + 1}-02-05`, 3: `${season + 1}-04-02`, 4: `${season + 1}-05-24` };
+  if (pref === 'FR') return { 1: `${season + 1}-02-05`, 2: `${season + 1}-03-05`, 3: `${season + 1}-04-02`, 4: `${season + 1}-05-24` };
+  return { 1: `${season + 1}-01-18`, 2: `${season + 1}-03-01`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
+}
+
+function getSecondaryCupConfig(lg: string, season: number): { name: string; teams: number; dates: Record<number, string> } | null {
+  if (lg === 'GB1' || lg === 'GB2' || lg === 'GB3') {
+    return { name: '英格兰联赛杯', teams: 16, dates: { 1: `${season}-09-24`, 2: `${season}-12-18`, 3: `${season + 1}-01-14`, 4: `${season + 1}-02-26` } };
+  }
+  if (lg === 'FR1' || lg === 'FR2' || lg === 'FR3') {
+    // Real football history: Coupe de la Ligue was abolished after 2019/20! Replaced by Trophée des Champions (Super Cup) from 2020/21 onward.
+    if (season <= 2019) {
+      return { name: '法国联赛杯', teams: 16, dates: { 1: `${season}-10-29`, 2: `${season}-12-18`, 3: `${season + 1}-01-22`, 4: `${season + 1}-03-30` } };
+    }
+    return { name: '法国超级杯', teams: 2, dates: { 4: `${season}-08-03` } };
+  }
+  if (lg === 'ES1' || lg === 'ES2') {
+    // Supercopa de España: 2-team format through 2018/19, 4-team winter format from 2019/20!
+    if (season <= 2018) return { name: '西班牙超级杯', teams: 2, dates: { 4: `${season}-08-14` } };
+    return { name: '西班牙超级杯', teams: 4, dates: { 3: `${season + 1}-01-08`, 4: `${season + 1}-01-12` } };
+  }
+  if (lg === 'IT1' || lg === 'IT2') {
+    // Supercoppa Italiana: 2-team format through 2022/23, 4-team format from 2023/24!
+    if (season <= 2022) return { name: '意大利超级杯', teams: 2, dates: { 4: `${season}-08-14` } };
+    return { name: '意大利超级杯', teams: 4, dates: { 3: `${season + 1}-01-03`, 4: `${season + 1}-01-06` } };
+  }
+  if (lg === 'L1' || lg === 'L2') {
+    return { name: '德国超级杯', teams: 2, dates: { 4: `${season}-08-12` } };
+  }
+  return null;
+}
+
+function buildMainCupPool(clubs: Record<string, any>, myClubId: number, myLg: string): number[] {
+  const pyr = getPyramidForLeague(myLg);
+  const t1 = pyr ? pyr.cfg.tiers[0] : myLg;
+  const t2 = pyr ? pyr.cfg.tiers[1] : '';
+  const t3 = pyr ? pyr.cfg.tiers[2] : '';
+  const t1Clubs = (Object.values(clubs) as any[]).filter((c) => c.league_code === t1).sort((a, b) => b.reputation - a.reputation);
+  const t2Clubs = t2 ? (Object.values(clubs) as any[]).filter((c) => c.league_code === t2).sort((a, b) => b.reputation - a.reputation) : [];
+  const t3Clubs = t3 ? (Object.values(clubs) as any[]).filter((c) => c.league_code === t3).sort((a, b) => b.reputation - a.reputation) : [];
+  // Realistic domestic cup mix: ~11 top-flight clubs + ~4 Tier-2 clubs + ~1 Tier-3 giant-killer (always includes player's club!)
+  const pool: number[] = [];
+  const add = (id: number) => { if (!pool.includes(id) && pool.length < 16) pool.push(id); };
+  add(myClubId);
+  shuffle(t1Clubs.slice(0, 14)).slice(0, 11).forEach((c) => add(c.club_id));
+  shuffle(t2Clubs.slice(0, 12)).slice(0, 4).forEach((c) => add(c.club_id));
+  shuffle(t3Clubs.slice(0, 8)).slice(0, 1).forEach((c) => add(c.club_id));
+  for (const c of [...t1Clubs, ...t2Clubs, ...t3Clubs]) add(c.club_id);
+  return pool.slice(0, 16);
+}
 
 function domesticPairLeagues(lg: string): string[] {
   const pyr = getPyramidForLeague(lg);
@@ -1840,30 +2048,59 @@ function generateBerger(clubIds: number[], season: number, comp: string, nextMid
     arr.splice(1, 0, last);
   }
   const allRounds = [...rounds, ...rounds.map((rd) => rd.map(([a, b]) => [b, a] as [number, number]))];
-  const startDt = new Date(Date.UTC(season, 7, 16));
-  const endDt = new Date(Date.UTC(season + 1, 4, 22));
-  const totalDays = Math.round((endDt.getTime() - startDt.getTime()) / 86400000);
-  const usedWeekend = new Set<string>();
+  const isGerman = comp === 'L1' || comp === 'L2' || comp === 'L3';
+  const isEnglish = comp === 'GB1' || comp === 'GB2' || comp === 'GB3';
+  // Build authentic weekend/holiday slot list respecting German winter break (Dec 21 - Jan 14) & continental Christmas week!
+  const startDt = new Date(Date.UTC(season, 7, isEnglish ? 9 : 16));
+  const endDt = new Date(Date.UTC(season + 1, 4, 23));
+  const candWeekends: string[] = [];
+  for (let t = startDt.getTime(); t <= endDt.getTime(); t += 86400000) {
+    const dt = new Date(t);
+    const ds = dt.toISOString().slice(0, 10);
+    const mmdd = ds.slice(5);
+    if (isGerman && (mmdd >= '12-21' || mmdd <= '01-14')) continue;
+    if (!isEnglish && !isGerman && (mmdd >= '12-23' || mmdd <= '01-02')) continue;
+    if (dt.getUTCDay() === 6) candWeekends.push(ds);
+  }
+  // If league has > candWeekends.length rounds (e.g. 46-round Championship), insert authentic Boxing Day + midweek non-UCL slots
+  const roundDates: string[] = [];
+  if (allRounds.length <= candWeekends.length) {
+    for (let i = 0; i < allRounds.length; i++) {
+      const idx = Math.min(candWeekends.length - 1, Math.round((i / Math.max(1, allRounds.length - 1)) * (candWeekends.length - 1)));
+      roundDates.push(candWeekends[idx]);
+    }
+    // Guarantee strictly unique dates if rounding collided
+    const used = new Set<string>();
+    for (let i = 0; i < roundDates.length; i++) {
+      let d = roundDates[i];
+      if (used.has(d)) {
+        const nextFree = candWeekends.find((w) => !used.has(w) && w >= d) || addDays(d, 3);
+        d = nextFree;
+      }
+      used.add(d);
+      roundDates[i] = d;
+    }
+    roundDates.sort();
+  } else {
+    const extraNeeded = allRounds.length - candWeekends.length;
+    const extras: string[] = [];
+    if (isEnglish) extras.push(`${season}-12-26`, `${season + 1}-01-01`);
+    // Fill remaining extras on mid-week Tuesdays evenly spaced (avoiding Sept/Oct UCL weeks where possible)
+    const spacing = Math.max(1, Math.floor(candWeekends.length / Math.max(1, extraNeeded - extras.length + 1)));
+    for (let k = 1; extras.length < extraNeeded && k < candWeekends.length; k += spacing) {
+      const mid = addDays(candWeekends[k], 3); // Tuesday
+      if (!candWeekends.includes(mid) && !extras.includes(mid)) extras.push(mid);
+    }
+    const merged = Array.from(new Set([...candWeekends, ...extras])).sort();
+    while (merged.length < allRounds.length) {
+      const last = merged[merged.length - 1] || `${season + 1}-05-15`;
+      merged.push(addDays(last, 3));
+    }
+    roundDates.push(...merged.slice(0, allRounds.length));
+  }
   const out: any[] = [];
   allRounds.forEach((pairs, idx) => {
-    const frac = idx / Math.max(1, allRounds.length - 1);
-    const rawDt = new Date(startDt.getTime() + Math.round(frac * totalDays) * 86400000);
-    // Snap domestic league Berger rounds to Saturday (UTC day 6) when <= 40 rounds so they don't collide with Tue/Wed/Thu UEFA dates
-    let dt = rawDt;
-    if (allRounds.length <= 40) {
-      let off = 6 - rawDt.getUTCDay();
-      if (off > 3) off -= 7;
-      if (off < -3) off += 7;
-      dt = new Date(rawDt.getTime() + off * 86400000);
-      let guard = 0;
-      while (guard++ < 6) {
-        const s0 = dt.toISOString().slice(0, 10);
-        if (!usedWeekend.has(s0)) break;
-        dt = new Date(dt.getTime() + 7 * 86400000);
-      }
-      usedWeekend.add(dt.toISOString().slice(0, 10));
-    }
-    const ds = dt.toISOString().slice(0, 10);
+    const ds = roundDates[idx] || `${season + 1}-05-18`;
     for (const [h, a] of pairs) {
       out.push({
         match_id: nextMid(),
@@ -1932,19 +2169,22 @@ async function ensureEuroCalendarsLoaded(): Promise<Record<string, any>> {
   }
 }
 
-function getRealEuroDates(season: number, comp: string): { g: string[]; ko: Record<number, string> } {
+function getRealEuroDates(season: number, comp: string): { g: string[]; r16: string; ko: Record<number, string> } {
   const entry = realEuroCalendarsCache?.[String(season)]?.[comp];
   if (entry && Array.isArray(entry.g) && entry.g.length === 6 && entry.ko) {
     return {
       g: entry.g,
+      r16: entry.r16 || addDays(entry.ko['7'] || `${season + 1}-04-06`, -42),
       ko: { 7: entry.ko['7'] || entry.ko[7], 8: entry.ko['8'] || entry.ko[8], 9: entry.ko['9'] || entry.ko[9] },
     };
   }
   const meta = EURO_META[comp] || EURO_META.UCL;
   const dow = comp === 'UCL' ? 3 : 4;
+  const ko = meta.koDates(season);
   return {
     g: meta.groupDates(season).map((d) => snapToMidweek(d, dow)),
-    ko: meta.koDates(season),
+    r16: snapToMidweek(`${season + 1}-02-22`, dow),
+    ko,
   };
 }
 
@@ -2046,35 +2286,40 @@ function deconflictEuroFixtures(fixtures: any[], season: number, minDate?: strin
   return changed;
 }
 
-function generateEuroGroups(clubIds: number[], season: number, comp: string, nextMid: () => number, clubsMap?: Record<string, any>): any[] {
-  const uniqueIds = Array.from(new Set(clubIds)).slice(0, 16);
-  if (uniqueIds.length < 16) return [];
+function generateEuroGroups(clubIds: number[], season: number, comp: string, nextMid: () => number, clubsMap?: Record<string, any>, numGroups = 4): any[] {
+  const gCount = numGroups === 8 ? 8 : 4;
+  const needTeams = gCount * 4;
+  const uniqueIds = Array.from(new Set(clubIds)).slice(0, needTeams);
+  if (uniqueIds.length < needTeams) return [];
   const dates = getRealEuroDates(season, comp).g;
-  const groupNames = ['A', 'B', 'C', 'D'];
+  const groupNames = gCount === 8 ? ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] : ['A', 'B', 'C', 'D'];
 
-  // UEFA-style country-avoidance group draw: no two clubs from the same domestic league in the same group!
-  const groups: number[][] = [[], [], [], []];
+  // UEFA-style country-avoidance group draw: no two clubs from the same domestic league/country in the same group!
+  const groups: number[][] = Array.from({ length: gCount }, () => []);
   if (clubsMap) {
     const byNation = new Map<string, number[]>();
     for (const id of shuffle(uniqueIds)) {
-      const nat = clubsMap[String(id)]?.league_code || `N${id}`;
+      const cl = clubsMap[String(id)];
+      const nat = cl?.league_code || cl?.country || `N${id}`;
       const arr = byNation.get(nat);
       if (arr) arr.push(id);
       else byNation.set(nat, [id]);
     }
     const nations = Array.from(byNation.values()).sort((a, b) => b.length - a.length);
+    const indices = Array.from({ length: gCount }, (_, idx) => idx);
     for (const natClubs of nations) {
-      const gOrder = shuffle([0, 1, 2, 3]).sort((a, b) => groups[a].length - groups[b].length);
+      const gOrder = shuffle(indices).sort((a, b) => groups[a].length - groups[b].length);
       for (let i = 0; i < natClubs.length; i++) {
-        const targetG = gOrder.find((gIdx) => groups[gIdx].length < 4 && !groups[gIdx].some((x) => clubsMap[String(x)]?.league_code === clubsMap[String(natClubs[i])]?.league_code))
+        const curNat = clubsMap[String(natClubs[i])]?.league_code || clubsMap[String(natClubs[i])]?.country;
+        const targetG = gOrder.find((gIdx) => groups[gIdx].length < 4 && !groups[gIdx].some((x) => (clubsMap[String(x)]?.league_code || clubsMap[String(x)]?.country) === curNat))
           ?? gOrder.find((gIdx) => groups[gIdx].length < 4)
-          ?? (i % 4);
+          ?? (i % gCount);
         groups[targetG].push(natClubs[i]);
       }
     }
   } else {
     const pool = shuffle(uniqueIds);
-    for (let g = 0; g < 4; g++) groups[g] = pool.slice(g * 4, g * 4 + 4);
+    for (let g = 0; g < gCount; g++) groups[g] = pool.slice(g * 4, g * 4 + 4);
   }
 
   // 4-team double round-robin pairings for 6 matchdays
@@ -2087,7 +2332,7 @@ function generateEuroGroups(clubIds: number[], season: number, comp: string, nex
     [[3, 0], [2, 1]],
   ];
   const out: any[] = [];
-  for (let g = 0; g < 4; g++) {
+  for (let g = 0; g < gCount; g++) {
     const gTeams = groups[g];
     if (gTeams.length < 4) continue;
     const gName = groupNames[g];
@@ -2116,8 +2361,11 @@ function generateEuroGroups(clubIds: number[], season: number, comp: string, nex
 }
 
 function computeEuroGroups(save: any, comp: string, season: number): Record<string, any[]> {
-  const gMap: Record<string, Map<number, any>> = { A: new Map(), B: new Map(), C: new Map(), D: new Map() };
   const matches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp && f.group_name);
+  const hasEight = matches.some((f: any) => ['E', 'F', 'G', 'H'].includes(f.group_name));
+  const gLetters = hasEight ? ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] : ['A', 'B', 'C', 'D'];
+  const gMap: Record<string, Map<number, any>> = {};
+  for (const gn of gLetters) gMap[gn] = new Map();
   for (const m of matches) {
     const gn = m.group_name;
     if (!gMap[gn]) continue;
@@ -2141,7 +2389,7 @@ function computeEuroGroups(save: any, comp: string, season: number): Record<stri
     else { th.d++; th.pts += 1; ta.d++; ta.pts += 1; }
   }
   const out: Record<string, any[]> = {};
-  for (const gn of ['A', 'B', 'C', 'D']) {
+  for (const gn of gLetters) {
     const arr = Array.from(gMap[gn].values());
     arr.forEach((r) => { r.gd = r.gf - r.ga; });
     arr.sort((a, b) => (b.pts - a.pts) || (b.gd - a.gd) || (b.gf - a.gf) || (b.reputation - a.reputation));
@@ -2176,10 +2424,10 @@ function generateCupR16(clubIds: number[], season: number, comp: string, label: 
 }
 
 function generateSecondaryCup(clubsMap: Record<string, any>, myClubId: number, myLg: string, season: number, nextMid: () => number): any[] {
-  const cfg = LCUP_CONFIG[myLg];
+  const cfg = getSecondaryCupConfig(myLg, season);
   if (!cfg) return [];
   const pairLgs = domesticPairLeagues(myLg);
-  const dates = cfg.dates(season);
+  const dates = cfg.dates;
   const candidates = (Object.values(clubsMap) as any[])
     .filter((c) => pairLgs.includes(c.league_code))
     .sort((a, b) => b.reputation - a.reputation);
@@ -2435,7 +2683,7 @@ function ensureSecondaryCupIfNeeded(save: any): boolean {
   if (hasLcup) return false;
   const cid = Number(save.meta.player_club_id);
   const myLg = save.clubs[String(cid)]?.league_code;
-  if (!myLg || !LCUP_CONFIG[myLg]) return false;
+  if (!myLg || !getSecondaryCupConfig(myLg, season)) return false;
   const nextMid = () => ++save.next_match_id;
   const added = generateSecondaryCup(save.clubs, cid, myLg, season, nextMid);
   if (!added.length) return false;
@@ -3373,27 +3621,35 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   const compMatches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp);
   if (!compMatches.length) return;
 
-  // Full European Group Stage (rounds 1..6) -> Knockout (7=QF, 8=SF, 9=Final)
+  // Full European Group Stage (rounds 1..6) -> Knockout
+  // Supports BOTH 32-team 8-group UCL (7=R16, 8=QF, 9=SF, 10=Final) AND 16-team 4-group UEL/UECL/legacy UCL (7=QF, 8=SF, 9=Final)
   if (EURO_META[comp]) {
+    const isEightGroup = compMatches.some((f: any) => ['E', 'F', 'G', 'H'].includes(f.group_name));
+    const finalRoundNum = isEightGroup ? 10 : 9;
     const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
-    if (maxR >= 9) return;
+    if (maxR >= finalRoundNum) return;
     const meta = EURO_META[comp];
-    const koDates = getRealEuroDates(season, comp).ko;
+    const realCal = getRealEuroDates(season, comp);
+    const koDates: Record<number, string> = isEightGroup
+      ? { 7: realCal.r16, 8: realCal.ko[7], 9: realCal.ko[8], 10: realCal.ko[9] }
+      : realCal.ko;
 
     if (maxR <= 6) {
-      // Check if ALL group stage matches are complete
       const groupPending = compMatches.some((f: any) => f.round_num <= 6 && !f.played);
       if (groupPending) return;
       const groups = computeEuroGroups(save, comp, season);
       const pairs: [number, number][] = [];
-      if (groups.A?.length >= 2 && groups.B?.length >= 2) {
-        pairs.push([groups.A[0].club_id, groups.B[1].club_id]);
-        pairs.push([groups.B[0].club_id, groups.A[1].club_id]);
+      const pairLetters: [string, string][] = isEightGroup
+        ? [['A', 'B'], ['C', 'D'], ['E', 'F'], ['G', 'H']]
+        : [['A', 'B'], ['C', 'D']];
+      for (const [g1, g2] of pairLetters) {
+        if (groups[g1]?.length >= 2 && groups[g2]?.length >= 2) {
+          pairs.push([groups[g1][0].club_id, groups[g2][1].club_id]);
+          pairs.push([groups[g2][0].club_id, groups[g1][1].club_id]);
+        }
       }
-      if (groups.C?.length >= 2 && groups.D?.length >= 2) {
-        pairs.push([groups.C[0].club_id, groups.D[1].club_id]);
-        pairs.push([groups.D[0].club_id, groups.C[1].club_id]);
-      }
+      const stageLabel = isEightGroup ? '1/8决赛' : '1/4决赛';
+      const stageCode = isEightGroup ? 'R16' : 'QF';
       let rdate = koDates[7];
       if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
       for (const [h, a] of pairs) {
@@ -3401,13 +3657,13 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
           const cl = save.clubs[String(id)];
           if (cl) {
             cl.euro_comp = comp;
-            cl.euro_stage = 'QF';
-            if (comp === 'UCL') cl.ucl_status = 'QF';
+            cl.euro_stage = stageCode;
+            if (comp === 'UCL') cl.ucl_status = stageCode;
           }
         }
         save.next_match_id += 1;
         save.fixtures.push({
-          match_id: save.next_match_id, season, competition: comp, round_label: `${meta.name} 1/4决赛`,
+          match_id: save.next_match_id, season, competition: comp, round_label: `${meta.name} ${stageLabel}`,
           round_num: 7, match_date: rdate, home_club_id: h, away_club_id: a,
           is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
         });
@@ -3415,14 +3671,24 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
       return;
     }
 
-    // Knockout rounds 7 (QF) -> 8 (SF) -> 9 (Final)
+    // Knockout progression: 32-team (7=R16->8=QF->9=SF->10=Final) or 16-team (7=QF->8=SF->9=Final)
     const curRound = compMatches.filter((f: any) => f.round_num === maxR);
     if (curRound.some((f: any) => !f.played)) return;
     const winners = curRound.map((m: any) => (m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id));
     if (winners.length < 2) return;
     const nextR = maxR + 1;
-    const stageLabel = nextR === 8 ? '半决赛' : '决赛';
-    const stageCode = nextR === 8 ? 'SF' : 'FINAL';
+    const stageLabel =
+      nextR === finalRoundNum
+        ? '决赛'
+        : nextR === finalRoundNum - 1
+        ? '半决赛'
+        : '1/4决赛';
+    const stageCode =
+      nextR === finalRoundNum
+        ? 'FINAL'
+        : nextR === finalRoundNum - 1
+        ? 'SF'
+        : 'QF';
     let rdate = koDates[nextR] || `${season + 1}-05-26`;
     if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
 
@@ -3458,10 +3724,11 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
   const myCid = Number(save.meta.player_club_id);
   const myLg = save.clubs[String(myCid)]?.league_code || 'GB1';
   const isLcup = comp === 'LCUP';
-  const cupTitle = isLcup ? (LCUP_CONFIG[myLg]?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
+  const secCfg = getSecondaryCupConfig(myLg, season);
+  const cupTitle = isLcup ? (secCfg?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
   const dates: Record<number, string> = isLcup
-    ? (LCUP_CONFIG[myLg]?.dates(season) || { 2: `${season}-11-01`, 3: `${season + 1}-01-14`, 4: `${season + 1}-02-26` })
-    : { 2: `${season + 1}-02-26`, 3: `${season + 1}-04-05`, 4: `${season + 1}-05-24` };
+    ? (secCfg?.dates || { 2: `${season}-12-18`, 3: `${season + 1}-01-14`, 4: `${season + 1}-02-26` })
+    : getMainCupDates(myLg, season);
   let rdate = dates[nextR] || `${season + 1}-05-25`;
   if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
 
@@ -3497,7 +3764,8 @@ function advanceAllCups(save: any, season: number) {
 
 function recordFinalTrophy(save: any, m: any) {
   const isEuro = Boolean(EURO_META[m.competition]);
-  const finalRound = isEuro ? 9 : 4;
+  const isEightGroup = isEuro && (save.fixtures || []).some((f: any) => f.season === m.season && f.competition === m.competition && ['E', 'F', 'G', 'H'].includes(f.group_name));
+  const finalRound = isEuro ? (isEightGroup ? 10 : 9) : 4;
   if (m.round_num !== finalRound) return;
   const winnerId = m.home_goals >= m.away_goals ? m.home_club_id : m.away_club_id;
   const loserId = m.home_goals >= m.away_goals ? m.away_club_id : m.home_club_id;
@@ -3570,7 +3838,7 @@ function recordFinalTrophy(save: any, m: any) {
   } else if (m.competition === 'CUP' || m.competition === 'LCUP') {
     const myCid = Number(save.meta.player_club_id);
     const myLg = save.clubs[String(myCid)]?.league_code || 'GB1';
-    const cupName = m.competition === 'LCUP' ? (LCUP_CONFIG[myLg]?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
+    const cupName = m.competition === 'LCUP' ? (getSecondaryCupConfig(myLg, Number(m.season || save.meta.current_season))?.name || '联赛杯') : (CUP_NAMES[myLg] || '国内杯赛');
     const prize = m.competition === 'LCUP' ? 8_000_000 : 12_000_000;
     wClub.titles_cup = (wClub.titles_cup || 0) + 1;
     wClub.season_prize_money = (wClub.season_prize_money || 0) + prize;
@@ -5194,44 +5462,45 @@ export const localApi = {
     // Assign exact real-world Tier-3 & Tier-4 pyramid divisions (e.g. GB3=24, GB4=24, ES3=20, ES4=20, IT3=20, IT4=20, L3=20, L4=18, FR3=18, FR4=18)
     assignExactPyramidTiers(clubs, players, season, meta);
 
-    // Full 3-Tier European Competitions (UCL 16 + UEL 16 + UECL 16: Group Stage + Knockout!)
+    // Real Era-Accurate European Competitions:
+    // - UCL: 32 teams (8 groups A-H × 4): Real Big-5 UEFA spots + real European non-Big-5 powerhouses (Porto, Benfica, Ajax, PSV, Celtic, Salzburg, etc.)
+    // - UEL: 16 teams (4 groups A-D × 4): Real Big-5 5th-6th spots + European non-Big-5 clubs
+    // - UECL: ONLY exists from 2021/22 onward! (16 teams: Big-5 7th spots + European clubs)
     const uclClubs: number[] = [];
     const uelClubs: number[] = [];
     const ueclClubs: number[] = [];
     const usedEuro = new Set<number>();
-    const quotas: [string, number, number, number][] = [
-      ['GB1', 4, 3, 3],
-      ['ES1', 4, 3, 3],
-      ['IT1', 3, 3, 3],
-      ['L1', 3, 3, 3],
-      ['FR1', 2, 4, 4],
-    ];
-    for (const [lg, qUcl, qUel, qUecl] of quotas) {
+    for (const lg of BIG5_CODES) {
+      const slots = getEuroSlots(lg, season);
       const ranked = meta.club_seasons
         .filter((r: any[]) => r[1] === season && r[2] === lg)
         .sort((a: any[], b: any[]) => a[3] - b[3])
         .map((r: any[]) => r[0]);
-      for (const id of ranked.slice(0, qUcl)) { uclClubs.push(id); usedEuro.add(id); }
-      for (const id of ranked.slice(qUcl, qUcl + qUel)) { if (!usedEuro.has(id)) { uelClubs.push(id); usedEuro.add(id); } }
-      for (const id of ranked.slice(qUcl + qUel, qUcl + qUel + qUecl)) { if (!usedEuro.has(id)) { ueclClubs.push(id); usedEuro.add(id); } }
+      for (const id of ranked.slice(0, slots.ucl)) { uclClubs.push(id); usedEuro.add(id); }
+      for (const id of ranked.slice(slots.ucl, slots.ucl + slots.uel)) { if (!usedEuro.has(id)) { uelClubs.push(id); usedEuro.add(id); } }
+      if (slots.uecl > 0) {
+        for (const id of ranked.slice(slots.ucl + slots.uel, slots.ucl + slots.uel + slots.uecl)) { if (!usedEuro.has(id)) { ueclClubs.push(id); usedEuro.add(id); } }
+      }
+    }
+    uclClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 32 - uclClubs.length), 2));
+    uelClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 16 - uelClubs.length), 2));
+    if (season >= 2021) {
+      ueclClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 16 - ueclClubs.length), 2));
     }
     uclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].ucl_status = 'GROUP'; clubs[String(id)].euro_comp = 'UCL'; clubs[String(id)].euro_stage = 'GROUP'; } });
     uelClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UEL'; clubs[String(id)].euro_stage = 'GROUP'; } });
     ueclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UECL'; clubs[String(id)].euro_stage = 'GROUP'; } });
-    fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid, clubs));
-    fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid, clubs));
-    fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid, clubs));
+    fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid, clubs, 8));
+    fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid, clubs, 4));
+    if (season >= 2021 && ueclClubs.length >= 16) {
+      fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid, clubs, 4));
+    }
 
-    // Domestic Main Cup (FA Cup / Copa del Rey / Coppa Italia / DFB-Pokal / Coupe de France) + League/Super Cup
+    // Domestic Main Cup (FA Cup / Copa del Rey / Coppa Italia / DFB-Pokal / Coupe de France) + Era-Accurate League/Super Cup
     const myClub = clubs[String(clubId)];
-    const pairLgs = domesticPairLeagues(myClub.league_code);
-    const cupPool = (Object.values(clubs) as any[])
-      .filter((c) => pairLgs.includes(c.league_code))
-      .sort((a, b) => b.reputation - a.reputation)
-      .slice(0, 16)
-      .map((c) => c.club_id);
-    if (!cupPool.includes(clubId) && cupPool.length) cupPool[cupPool.length - 1] = clubId;
-    fixtures.push(...generateCupR16(cupPool, season, 'CUP', CUP_NAMES[myClub.league_code] || '国内杯赛', `${season + 1}-01-11`, nextMid));
+    const cupPool = buildMainCupPool(clubs, clubId, myClub.league_code);
+    const mainCupDates = getMainCupDates(myClub.league_code, season);
+    fixtures.push(...generateCupR16(cupPool, season, 'CUP', CUP_NAMES[myClub.league_code] || '国内杯赛', mainCupDates[1], nextMid));
     fixtures.push(...generateSecondaryCup(clubs, clubId, myClub.league_code, season, nextMid));
     deconflictEuroFixtures(fixtures, season);
 
@@ -6709,11 +6978,13 @@ export const localApi = {
       tier_idx: pyrMeta ? pyrMeta.tierIdx : 0,
       promo_spots: promoSpots,
       rel_spots: relSpots,
+      zones: getLeagueZones(targetLg, season, standings.length),
+      has_uecl: season >= 2021 && save.fixtures.some((f: any) => f.season === season && f.competition === 'UECL'),
       upper_league: pyrMeta && pyrMeta.tierIdx > 0 ? pyrMeta.cfg.tiers[pyrMeta.tierIdx - 1] : '',
       lower_league: pyrMeta ? (pyrMeta.tierIdx < 3 ? pyrMeta.cfg.tiers[pyrMeta.tierIdx + 1] : pyrMeta.cfg.poolCode) : '',
       pyramid_history: (save.pyramid_history || []).slice(-15),
       cup_name: CUP_NAMES[myLg] || '国内杯赛',
-      lcup_name: LCUP_CONFIG[myLg]?.name || '',
+      lcup_name: getSecondaryCupConfig(myLg, season)?.name || '',
       standings,
       top_scorers: topScorers,
       euro: {
@@ -7313,7 +7584,6 @@ export const localApi = {
     const leagueRanks = new Map<number, [string, number, number]>();
 
     // Defending UCL & UEL champions get automatic UCL spot; defending UECL champion gets UEL spot!
-    // Enforce max 4 clubs per domestic league in each 16-team (4-group) European competition so UEFA country-avoidance always succeeds.
     const countLgIn = (list: number[], lg: string) => list.filter((id) => save.clubs[String(id)]?.league_code === lg).length;
     const defUclW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UCL' && c.euro_stage === 'WINNER');
     const defUelW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UEL' && c.euro_stage === 'WINNER');
@@ -7324,6 +7594,134 @@ export const localApi = {
 
     const standingsByLg: Record<string, any[]> = {};
     if (!Array.isArray(save.pyramid_history)) save.pyramid_history = [];
+
+    const takeTop = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(0, n) : []);
+    const takeBot = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(-n) : []);
+    const clubNm = (id: number) => save.clubs[String(id)]?.name || `Club ${id}`;
+
+    // Real-world Promotion/Relegation Playoff Resolver for any tier boundary
+    const resolveBoundary = (
+      upperLg: string,
+      lowerLg: string,
+      upperRows: any[],
+      lowerEligible: any[],
+      curUpperSize: number,
+      targetUpperSize: number,
+      baseSlots: number
+    ): { rel: number[]; pro: number[]; playoffs: string[] } => {
+      const playoffs: string[] = [];
+      const delta = curUpperSize - targetUpperSize;
+      // 1) If division size is reforming (e.g. FR1 20->18 in 2022/23, FR2 20->18 in 2023/24, IT2 22->19->20), use exact balanced direct swap!
+      if (delta !== 0) {
+        const sw = calcBalancedSwap(curUpperSize, targetUpperSize, baseSlots, Math.max(0, upperRows.length - 1), lowerEligible.length);
+        return {
+          rel: takeBot(upperRows, sw.down).map((r) => r.club_id),
+          pro: takeTop(lowerEligible, sw.up).map((r) => r.club_id),
+          playoffs: [`赛制调整：${sw.down} 降 ${sw.up} 升`],
+        };
+      }
+
+      // 2) Cross-tier Relegation/Promotion Playoff: Bundesliga (L1<->L2, L2<->L3) & Ligue 1/2 (2016+, excl. contraction years)
+      const isCrossTierPo =
+        (upperLg === 'L1' && lowerLg === 'L2') ||
+        (upperLg === 'L2' && lowerLg === 'L3') ||
+        (upperLg === 'FR1' && lowerLg === 'FR2' && oldSeason >= 2016 && oldSeason !== 2022) ||
+        (upperLg === 'FR2' && lowerLg === 'FR3' && oldSeason >= 2016 && oldSeason !== 2022 && oldSeason !== 2023);
+
+      if (isCrossTierPo && upperRows.length >= 4 && lowerEligible.length >= 3) {
+        const directRel = takeBot(upperRows, 2).map((r) => r.club_id);
+        const directPro = takeTop(lowerEligible, 2).map((r) => r.club_id);
+        const upperPoId = upperRows[upperRows.length - 3].club_id;
+        let challengerId = lowerEligible[2].club_id;
+        // Ligue 2 3rd-5th pre-playoff: 4v5 -> winner vs 3rd!
+        if (lowerLg === 'FR2' && lowerEligible.length >= 5) {
+          const pre1 = simKnockoutTie(save, lowerEligible[3].club_id, lowerEligible[4].club_id, false);
+          const pre2 = simKnockoutTie(save, lowerEligible[2].club_id, pre1.winner, false);
+          challengerId = pre2.winner;
+          playoffs.push(`法乙附加赛：${pre2.scoreText}`);
+        }
+        const tie = simKnockoutTie(save, upperPoId, challengerId, true);
+        if (tie.winner === challengerId) {
+          playoffs.push(`升降级附加赛：${tie.scoreText}（${clubNm(challengerId)}升级，${clubNm(upperPoId)}降级）`);
+          return { rel: [...directRel, upperPoId], pro: [...directPro, challengerId], playoffs };
+        }
+        playoffs.push(`升降级附加赛：${tie.scoreText}（${clubNm(upperPoId)}成功保级）`);
+        return { rel: directRel, pro: directPro, playoffs };
+      }
+
+      // 3) Serie B (IT2 -> IT1): Top 2 direct + 3rd-8th Playoff (unless 3rd leads 4th by >= 15 pts!)
+      if (upperLg === 'IT1' && lowerLg === 'IT2' && lowerEligible.length >= 8) {
+        const rel = takeBot(upperRows, 3).map((r) => r.club_id);
+        const directPro = takeTop(lowerEligible, 2).map((r) => r.club_id);
+        if ((lowerEligible[2].pts || 0) - (lowerEligible[3].pts || 0) >= 15) {
+          playoffs.push(`意乙第3名 ${clubNm(lowerEligible[2].club_id)} 领先第4名≥15分免赛直升`);
+          return { rel, pro: [...directPro, lowerEligible[2].club_id], playoffs };
+        }
+        const q1 = simKnockoutTie(save, lowerEligible[4].club_id, lowerEligible[7].club_id, false); // 5v8
+        const q2 = simKnockoutTie(save, lowerEligible[5].club_id, lowerEligible[6].club_id, false); // 6v7
+        const sf1 = simKnockoutTie(save, lowerEligible[2].club_id, q2.winner, true);
+        const sf2 = simKnockoutTie(save, lowerEligible[3].club_id, q1.winner, true);
+        const fin = simKnockoutTie(save, sf1.winner, sf2.winner, true);
+        playoffs.push(`意乙升级附加赛决赛：${fin.scoreText}（${clubNm(fin.winner)}升入意甲）`);
+        return { rel, pro: [...directPro, fin.winner], playoffs };
+      }
+
+      // 4) Serie B Relegation Playout (IT2 <-> IT3): bottom 3 direct + 4th/5th-from-bottom playout (if gap <= 4 pts)
+      if (upperLg === 'IT2' && lowerLg === 'IT3' && upperRows.length >= 6 && lowerEligible.length >= 7) {
+        const bot3 = takeBot(upperRows, 3).map((r) => r.club_id);
+        const fourthFromBot = upperRows[upperRows.length - 4];
+        const fifthFromBot = upperRows[upperRows.length - 5];
+        let fourthRelId = fourthFromBot.club_id;
+        if ((fifthFromBot.pts || 0) - (fourthFromBot.pts || 0) <= 4) {
+          const po = simKnockoutTie(save, fifthFromBot.club_id, fourthFromBot.club_id, true);
+          fourthRelId = po.loser;
+          playoffs.push(`意乙保级附加赛：${po.scoreText}（${clubNm(po.loser)}降入意丙）`);
+        }
+        const directPro = takeTop(lowerEligible, 3).map((r) => r.club_id);
+        const sf1 = simKnockoutTie(save, lowerEligible[3].club_id, lowerEligible[6].club_id, false);
+        const sf2 = simKnockoutTie(save, lowerEligible[4].club_id, lowerEligible[5].club_id, false);
+        const fin = simKnockoutTie(save, sf1.winner, sf2.winner, false);
+        playoffs.push(`意丙升级附加赛决赛：${fin.scoreText}（${clubNm(fin.winner)}升入意乙）`);
+        return { rel: [...bot3, fourthRelId], pro: [...directPro, fin.winner], playoffs };
+      }
+
+      // 5) Classic 4-Team Promotion Playoff: Championship (GB2 3-6), League One (GB3 3-6), Segunda (ES2 3-6), League Two (GB4 4-7)
+      const fourTeamPoDirect: Record<string, { direct: number; label: string }> = {
+        GB2: { direct: 2, label: '英冠升级附加赛决赛' },
+        GB3: { direct: 2, label: '英甲升级附加赛决赛' },
+        GB4: { direct: 3, label: '英乙升级附加赛决赛' },
+        ES2: { direct: 2, label: '西乙升级附加赛决赛' },
+      };
+      if (fourTeamPoDirect[lowerLg] && lowerEligible.length >= fourTeamPoDirect[lowerLg].direct + 4) {
+        const d = fourTeamPoDirect[lowerLg].direct;
+        const rel = takeBot(upperRows, d + 1).map((r) => r.club_id);
+        const directPro = takeTop(lowerEligible, d).map((r) => r.club_id);
+        const sf1 = simKnockoutTie(save, lowerEligible[d].club_id, lowerEligible[d + 3].club_id, true);
+        const sf2 = simKnockoutTie(save, lowerEligible[d + 1].club_id, lowerEligible[d + 2].club_id, true);
+        const fin = simKnockoutTie(save, sf1.winner, sf2.winner, false);
+        playoffs.push(`${fourTeamPoDirect[lowerLg].label}：${fin.scoreText}（${clubNm(fin.winner)}升级）`);
+        return { rel, pro: [...directPro, fin.winner], playoffs };
+      }
+
+      // 6) ES3 / ES4 2-winner promotion playoff (top 2 direct + 3v6 & 4v5 winners)
+      if ((lowerLg === 'ES3' || lowerLg === 'ES4') && lowerEligible.length >= 6 && baseSlots === 4) {
+        const rel = takeBot(upperRows, 4).map((r) => r.club_id);
+        const directPro = takeTop(lowerEligible, 2).map((r) => r.club_id);
+        const w1 = simKnockoutTie(save, lowerEligible[2].club_id, lowerEligible[5].club_id, true);
+        const w2 = simKnockoutTie(save, lowerEligible[3].club_id, lowerEligible[4].club_id, true);
+        playoffs.push(`升级附加赛胜者：${clubNm(w1.winner)}、${clubNm(w2.winner)}`);
+        return { rel, pro: [...directPro, w1.winner, w2.winner], playoffs };
+      }
+
+      // Default direct balanced swap
+      const sw = calcBalancedSwap(curUpperSize, targetUpperSize, baseSlots, Math.max(0, upperRows.length - 1), lowerEligible.length);
+      return {
+        rel: takeBot(upperRows, sw.down).map((r) => r.club_id),
+        pro: takeTop(lowerEligible, sw.up).map((r) => r.club_id),
+        playoffs,
+      };
+    };
+
     for (const lg of BIG5_CODES) {
       const cfg = PYRAMID_CONFIG[lg];
       const [t1, t2, t3, t4] = cfg.tiers;
@@ -7341,28 +7739,29 @@ export const localApi = {
         const champ = save.clubs[String(st1[0].club_id)];
         if (champ) champ.titles_league = (champ.titles_league || 0) + 1;
         st1.forEach((r) => leagueRanks.set(r.club_id, [t1, r.rank, st1.length]));
-        const uclSp = ['GB1', 'ES1'].includes(lg) ? 4 : ['IT1', 'L1'].includes(lg) ? 3 : 2;
-        const uelSp = lg === 'FR1' ? 4 : 3;
-        const ueclSp = lg === 'FR1' ? 4 : 3;
 
+        // Real UEFA Qualification Quotas for nextSeason (newSeason)!
+        const eSlots = getEuroSlots(lg, newSeason);
         for (const r of st1) {
-          if (countLgIn(nextUcl, lg) >= uclSp || countLgIn(nextUcl, lg) >= 4 || nextUcl.length >= 16) break;
+          if (countLgIn(nextUcl, lg) >= eSlots.ucl || countLgIn(nextUcl, lg) >= 5 || nextUcl.length >= 22) break;
           if (!usedNextEuro.has(r.club_id)) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
         for (const r of st1) {
-          if (countLgIn(nextUel, lg) >= uelSp || countLgIn(nextUel, lg) >= 4 || nextUel.length >= 16) break;
+          if (countLgIn(nextUel, lg) >= eSlots.uel || countLgIn(nextUel, lg) >= 3 || nextUel.length >= 12) break;
           if (!usedNextEuro.has(r.club_id)) { nextUel.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
-        for (const r of st1) {
-          if (countLgIn(nextUecl, lg) >= ueclSp || countLgIn(nextUecl, lg) >= 4 || nextUecl.length >= 16) break;
-          if (!usedNextEuro.has(r.club_id)) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
+        if (eSlots.uecl > 0) {
+          for (const r of st1) {
+            if (countLgIn(nextUecl, lg) >= eSlots.uecl || nextUecl.length >= 8) break;
+            if (!usedNextEuro.has(r.club_id)) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
+          }
         }
 
         st2.forEach((r) => leagueRanks.set(r.club_id, [t2, r.rank, st2.length]));
         st3.forEach((r) => leagueRanks.set(r.club_id, [t3, r.rank, st3.length]));
         st4.forEach((r) => leagueRanks.set(r.club_id, [t4, r.rank, st4.length]));
 
-        // Full 4-Tier Cascading Pyramid Promotion & Relegation (with exact target size conservation!)
+        // Full 4-Tier Cascading Pyramid with REAL Playoffs & Exact Target Size Conservation!
         const [tgt1, tgt2, tgt3, tgt4] = cfg.targetSizes(newSeason);
         const [slot12, slot23, slot34, slot45] = cfg.relSlots(oldSeason);
 
@@ -7370,34 +7769,33 @@ export const localApi = {
         const eligibleT3Up = st3.filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id));
         const eligibleT4Up = st4.filter((r) => !RESERVE_B_TEAM_IDS.has(r.club_id));
 
-        // Safe top/bottom slicers (NEVER call arr.slice(-0) which returns the whole array in JS!)
-        const takeTop = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(0, n) : []);
-        const takeBot = <T,>(arr: T[], n: number): T[] => (n > 0 ? arr.slice(-n) : []);
-
         // 1) T1 <-> T2
-        const sw12 = calcBalancedSwap(st1.length, tgt1, slot12, Math.max(0, st1.length - 1), eligibleT2Up.length);
-        const rel12 = takeBot(st1, sw12.down).map((r) => r.club_id);
-        const pro12 = takeTop(eligibleT2Up, sw12.up).map((r) => r.club_id);
+        const res12 = resolveBoundary(t1, t2, st1, eligibleT2Up, st1.length, tgt1, slot12);
+        const rel12 = res12.rel;
+        const pro12 = res12.pro;
 
         // 2) T2 <-> T3
-        const mid2 = st2.length + rel12.length - pro12.length;
-        const sw23 = calcBalancedSwap(mid2, tgt2, slot23, Math.max(0, st2.length - pro12.length), eligibleT3Up.length);
         const pro12Set = new Set(pro12);
-        const rel23 = takeBot(st2.filter((r) => !pro12Set.has(r.club_id)), sw23.down).map((r) => r.club_id);
-        const pro23 = takeTop(eligibleT3Up, sw23.up).map((r) => r.club_id);
+        const st2Rem = st2.filter((r) => !pro12Set.has(r.club_id));
+        const mid2 = st2.length + rel12.length - pro12.length;
+        const res23 = resolveBoundary(t2, t3, st2Rem, eligibleT3Up, mid2, tgt2, slot23);
+        const rel23 = res23.rel;
+        const pro23 = res23.pro;
 
         // 3) T3 <-> T4
-        const mid3 = st3.length + rel23.length - pro23.length;
-        const sw34 = calcBalancedSwap(mid3, tgt3, slot34, Math.max(0, st3.length - pro23.length), eligibleT4Up.length);
         const pro23Set = new Set(pro23);
-        const rel34 = takeBot(st3.filter((r) => !pro23Set.has(r.club_id)), sw34.down).map((r) => r.club_id);
-        const pro34 = takeTop(eligibleT4Up, sw34.up).map((r) => r.club_id);
+        const st3Rem = st3.filter((r) => !pro23Set.has(r.club_id));
+        const mid3 = st3.length + rel23.length - pro23.length;
+        const res34 = resolveBoundary(t3, t4, st3Rem, eligibleT4Up, mid3, tgt3, slot34);
+        const rel34 = res34.rel;
+        const pro34 = res34.pro;
 
         // 4) T4 <-> T5 Pool
-        const mid4 = st4.length + rel34.length - pro34.length;
-        const sw45 = calcBalancedSwap(mid4, tgt4, Math.min(slot45, poolClubs.length), Math.max(0, st4.length - pro34.length), poolClubs.length);
         const pro34Set = new Set(pro34);
-        const rel45 = takeBot(st4.filter((r) => !pro34Set.has(r.club_id)), sw45.down).map((r) => r.club_id);
+        const st4Rem = st4.filter((r) => !pro34Set.has(r.club_id));
+        const mid4 = st4.length + rel34.length - pro34.length;
+        const sw45 = calcBalancedSwap(mid4, tgt4, Math.min(slot45, poolClubs.length), Math.max(0, st4Rem.length), poolClubs.length);
+        const rel45 = takeBot(st4Rem, sw45.down).map((r) => r.club_id);
         const pro45 = takeTop(poolClubs, sw45.up).map((c) => c.club_id);
 
         // Apply all 4 cascading tier movements atomically
@@ -7435,29 +7833,20 @@ export const localApi = {
           country: cfg.country,
           top_league: t1,
           moves: [
-            { upper: t1, lower: t2, promoted: pro12.map(toRef), relegated: rel12.map(toRef) },
-            { upper: t2, lower: t3, promoted: pro23.map(toRef), relegated: rel23.map(toRef) },
-            { upper: t3, lower: t4, promoted: pro34.map(toRef), relegated: rel34.map(toRef) },
-            ...(pro45.length || rel45.length ? [{ upper: t4, lower: cfg.poolCode, promoted: pro45.map(toRef), relegated: rel45.map(toRef) }] : []),
+            { upper: t1, lower: t2, promoted: pro12.map(toRef), relegated: rel12.map(toRef), playoffs: res12.playoffs },
+            { upper: t2, lower: t3, promoted: pro23.map(toRef), relegated: rel23.map(toRef), playoffs: res23.playoffs },
+            { upper: t3, lower: t4, promoted: pro34.map(toRef), relegated: rel34.map(toRef), playoffs: res34.playoffs },
+            ...(pro45.length || rel45.length ? [{ upper: t4, lower: cfg.poolCode, promoted: pro45.map(toRef), relegated: rel45.map(toRef), playoffs: [] }] : []),
           ],
         });
         if (save.pyramid_history.length > 50) save.pyramid_history = save.pyramid_history.slice(-50);
       }
     }
-    // Top up any European tier to 16 teams if defending-champ overlap left a slot open, strictly respecting max 4 per league
-    for (const bucket of [nextUcl, nextUel, nextUecl]) {
-      for (let rankIdx = 0; rankIdx < 16 && bucket.length < 16; rankIdx++) {
-        for (const lg of BIG5_CODES) {
-          if (bucket.length >= 16) break;
-          const r = standingsByLg[lg]?.[rankIdx];
-          if (!r || usedNextEuro.has(r.club_id)) continue;
-          const curLg = save.clubs[String(r.club_id)]?.league_code || lg;
-          if (!BIG5_CODES.includes(curLg)) continue;
-          if (countLgIn(bucket, curLg) >= 4) continue;
-          bucket.push(r.club_id);
-          usedNextEuro.add(r.club_id);
-        }
-      }
+    // Fill remaining European spots with real European non-Big-5 powerhouses (Porto, Benfica, Ajax, PSV, Celtic, Salzburg, etc.)
+    nextUcl.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 32 - nextUcl.length), 2));
+    nextUel.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 16 - nextUel.length), 2));
+    if (newSeason >= 2021) {
+      nextUecl.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 16 - nextUecl.length), 2));
     }
 
     // 2. Dynamic Finances Recalculation (Universal across ALL clubs & ALL 3 European cups!)
@@ -8105,22 +8494,23 @@ export const localApi = {
       if (t3Clubs.length >= 12) save.fixtures.push(...generateBerger(t3Clubs, newSeason, myNextLgEarly, nextMid));
     }
 
-    // Generate next-season UCL, UEL & UECL full Group Stage + Knockout!
-    const uclFinal = Array.from(new Set(nextUcl)).slice(0, 16);
+    // Generate next-season 32-team UCL (8 groups A-H), 16-team UEL, and era-gated UECL (2021+ ONLY!)
+    const uclFinal = Array.from(new Set(nextUcl)).slice(0, 32);
     const uelFinal = Array.from(new Set(nextUel)).slice(0, 16);
-    const ueclFinal = Array.from(new Set(nextUecl)).slice(0, 16);
+    const ueclFinal = newSeason >= 2021 ? Array.from(new Set(nextUecl)).slice(0, 16) : [];
     uclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].ucl_status = 'GROUP'; save.clubs[String(id)].euro_comp = 'UCL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
     uelFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UEL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
     ueclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UECL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
-    save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid, save.clubs));
-    save.fixtures.push(...generateEuroGroups(uelFinal, newSeason, 'UEL', nextMid, save.clubs));
-    save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid, save.clubs));
+    save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid, save.clubs, uclFinal.length >= 32 ? 8 : 4));
+    save.fixtures.push(...generateEuroGroups(uelFinal, newSeason, 'UEL', nextMid, save.clubs, 4));
+    if (newSeason >= 2021 && ueclFinal.length >= 16) {
+      save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid, save.clubs, 4));
+    }
 
     const myNewLg = save.clubs[String(myCid)].league_code;
-    const pairLgs = domesticPairLeagues(myNewLg);
-    const cupPool = (Object.values(save.clubs) as any[]).filter((c) => pairLgs.includes(c.league_code)).sort((a, b) => b.reputation - a.reputation).slice(0, 16).map((c) => c.club_id);
-    if (!cupPool.includes(myCid) && cupPool.length) cupPool[cupPool.length - 1] = myCid;
-    save.fixtures.push(...generateCupR16(cupPool, newSeason, 'CUP', CUP_NAMES[myNewLg] || '国内杯赛', `${newSeason + 1}-01-11`, nextMid));
+    const cupPool = buildMainCupPool(save.clubs, myCid, myNewLg);
+    const mainCupDates = getMainCupDates(myNewLg, newSeason);
+    save.fixtures.push(...generateCupR16(cupPool, newSeason, 'CUP', CUP_NAMES[myNewLg] || '国内杯赛', mainCupDates[1], nextMid));
     save.fixtures.push(...generateSecondaryCup(save.clubs, myCid, myNewLg, newSeason, nextMid));
     deconflictEuroFixtures(save.fixtures, newSeason);
 

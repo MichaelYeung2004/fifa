@@ -145,19 +145,25 @@ export function clubLeagueLabel(leagueCode?: string, country?: string): string {
 export const CUP_NAME_BY_LEAGUE: Record<string, string> = {
   GB1: '英格兰足总杯',
   GB2: '英格兰足总杯',
+  GB3: '英格兰足总杯',
   ES1: '西班牙国王杯',
   ES2: '西班牙国王杯',
+  ES3: '西班牙国王杯',
   IT1: '意大利杯',
   IT2: '意大利杯',
+  IT3: '意大利杯',
   L1: '德国杯',
   L2: '德国杯',
+  L3: '德国杯',
   FR1: '法国杯',
   FR2: '法国杯',
+  FR3: '法国杯',
 };
 
 export const LCUP_NAME_BY_LEAGUE: Record<string, string> = {
   GB1: '英格兰联赛杯',
   GB2: '英格兰联赛杯',
+  GB3: '英格兰联赛杯',
   ES1: '西班牙超级杯',
   ES2: '西班牙超级杯',
   IT1: '意大利超级杯',
@@ -166,11 +172,17 @@ export const LCUP_NAME_BY_LEAGUE: Record<string, string> = {
   L2: '德国超级杯',
   FR1: '法国联赛杯',
   FR2: '法国联赛杯',
+  FR3: '法国联赛杯',
 };
 
-export function compLabel(comp: string, leagueCode?: string): string {
+export function compLabel(comp: string, leagueCode?: string, season?: number): string {
   if (comp === 'CUP' && leagueCode && CUP_NAME_BY_LEAGUE[leagueCode]) return CUP_NAME_BY_LEAGUE[leagueCode];
-  if (comp === 'LCUP' && leagueCode && LCUP_NAME_BY_LEAGUE[leagueCode]) return LCUP_NAME_BY_LEAGUE[leagueCode];
+  if (comp === 'LCUP' && leagueCode) {
+    if ((leagueCode === 'FR1' || leagueCode === 'FR2' || leagueCode === 'FR3') && season && season >= 2020) {
+      return '法国超级杯';
+    }
+    if (LCUP_NAME_BY_LEAGUE[leagueCode]) return LCUP_NAME_BY_LEAGUE[leagueCode];
+  }
   return LEAGUE_ZH[comp] || comp;
 }
 
