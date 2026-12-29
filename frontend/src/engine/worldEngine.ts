@@ -2083,6 +2083,205 @@ async function cleanSaveNationalitiesIfNeeded(save: any): Promise<boolean> {
   }
 }
 
+const YOUTH_NAMES_BY_COUNTRY: Record<string, { fn: string[]; ln: string[]; nat: string }> = {
+  england: {
+    nat: '英格兰',
+    fn: ['奥利弗', '哈里', '杰克', '乔治', '查理', '阿尔菲', '诺亚', '奥斯卡', '利亚姆', '山姆', '芬利', '汤姆', '本', '卢卡斯', '卡勒姆', '梅森', '伊桑', '哈维'],
+    ln: ['史密斯', '泰勒', '布朗', '威尔逊', '戴维斯', '埃文斯', '沃克', '赖特', '克拉克', '罗宾逊', '霍尔', '格林', '贝克', '哈里斯', '特纳', '帕克', '卡特', '沃德'],
+  },
+  spain: {
+    nat: '西班牙',
+    fn: ['巴勃罗', '雨果', '马丁', '卢卡斯', '马特奥', '丹尼尔', '阿莱克斯', '塞尔吉奥', '哈维尔', '卡洛斯', '迭戈', '伊克尔', '马里奥', '大卫', '阿德里安', '劳尔'],
+    ln: ['加西亚', '罗德里格斯', '冈萨雷斯', '费尔南德斯', '洛佩斯', '马丁内斯', '桑切斯', '佩雷斯', '戈麦斯', '希门尼斯', '鲁伊斯', '莫雷诺', '托雷斯', '拉莫斯', '纳瓦罗', '奥尔蒂斯'],
+  },
+  italy: {
+    nat: '意大利',
+    fn: ['莱昂纳多', '弗朗切斯科', '亚历山德罗', '洛伦佐', '马蒂亚', '托马索', '加布里埃莱', '安德烈亚', '里卡多', '爱德华多', '马特奥', '费德里科', '马尔科', '尼科洛', '西蒙尼', '卢卡'],
+    ln: ['罗西', '鲁索', '法拉利', '埃斯波西托', '比安奇', '罗马诺', '科伦坡', '里奇', '马里诺', '格雷科', '布鲁诺', '加洛', '孔蒂', '德卢卡', '曼奇尼', '科斯塔'],
+  },
+  germany: {
+    nat: '德国',
+    fn: ['诺亚', '莱昂', '保罗', '埃米尔', '芬恩', '路易斯', '卢卡斯', '马克斯', '菲利克斯', '乔纳斯', '朱利安', '蒂姆', '扬', '尼克拉斯', '弗洛里安', '莫里茨'],
+    ln: ['穆勒', '施密特', '施耐德', '菲舍尔', '韦伯', '迈尔', '瓦格纳', '贝克尔', '舒尔茨', '霍夫曼', '科赫', '鲍尔', '里希特', '克莱因', '沃尔夫', '施罗德'],
+  },
+  france: {
+    nat: '法国',
+    fn: ['加布里埃尔', '拉斐尔', '莱奥', '路易', '卢卡斯', '亚当', '阿图尔', '雨果', '朱尔', '恩佐', '泰奥', '诺亚', '马蒂斯', '内森', '保罗', '伊桑'],
+    ln: ['马丁', '贝尔纳', '托马斯', '佩蒂特', '罗贝尔', '里夏尔', '杜兰特', '杜波依斯', '莫罗', '洛朗', '西蒙', '米歇尔', '勒菲弗', '勒鲁', '大卫', '贝特朗'],
+  },
+};
+
+function pickYouthNamePool(country?: string, leagueCode?: string) {
+  const c = String(country || '');
+  const lg = String(leagueCode || '');
+  if (lg.startsWith('GB') || c.includes('英格兰') || c.includes('苏格兰') || c.includes('威尔士') || c.includes('爱尔兰')) return YOUTH_NAMES_BY_COUNTRY.england;
+  if (lg.startsWith('ES') || c.includes('西班牙')) return YOUTH_NAMES_BY_COUNTRY.spain;
+  if (lg.startsWith('IT') || c.includes('意大利')) return YOUTH_NAMES_BY_COUNTRY.italy;
+  if (lg.startsWith('L') || c.includes('德国') || c.includes('奥地利') || c.includes('瑞士')) return YOUTH_NAMES_BY_COUNTRY.germany;
+  if (lg.startsWith('FR') || c.includes('法国') || c.includes('比利时')) return YOUTH_NAMES_BY_COUNTRY.france;
+  return YOUTH_NAMES_BY_COUNTRY.england;
+}
+
+/**
+ * Ensures every active Big-5 & 2nd-tier club (and the player's own club) has a realistic U19 youth academy,
+ * supplementing clubs where the raw Transfermarkt snapshot had 0 or sparse U19 entries (e.g., Blackpool, Brentford, 2023-2025 intakes).
+ */
+function ensureClubYouthAcademies(save: any, isSeasonRollover = false): number {
+  const season = Number(save.meta?.current_season || 2010);
+  const flagKey = `youth_academy_v1_${season}`;
+  if (!isSeasonRollover && save[flagKey]) return 0;
+
+  const myCid = Number(save.meta?.player_club_id || 0);
+  const activeDivs = new Set<string>([...BIG5_CODES, ...Object.values(SECOND_TIER_MAP)]);
+  const targetClubs = (Object.values(save.clubs || {}) as any[]).filter(
+    (c) => c && Number(c.club_id) > 0 && (Number(c.club_id) === myCid || activeDivs.has(c.league_code))
+  );
+  if (!targetClubs.length) {
+    save[flagKey] = true;
+    return 0;
+  }
+
+  const youthByClub = new Map<number, any[]>();
+  const intakeThisSeasonByClub = new Map<number, number>();
+  let maxPid = 9_200_000;
+  for (const p of save.players || []) {
+    const pid = Number(p.player_id || 0);
+    if (pid > maxPid) maxPid = pid;
+    if (p.retired) continue;
+    const cid = Number(p.club_id || 0);
+    if (p.is_youth) {
+      if (!youthByClub.has(cid)) youthByClub.set(cid, []);
+      youthByClub.get(cid)!.push(p);
+    }
+    if (Number(p.youth_entry_season || 0) === season) {
+      intakeThisSeasonByClub.set(cid, (intakeThisSeasonByClub.get(cid) || 0) + 1);
+    }
+  }
+
+  const seed = typeof save.destiny_seed === 'number' ? save.destiny_seed : 123456;
+  const POS_BALANCED = ['GK', 'CB', 'LB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'];
+  let added = 0;
+
+  for (const cl of targetClubs) {
+    const cid = Number(cl.club_id);
+    const isMy = cid === myCid;
+    const existingYouth = youthByClub.get(cid) || [];
+    const curCnt = existingYouth.length;
+    const curIntake = intakeThisSeasonByClub.get(cid) || 0;
+
+    const minRoster = isMy ? 8 : 5;
+    let toCreate = Math.max(0, minRoster - curCnt);
+    // On annual summer rollover, guarantee fresh local 16-17yo intake if historical intake was sparse and academy isn't already huge
+    if (isSeasonRollover && curCnt < 12) {
+      const desiredIntake = isMy ? 3 : 2;
+      toCreate = Math.max(toCreate, Math.max(0, desiredIntake - curIntake));
+      toCreate = Math.min(toCreate, Math.max(0, 14 - curCnt));
+    }
+    if (toCreate <= 0) continue;
+
+    const pool = pickYouthNamePool(cl.country, cl.league_code);
+    const existingNames = new Set(existingYouth.map((x: any) => x.name));
+    const hasGk = existingYouth.some((x: any) => x.pos === 'GK');
+    const rep = Number(cl.reputation || 68);
+    const repBonus = Math.max(0, Math.round((rep - 66) * 0.22));
+
+    for (let k = 0; k < toCreate; k++) {
+      maxPid += 1;
+      const u1 = seededUnit(seed + season * 31, maxPid, 7);
+      const u2 = seededUnit(seed + season * 31, maxPid, 19);
+      const u3 = seededUnit(seed + season * 31, maxPid, 41);
+
+      const posStr = k === 0 && !hasGk ? 'GK' : POS_BALANCED[(cid + k * 3 + Math.floor(u1 * 10)) % POS_BALANCED.length];
+      const ageY = isSeasonRollover ? (u2 < 0.65 ? 16 : 17) : (16 + Math.floor(u2 * 3)); // 16..18
+      const gemChance = rep >= 84 ? 0.11 : rep >= 76 ? 0.075 : 0.05;
+      const isGem = u3 < gemChance;
+      const isSolid = !isGem && u3 < gemChance + 0.22;
+
+      const ovr = Math.max(
+        48,
+        Math.min(64, 49 + repBonus + Math.floor(u1 * 6) + (ageY - 16) * 2 + (isGem ? 3 : 0))
+      );
+      const pot = isGem
+        ? Math.min(91, 82 + Math.floor(u2 * 8) + (rep >= 85 ? 2 : 0))
+        : isSolid
+        ? Math.min(82, 75 + Math.floor(u2 * 7))
+        : Math.max(ovr + 7, Math.min(76, 65 + Math.floor(repBonus * 0.8) + Math.floor(u2 * 9)));
+
+      let pName = '';
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const fn = pool.fn[(maxPid * 7 + cid + k + attempt * 3) % pool.fn.length];
+        const ln = pool.ln[(maxPid * 13 + cid * 5 + k * 2 + attempt * 5) % pool.ln.length];
+        const cand = `${fn}·${ln}`;
+        if (!existingNames.has(cand)) {
+          pName = cand;
+          existingNames.add(cand);
+          break;
+        }
+      }
+      if (!pName) pName = `${pool.fn[maxPid % pool.fn.length]}·${pool.ln[(maxPid + cid) % pool.ln.length]}`;
+
+      const mv = Math.max(50_000, Math.round((isGem ? 950_000 : isSolid ? 320_000 : 110_000) * (1 + repBonus * 0.12)));
+      const yObj: any = {
+        player_id: maxPid,
+        name: pName,
+        en_name: '',
+        birth_year: season - ageY,
+        pos: posStr,
+        height: posStr === 'GK' || posStr === 'CB' ? 185 + (maxPid % 6) : 173 + (maxPid % 10),
+        nationality: pool.nat,
+        injury_proneness: 5 + (maxPid % 5),
+        youth_entry_season: season,
+        potential: pot,
+        club_id: cid,
+        is_youth: 1,
+        base_ovr: ovr,
+        dynamic_delta: 0,
+        ovr,
+        pac: Math.min(85, ovr + (['LW', 'RW', 'ST', 'LB', 'RB'].includes(posStr) ? 5 : 1)),
+        sho: Math.min(84, ovr + (['ST', 'LW', 'RW', 'AM'].includes(posStr) ? 4 : -6)),
+        pas: Math.min(84, ovr + (['CM', 'AM', 'DM'].includes(posStr) ? 4 : -2)),
+        dri: Math.min(86, ovr + (['LW', 'RW', 'AM', 'ST'].includes(posStr) ? 4 : -3)),
+        def: Math.min(84, ovr + (['CB', 'LB', 'RB', 'DM'].includes(posStr) ? 5 : -10)),
+        phy: Math.min(82, ovr - 1),
+        d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
+        market_value: mv,
+        wage: Math.max(1000, Math.round(calcWage(mv, ovr) / 3)),
+        contract_until: season + 4,
+        fitness: 96,
+        morale: 80,
+        morale_reason: '俱乐部 U19 青训梯队成员，渴望冲击一线队',
+        squad_role: 'prospect',
+        injured_days: 0,
+        season_injury_days: 0,
+        exp_ceiling_delta: 0,
+        transfer_listed: 0,
+        loan_parent_club_id: 0,
+        loan_wage_share: 1.0,
+        loan_buy_option: 0,
+        loan_until_season: 0,
+        individual_focus: '',
+        secondary_positions: [],
+        position_train: '',
+        position_train_progress: 0,
+        season_apps: 0,
+        season_starts: 0,
+        season_goals: 0,
+        season_assists: 0,
+        season_rating_sum: 0,
+        season_rating_cnt: 0,
+        retired: 0,
+      };
+      yObj.secondary_positions = computeSecondaryPositions(yObj);
+      initPlayerDestiny(yObj, season, seed);
+      save.players.push(yObj);
+      added++;
+    }
+  }
+
+  save[flagKey] = true;
+  return added;
+}
+
 function ensureCleanLoanStates(save: any): boolean {
   let dirty = false;
   const season = Number(save.meta?.current_season || 2010);
@@ -2115,8 +2314,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b7 = ensureSimplifiedNamesIfNeeded(cached);
     const b8 = ensureCuratedLegendsIfNeeded(cached);
     const b9 = ensureCleanLoanStates(cached);
+    const b10 = ensureClubYouthAcademies(cached, false) > 0;
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -2132,8 +2332,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b7 = ensureSimplifiedNamesIfNeeded(s);
   const b8 = ensureCuratedLegendsIfNeeded(s);
   const b9 = ensureCleanLoanStates(s);
+  const b10 = ensureClubYouthAcademies(s, false) > 0;
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10) await persistSave(s);
   return s;
 }
 
@@ -4098,6 +4299,7 @@ export const localApi = {
     ensureAiClubTacticsIfNeeded(save);
     ensureSimplifiedNamesIfNeeded(save);
     ensureCuratedLegendsIfNeeded(save);
+    ensureClubYouthAcademies(save, false);
     if (gameMode === 'beginner') {
       aiAutoManageLineup(save, clubId);
       aiAutoManageTraining(save);
@@ -6432,6 +6634,10 @@ export const localApi = {
 
     // 4.4 Inject any curated legends reaching youth_entry_season in newSeason (e.g. Theo Hernández in 2014)
     ensureCuratedLegendsIfNeeded(save);
+    // 4.45 Supplement local U19 academy intake for clubs with sparse/missing historical Transfermarkt U19 entries
+    save.meta.current_season = String(newSeason);
+    newYouthCnt += ensureClubYouthAcademies(save, true);
+    save.meta.current_season = String(oldSeason);
 
     // 4.5 Emergency Minimum First-Team Squad Floor (16 players): prevent soft-lock if user forgot to renew many contracts
     const emergencyPromoted: string[] = [];
