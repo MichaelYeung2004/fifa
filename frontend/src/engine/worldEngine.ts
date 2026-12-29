@@ -102,6 +102,103 @@ const ROLE_LABELS: Record<RolePromise, string> = {
 };
 const ROLE_RANK: Record<RolePromise, number> = { key: 4, starter: 3, rotation: 2, prospect: 1 };
 
+function seededUnit(seed: number, pid: number, salt = 1): number {
+  let x = (Math.imul(seed ^ (pid * 2654435761), 1597334677) ^ Math.imul(salt, 2246822519)) >>> 0;
+  x = ((x ^ (x >>> 16)) * 2246822507) >>> 0;
+  x = ((x ^ (x >>> 13)) * 3266489909) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+
+function initPlayerDestiny(p: any, season: number, saveSeed: number) {
+  if (typeof p.destiny_offset === 'number') return;
+  const age = season - Number(p.birth_year || season - 20);
+  p.exp_ceiling_delta = Number(p.exp_ceiling_delta || 0);
+  p.season_injury_days = Number(p.season_injury_days || 0);
+  if (age >= 25) {
+    p.destiny_offset = 0;
+    return;
+  }
+  const r = seededUnit(saveSeed, p.player_id, 17);
+  const r2 = seededUnit(saveSeed, p.player_id, 31);
+  if (r < 0.17) {
+    // 17% Stalled / Unfulfilled wonderkid (bottleneck, poor adaptation, injuries)
+    p.destiny_offset = -(5 + Math.floor(r2 * 7)); // -5 to -11
+    if (r2 > 0.55) p.injury_proneness = Math.min(10, (p.injury_proneness || 6) + 1);
+  } else if (r < 0.30) {
+    // 13% Parallel-universe Breakout / Late Bloomer
+    p.destiny_offset = 5 + Math.floor(r2 * 7); // +5 to +11
+  } else if (r < 0.38) {
+    // 8% Injury-prone fragile trajectory
+    p.destiny_offset = -(2 + Math.floor(r2 * 4)); // -2 to -5
+    p.injury_proneness = Math.min(10, (p.injury_proneness || 6) + 2);
+  } else {
+    // 62% Near-historical trajectory with mild +/-2 variance
+    p.destiny_offset = Math.round((r2 - 0.5) * 4);
+  }
+}
+
+function ensurePlayerDestiniesIfNeeded(save: any): boolean {
+  if (save.destiny_v1 && typeof save.destiny_seed === 'number') return false;
+  const seed = typeof save.destiny_seed === 'number' ? save.destiny_seed : Math.floor(Math.random() * 1_000_000_000) + 1;
+  save.destiny_seed = seed;
+  const season = Number(save.meta?.current_season || 2010);
+  for (const p of save.players || []) {
+    initPlayerDestiny(p, season, seed);
+  }
+  save.destiny_v1 = true;
+  return true;
+}
+
+function effectivePotential(p: any): number {
+  const raw = Number(p.potential || p.ovr || 70);
+  const div = Number(p.destiny_offset || 0) + Math.round(Number(p.exp_ceiling_delta || 0));
+  return Math.max(Number(p.ovr || 50), Math.min(96, raw + div));
+}
+
+function buildScoutPotential(save: any, p: any, season: number) {
+  const seed = Number(save.destiny_seed || 12345);
+  const age = season - Number(p.birth_year || season - 22);
+  const curOvr = Number(p.ovr || 50);
+  const rawPot = Number(p.potential || curOvr || 70);
+  const effPot = effectivePotential(p);
+  // Youngsters carry strong scouting fog-of-war; unproven low-OVR teens (e.g. 16yo OVR 55) are NOT omnisciently flagged as 5-star stars!
+  const matureWeight = age <= 18 ? 0.25 : age <= 20 ? 0.42 : age <= 22 ? 0.62 : age <= 24 ? 0.80 : 0.95;
+  const expReveal = Math.min(0.25, ((p.season_apps || 0) / 30) * 0.25);
+  const wEff = Math.min(1, matureWeight + expReveal);
+  let baseEst = rawPot * (1 - wEff) + effPot * wEff;
+  if (age <= 19 && curOvr <= 68) {
+    // Unproven teenager fog: scouts anchor heavily on observable current ability + youth projection
+    const observableProj = Math.min(86, curOvr + 15 + (age <= 17 ? 3 : 0));
+    baseEst = observableProj * 0.62 + baseEst * 0.38;
+  } else if (age <= 21 && curOvr <= 72) {
+    const observableProj = Math.min(87, curOvr + 12);
+    baseEst = observableProj * 0.38 + baseEst * 0.62;
+  }
+
+  const noiseAmp = age <= 19 ? 9.0 : age <= 21 ? 6.0 : age <= 23 ? 3.5 : age <= 25 ? 2.0 : 1.0;
+  const u = seededUnit(seed, p.player_id, 73) + seededUnit(seed, p.player_id, 97) - 1; // triangular [-1, 1]
+  const est = Math.max(curOvr, Math.min(95, Math.round(baseEst + u * noiseAmp)));
+
+  let stars = 3;
+  let starsText = '★★★☆☆';
+  let label = '联赛主力';
+  let tier: 'elite' | 'high' | 'good' | 'avg' | 'low' = 'good';
+  if (est >= 87) {
+    stars = 5; starsText = '★★★★★'; label = age >= 27 ? '世界级球星' : '顶级天赋'; tier = 'elite';
+  } else if (est >= 82) {
+    stars = 4; starsText = '★★★★☆'; label = age >= 27 ? '豪门主力' : '豪门潜力'; tier = 'high';
+  } else if (est >= 76) {
+    stars = 3; starsText = '★★★☆☆'; label = '联赛主力'; tier = 'good';
+  } else if (est >= 70) {
+    stars = 2; starsText = '★★☆☆☆'; label = '轮换水准'; tier = 'avg';
+  } else {
+    stars = 1; starsText = '★☆☆☆☆'; label = '上限有限'; tier = 'low';
+  }
+
+  const uncertainty = age <= 19 ? '新星波动大' : age <= 22 ? '成长待验证' : age <= 25 ? '趋于定型' : '已近巅峰';
+  return { stars, stars_text: starsText, label, tier, est, uncertainty };
+}
+
 function calcClubWeeklyWages(save: any, cid: number): number {
   const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
   const myLoansOut = save.players.filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid);
@@ -1423,8 +1520,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b2 = await enrichGlobalLeaguesIfNeeded(cached);
     const b3 = ensureAiClubTacticsIfNeeded(cached);
     const b4 = await cleanSaveNationalitiesIfNeeded(cached);
+    const b5 = ensurePlayerDestiniesIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -1435,8 +1533,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b2 = await enrichGlobalLeaguesIfNeeded(s);
   const b3 = ensureAiClubTacticsIfNeeded(s);
   const b4 = await cleanSaveNationalitiesIfNeeded(s);
+  const b5 = ensurePlayerDestiniesIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5) await persistSave(s);
   return s;
 }
 
@@ -1949,7 +2048,12 @@ function applyWeeklyTraining(save: any, curDate: string) {
     // High-intensity training muscle strain risk if tired
     if (p.injured_days === 0 && plan.intensity === 'high' && (p.fitness ?? 95) < 74) {
       if (Math.random() < 0.022 * ((p.injury_proneness || 6) / 7)) {
-        p.injured_days = 10 + Math.floor(Math.random() * 16);
+        const injDays = 10 + Math.floor(Math.random() * 16);
+        p.injured_days = injDays;
+        p.season_injury_days = (p.season_injury_days || 0) + injDays;
+        if (injDays >= 21 && Math.random() < 0.3) {
+          p.exp_ceiling_delta = Math.max(-10, (p.exp_ceiling_delta || 0) - 1.2);
+        }
         p.morale = Math.max(25, (p.morale ?? 75) - 6);
         p.morale_reason = '高强度训练拉伤，正在恢复';
         addInbox(save, curDate, 'medical', `训练伤病：${p.name} 肌肉拉伤`, `由于高强度训练负荷过大且体能未恢复，${p.name} 拉伤预计缺阵 ${p.injured_days} 天。`);
@@ -1971,7 +2075,8 @@ function applyWeeklyTraining(save: any, curDate: string) {
       p.morale_reason = p.morale >= 84 ? '球队战绩出色，士气高涨' : p.morale >= 68 ? '心态平稳，专注训练' : '期待用表现赢得更多信心';
     }
 
-    const headroom = Math.max(0, p.potential - p.ovr);
+    const effPot = effectivePotential(p);
+    const headroom = Math.max(0, effPot - p.ovr);
     const avgRat = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.6;
     const ind = p.individual_focus || '';
     const maxDelta = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
@@ -1984,7 +2089,7 @@ function applyWeeklyTraining(save: any, curDate: string) {
       const ptB = p.season_apps >= 5 ? 0.015 : age <= 23 && !p.is_youth && month >= 11 ? -0.02 : 0;
       let raw = 0.016 * ageF * focus.growth * intMult + perfF + morF * 0.04 + ptB + (ind ? 0.018 : 0);
       if (p.dynamic_delta >= maxDelta - 0.8 && raw > 0) raw *= 0.15;
-      else if (headroom <= 0 && raw > 0) raw *= 0.15;
+      else if (headroom <= 0 && raw > 0) raw *= 0.12;
       wDelta = Math.max(-0.08, Math.min(0.08, raw));
     } else {
       wDelta = -0.03;
@@ -2003,7 +2108,7 @@ function applyWeeklyTraining(save: any, curDate: string) {
     }
   }
 
-  // Track loaned-out players' match development & growth every Monday (respecting potential headroom!)
+  // Track loaned-out players' match development & growth every Monday (respecting effectivePotential headroom!)
   for (const lp of save.players) {
     if (lp.retired || lp.loan_parent_club_id !== myCid || lp.club_id === myCid) continue;
     const age = season - lp.birth_year;
@@ -2011,7 +2116,7 @@ function applyWeeklyTraining(save: any, curDate: string) {
     const leagueBonus = hostClub && BIG5_CODES.includes(hostClub.league_code) ? 1.2 : 1.0;
     const ageF = age <= 21 ? 1.45 : age <= 24 ? 1.0 : 0.35;
     const maxDelta = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
-    const headroom = Math.max(0, (lp.potential || lp.ovr) - lp.ovr);
+    const headroom = Math.max(0, effectivePotential(lp) - lp.ovr);
     let gain = Math.min(0.14, 0.042 * ageF * leagueBonus);
     if (headroom <= 0) gain *= 0.15;
     else if ((lp.dynamic_delta || 0) >= maxDelta - 0.8) gain *= 0.2;
@@ -3105,6 +3210,7 @@ export const localApi = {
     const coreMap = new Map<number, any[]>();
     for (const r of core.rows) coreMap.set(r[0], r);
 
+    const destinySeed = Math.floor(Math.random() * 1_000_000_000) + 1;
     const players: any[] = [];
     for (const s of snap) {
       const pid = s[0];
@@ -3113,7 +3219,7 @@ export const localApi = {
       const cid = clubs[String(s[1])] ? s[1] : 0;
       const mv = Math.max(50_000, (s[10] || 100) * 1000);
       const ovr = s[3];
-      players.push({
+      const pObj: any = {
         player_id: pid,
         name: cm[1],
         en_name: cm[10] || '',
@@ -3139,6 +3245,8 @@ export const localApi = {
         morale_reason: s[2] ? '渴望证明自己，冲击一线队' : '赛季备战状态良好',
         missed_matches: 0,
         injured_days: 0,
+        season_injury_days: 0,
+        exp_ceiling_delta: 0,
         transfer_listed: 0,
         loan_parent_club_id: 0,
         loan_wage_share: 1.0,
@@ -3152,7 +3260,9 @@ export const localApi = {
         season_rating_sum: 0,
         season_rating_cnt: 0,
         retired: 0,
-      });
+      };
+      initPlayerDestiny(pObj, season, destinySeed);
+      players.push(pObj);
     }
 
     let mid = 0;
@@ -3230,6 +3340,8 @@ export const localApi = {
       global_leagues_v1: true,
       nats_clean_v1: true,
       tactics_dna_v1: false,
+      destiny_v1: true,
+      destiny_seed: destinySeed,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
       next_match_id: mid,
@@ -3423,6 +3535,7 @@ export const localApi = {
       .map((p: any) => ({
         ...p,
         age: season - p.birth_year,
+        scout_potential: buildScoutPotential(save, p, season),
         squad_role: (p.squad_role as RolePromise) || (p.is_youth ? 'prospect' : 'rotation'),
         role_can_change: p.last_role_change_month !== curMonth,
         is_loaned_in: Boolean(p.loan_parent_club_id && p.loan_parent_club_id !== cid),
@@ -3434,6 +3547,7 @@ export const localApi = {
       .map((p: any) => ({
         ...p,
         age: season - p.birth_year,
+        scout_potential: buildScoutPotential(save, p, season),
         host_club_name: save.clubs[String(p.club_id)]?.name || '',
         host_league_code: save.clubs[String(p.club_id)]?.league_code || 'OTHER',
       }))
@@ -3556,7 +3670,7 @@ export const localApi = {
     const season = Number(save.meta.current_season);
     const players = save.players
       .filter((p: any) => p.club_id === cid && !p.retired)
-      .map((p: any) => ({ ...p, age: season - p.birth_year }))
+      .map((p: any) => ({ ...p, age: season - p.birth_year, scout_potential: buildScoutPotential(save, p, season) }))
       .sort((a: any, b: any) => a.is_youth - b.is_youth || b.ovr - a.ovr);
     return { plan: save.training_plan, focus_options: TRAINING_FOCUSES, players };
   },
@@ -3593,9 +3707,15 @@ export const localApi = {
     const sortBy = String(params.sort_by || 'ovr');
     const page = Math.max(1, Number(params.page || 1));
     const pageSize = 40;
+    const isProMode = !isBeginnerSave(save);
 
     const filtered: any[] = [];
     const scoreMap = new Map<number, number>();
+    const scoutCache = new Map<number, any>();
+    const getScout = (p: any) => {
+      if (!scoutCache.has(p.player_id)) scoutCache.set(p.player_id, buildScoutPotential(save, p, season));
+      return scoutCache.get(p.player_id);
+    };
     for (const p of save.players) {
       if (p.retired || p.club_id === cid) continue;
       if (pos && p.pos !== pos) continue;
@@ -3603,7 +3723,14 @@ export const localApi = {
       const age = season - p.birth_year;
       if (maxAge < 45 && age > maxAge) continue;
       if (onlyYouth && !p.is_youth) continue;
-      if (onlyWk && (age > 21 || p.potential < 82)) continue;
+      if (onlyWk) {
+        if (age > 21) continue;
+        if (isProMode) {
+          if (getScout(p).est < 81) continue;
+        } else if (p.potential < 82) {
+          continue;
+        }
+      }
       const cl = save.clubs[String(p.club_id)];
       if (league && cl?.league_code !== league) continue;
       if (normQ) {
@@ -3615,10 +3742,16 @@ export const localApi = {
     }
 
     const baseCmp = (a: any, b: any) => {
-      if (sortBy === 'potential') return b.potential - a.potential || b.ovr - a.ovr;
+      if (sortBy === 'potential') {
+        if (isProMode) return getScout(b).est - getScout(a).est || b.ovr - a.ovr;
+        return b.potential - a.potential || b.ovr - a.ovr;
+      }
       if (sortBy === 'value_desc') return b.market_value - a.market_value;
       if (sortBy === 'value_asc') return a.market_value - b.market_value || b.ovr - a.ovr;
-      if (sortBy === 'age_asc') return b.birth_year - a.birth_year || b.potential - a.potential;
+      if (sortBy === 'age_asc') {
+        if (isProMode) return b.birth_year - a.birth_year || getScout(b).est - getScout(a).est;
+        return b.birth_year - a.birth_year || b.potential - a.potential;
+      }
       return b.ovr - a.ovr || b.market_value - a.market_value;
     };
     if (normQ) {
@@ -3631,7 +3764,8 @@ export const localApi = {
     const slice = filtered.slice((page - 1) * pageSize, page * pageSize).map((p) => {
       const cl = save.clubs[String(p.club_id)];
       const age = season - p.birth_year;
-      const potPrem = age <= 21 && p.potential >= 85 ? 1.25 : 1.0;
+      const scoutPot = getScout(p);
+      const potPrem = age <= 21 && (isProMode ? scoutPot.est >= 84 : p.potential >= 85) ? 1.25 : 1.0;
       const remYrs = Math.max(1, p.contract_until - season);
       const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
       const defRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
@@ -3640,6 +3774,7 @@ export const localApi = {
       return {
         ...p,
         age,
+        scout_potential: scoutPot,
         club_name: cl?.name || '自由球员',
         club_league: cl?.league_code || 'FREE',
         asking_price: p.club_id === 0 ? 0 : Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12)),
@@ -4007,7 +4142,8 @@ export const localApi = {
         role,
       };
     });
-    return { player: p, destinations: picks };
+    const season = Number(save.meta.current_season);
+    return { player: { ...p, scout_potential: buildScoutPotential(save, p, season) }, destinations: picks };
   },
 
   async loanOutPlayer(saveId: string, playerId: number, destClubId: number, loanFee: number, wageShare: number) {
@@ -4069,12 +4205,20 @@ export const localApi = {
 
   async getOffers(saveId: string) {
     const save = await loadSave(saveId);
+    const season = Number(save.meta.current_season);
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
     const offers = save.transfer_offers
       .filter((o: any) => o.status === 'PENDING')
       .map((o: any) => {
         const p = pMap.get(o.player_id);
-        return { ...o, pos: p?.pos || 'ST', ovr: p?.ovr || 70, market_value: p?.market_value || 0, potential: p?.potential || 75 };
+        return {
+          ...o,
+          pos: p?.pos || 'ST',
+          ovr: p?.ovr || 70,
+          market_value: p?.market_value || 0,
+          potential: p?.potential || 75,
+          scout_potential: p ? buildScoutPotential(save, p, season) : null,
+        };
       });
     return { offers, history: save.transfers.slice(0, 25) };
   },
@@ -4250,7 +4394,7 @@ export const localApi = {
 
     offers.sort((a, b) => b.fee - a.fee);
     return {
-      player: { ...p, age },
+      player: { ...p, age, scout_potential: buildScoutPotential(save, p, season) },
       offers,
     };
   },
@@ -4744,6 +4888,10 @@ export const localApi = {
         if (team.club_id === cid) {
           if (sp.injured_days_added > 0) {
             dbp.injured_days = Math.max(dbp.injured_days || 0, sp.injured_days_added);
+            dbp.season_injury_days = (dbp.season_injury_days || 0) + sp.injured_days_added;
+            if (sp.injured_days_added >= 20 && Math.random() < 0.3) {
+              dbp.exp_ceiling_delta = Math.max(-10, (dbp.exp_ceiling_delta || 0) - 1.5);
+            }
             dbp.morale_reason = '比赛中体能透支拉伤，正在恢复';
             addInbox(save, sess.match_date, 'medical', `比赛伤病：${dbp.name} 肌肉拉伤`, `${dbp.name} 在比赛中因体能过度消耗拉伤，预计缺阵 ${sp.injured_days_added} 天。`);
           } else if (sp.red > 0) {
@@ -5120,53 +5268,108 @@ export const localApi = {
       }
     }
 
-    // 3. Evolve existing players (historical base_ovr + persistent dynamic_delta!)
+    // 3. Evolve existing players (Alternate-Universe Destiny + Lived Experience + Historical Anchor!)
     const snapMap = new Map<number, any[]>();
     for (const s of newSnap) snapMap.set(s[0], s);
 
     const isUnemployedPre = save.meta.is_unemployed === '1';
+    const destinySeed = Number(save.destiny_seed || 12345);
     const expiredFreeDepartures: string[] = [];
     const expiringNextYear: string[] = [];
+    const breakoutNotes: string[] = [];
+    const stalledNotes: string[] = [];
 
     const existingPids = new Set<number>();
     for (const p of save.players) {
       existingPids.add(p.player_id);
       if (p.retired) continue;
+      initPlayerDestiny(p, oldSeason, destinySeed);
       const age = newSeason - p.birth_year;
       if (age >= 38 || (age >= 35 && Math.random() < (age - 34) * 0.28)) {
         p.retired = 1;
         continue;
       }
-      const hs = snapMap.get(p.player_id);
-      let newBase = p.base_ovr;
-      let histMv = p.market_value;
-      if (hs && newSeason <= 2025) {
-        newBase = hs[3];
-        p.pac = Math.min(99, Math.max(25, hs[4] + Math.round(p.d_pac || 0)));
-        p.sho = Math.min(99, Math.max(25, hs[5] + Math.round(p.d_sho || 0)));
-        p.pas = Math.min(99, Math.max(25, hs[6] + Math.round(p.d_pas || 0)));
-        p.dri = Math.min(99, Math.max(25, hs[7] + Math.round(p.d_dri || 0)));
-        p.def = Math.min(99, Math.max(25, hs[8] + Math.round(p.d_def || 0)));
-        p.phy = Math.min(99, Math.max(25, hs[9] + Math.round(p.d_phy || 0)));
-        histMv = Math.max(50_000, (hs[10] || 100) * 1000);
-      } else {
-        const step = age <= 23 && p.base_ovr < p.potential ? 2 : age >= 32 ? -2 : 0;
-        newBase = Math.max(48, Math.min(94, p.base_ovr + step));
+
+      // Lived-experience career trajectory impact for user's players (playing time, form, injuries & hoarding!)
+      const wasMyPlayer = p.club_id === myCid;
+      const avgR = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.5;
+      const prevBase = p.base_ovr;
+      if (wasMyPlayer) {
+        if (age <= 24 && p.season_apps >= 22 && (avgR >= 7.25 || (p.season_goals || 0) >= 14)) {
+          const boost = avgR >= 7.5 || (p.season_goals || 0) >= 18 ? 2.6 : 1.6;
+          p.exp_ceiling_delta = Math.min(9, (p.exp_ceiling_delta || 0) + boost);
+          if (boost >= 2.0 || (p.exp_ceiling_delta || 0) >= 3.0) {
+            breakoutNotes.push(`${p.name}（${p.season_apps}场，均分 ${avgR.toFixed(2)}，上限突破）`);
+          }
+        } else if (age <= 24 && p.season_apps >= 16 && avgR >= 6.85) {
+          p.exp_ceiling_delta = Math.min(9, (p.exp_ceiling_delta || 0) + 0.7);
+        } else if (age <= 23 && !p.is_youth && p.season_apps < 8) {
+          // Hoarding wonderkids on the bench permanently erodes their development!
+          const drop = p.season_apps < 4 ? 2.8 : 1.6;
+          p.exp_ceiling_delta = Math.max(-10, (p.exp_ceiling_delta || 0) - drop);
+          stalledNotes.push(`${p.name}（仅出场 ${p.season_apps} 次，缺乏实战锻炼导致成长受阻）`);
+        }
+        if ((p.season_injury_days || 0) >= 42) {
+          p.exp_ceiling_delta = Math.max(-10, (p.exp_ceiling_delta || 0) - 1.6);
+          stalledNotes.push(`${p.name}（赛季累计伤缺 ${p.season_injury_days} 天，身体机能受损）`);
+        }
       }
 
-      if (p.club_id === myCid) {
-        const avgR = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.5;
+      const hs = snapMap.get(p.player_id);
+      let newBase = p.base_ovr;
+      let histOvrAnchor = p.base_ovr;
+      let histMv = p.market_value;
+      const divProgress = age <= 17 ? 0.22 : age <= 20 ? 0.48 : age <= 23 ? 0.76 : 1.0;
+      const totalDiv = Number(p.destiny_offset || 0) + Number(p.exp_ceiling_delta || 0);
+
+      if (hs && newSeason <= 2025) {
+        histOvrAnchor = hs[3];
+        let appliedDiv = Math.round(totalDiv * divProgress);
+        // Smooth diminishing returns above 86 OVR so breakout stars peak realistically around 87-91 rather than flooding 95+!
+        if (appliedDiv > 0 && hs[3] + appliedDiv > 86) {
+          const baseOver = Math.max(0, hs[3] - 86);
+          const extraOver = Math.max(0, hs[3] + appliedDiv - Math.max(86, hs[3]));
+          const maxCap = hs[3] >= 90 ? 95 : 91;
+          newBase = Math.min(maxCap, Math.max(86, hs[3]) + Math.round(extraOver * 0.42) - (baseOver > 0 ? 0 : 0));
+        } else {
+          newBase = Math.max(48, Math.min(95, hs[3] + appliedDiv));
+        }
+        // Anti-hoarding guard: benched U23 at user's club cannot magically gain +5 OVR from real-life history!
+        if (wasMyPlayer && age <= 23 && !p.is_youth && p.season_apps < 8) {
+          const maxGain = p.season_apps < 3 ? -1 : 1;
+          newBase = Math.min(newBase, Math.max(48, prevBase + maxGain));
+        }
+        const attrShift = Math.round((newBase - hs[3]) * 0.85);
+        p.pac = Math.min(99, Math.max(25, hs[4] + attrShift + Math.round(p.d_pac || 0)));
+        p.sho = Math.min(99, Math.max(25, hs[5] + attrShift + Math.round(p.d_sho || 0)));
+        p.pas = Math.min(99, Math.max(25, hs[6] + attrShift + Math.round(p.d_pas || 0)));
+        p.dri = Math.min(99, Math.max(25, hs[7] + attrShift + Math.round(p.d_dri || 0)));
+        p.def = Math.min(99, Math.max(25, hs[8] + attrShift + Math.round(p.d_def || 0)));
+        p.phy = Math.min(99, Math.max(25, hs[9] + attrShift + Math.round(p.d_phy || 0)));
+        histMv = Math.max(50_000, (hs[10] || 100) * 1000);
+      } else {
+        const effCeil = effectivePotential(p);
+        let step = 0;
+        if (age <= 24 && p.base_ovr < effCeil) {
+          step = wasMyPlayer && !p.is_youth && p.season_apps < 6 ? 0 : Math.min(3, Math.max(1, Math.round((effCeil - p.base_ovr) * 0.35)));
+        } else if (age >= 32) {
+          step = -2;
+        }
+        newBase = Math.max(48, Math.min(95, p.base_ovr + step));
+      }
+
+      if (wasMyPlayer) {
         const maxD = age <= 23 ? 5.0 : age <= 27 ? 3.5 : 2.0;
-        p.dynamic_delta = p.dynamic_delta * 0.8;
+        p.dynamic_delta = p.dynamic_delta * 0.78;
         if (p.season_apps >= 20 && avgR >= 7.2) p.dynamic_delta = Math.min(maxD, p.dynamic_delta + 0.6);
-        else if (age <= 22 && !p.is_youth && p.season_apps < 5) p.dynamic_delta = Math.max(-5, p.dynamic_delta - 1.0);
+        else if (age <= 22 && !p.is_youth && p.season_apps < 6) p.dynamic_delta = Math.max(-5, p.dynamic_delta - 1.2);
       }
       p.base_ovr = newBase;
       p.ovr = Math.max(45, Math.min(96, Math.round(newBase + p.dynamic_delta)));
-      const mvMult = Math.max(0.55, Math.min(1.65, Math.pow(1.11, p.ovr - newBase)));
+      const mvMult = Math.max(0.42, Math.min(2.4, Math.pow(1.11, p.ovr - histOvrAnchor)));
       p.market_value = Math.max(50_000, Math.min(220_000_000, Math.round(histMv * mvMult)));
       if (p.is_youth && age >= 20) {
-        if (p.ovr >= 66 || p.potential >= 78) {
+        if (p.ovr >= 66 || effectivePotential(p) >= 77) {
           p.is_youth = 0;
         } else {
           // Real-world U19 academy release list: low-potential 20yo graduates become free agents instead of bloating 1st team
@@ -5193,6 +5396,7 @@ export const localApi = {
       }
       p.fitness = 96;
       p.injured_days = 0;
+      p.season_injury_days = 0;
       p.season_apps = 0; p.season_starts = 0; p.season_goals = 0; p.season_assists = 0; p.season_rating_sum = 0; p.season_rating_cnt = 0;
     }
 
@@ -5207,18 +5411,20 @@ export const localApi = {
         const cid = save.clubs[String(s[1])] ? s[1] : 0;
         const mv = Math.max(50_000, (s[10] || 100) * 1000);
         const posStr = core.pos[cm[3]] || 'ST';
-        save.players.push({
+        const newY: any = {
           player_id: cm[0], name: cm[1], en_name: cm[10] || '', birth_year: cm[2], pos: posStr, height: cm[4],
           nationality: core.nats[cm[5]] || 'Other', injury_proneness: cm[6], youth_entry_season: cm[7], potential: cm[9],
           club_id: cid, is_youth: 1, base_ovr: s[3], dynamic_delta: 0, ovr: s[3],
           pac: s[4], sho: s[5], pas: s[6], dri: s[7], def: s[8], phy: s[9],
           d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
           market_value: mv, wage: Math.max(1000, Math.round(calcWage(mv, s[3]) / 3)), contract_until: newSeason + 4,
-          fitness: 96, morale: 78, injured_days: 0, transfer_listed: 0,
+          fitness: 96, morale: 78, injured_days: 0, season_injury_days: 0, exp_ceiling_delta: 0, transfer_listed: 0,
           loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
           individual_focus: '',
           season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
-        });
+        };
+        initPlayerDestiny(newY, newSeason, destinySeed);
+        save.players.push(newY);
         newYouthCnt++;
         if (cm[9] >= 86) {
           notableWk.push({ potential: cm[9], name: cm[1], pos: posStr, club: save.clubs[String(cid)]?.name || '自由青训' });
@@ -5423,6 +5629,16 @@ export const localApi = {
         `因一线队人员紧缺，俱乐部已从青训营临时提拔以下球员补充阵容：${emergencyPromoted.join('、')}。建议及时在转会市场引援或续约主力！`
       );
     }
+    if (breakoutNotes.length || stalledNotes.length) {
+      const lines: string[] = [];
+      if (breakoutNotes.length) lines.push(`潜力爆发突破：${breakoutNotes.slice(0, 6).join('、')}`);
+      if (stalledNotes.length) lines.push(`成长受阻预警：${stalledNotes.slice(0, 6).join('、')}`);
+      addInbox(
+        save, save.meta.current_date, 'youth',
+        `年度球员成长与轨迹报告`,
+        `结合上赛季实际出场、比赛表现与伤病经历，队内年轻球员发展轨迹已发生动态变化：\n${lines.join('\n')}`
+      );
+    }
     if (newYouthCnt > 0) {
       addInbox(
         save, save.meta.current_date, 'youth',
@@ -5507,12 +5723,15 @@ export const localApi = {
         away_name: save.clubs[String(m.away_club_id)]?.name || '',
       }));
 
+    const isProMode = !isBeginnerSave(save);
     const squad = save.players
       .filter((p: any) => p.club_id === clubId && !p.retired)
-      .map((p: any) => ({ ...p, age: season - p.birth_year }))
+      .map((p: any) => ({ ...p, age: season - p.birth_year, scout_potential: buildScoutPotential(save, p, season) }))
       .sort((a: any, b: any) => a.is_youth - b.is_youth || b.ovr - a.ovr);
     const firstTeam = squad.filter((p: any) => !p.is_youth);
-    const youthTeam = squad.filter((p: any) => p.is_youth).sort((a: any, b: any) => b.potential - a.potential || b.ovr - a.ovr);
+    const youthTeam = squad
+      .filter((p: any) => p.is_youth)
+      .sort((a: any, b: any) => (isProMode ? (b.scout_potential?.est || 0) - (a.scout_potential?.est || 0) : b.potential - a.potential) || b.ovr - a.ovr);
 
     const starters = lineup.starters.map((p: any, idx: number) => ({
       ...p,

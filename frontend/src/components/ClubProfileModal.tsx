@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { X, Users, Shield, Trophy, TrendingUp } from 'lucide-react';
-import { api, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, shortPlayerName } from '../api';
+import { api, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
   clubId: number;
+  gameMode?: 'pro' | 'beginner';
   onClose: () => void;
   onInspectClub?: (clubId: number) => void;
 }
 
-export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onInspectClub }) => {
+export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = 'pro', onClose, onInspectClub }) => {
+  const isPro = gameMode === 'pro';
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'overview' | 'squad' | 'youth'>('overview');
@@ -337,7 +339,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
                       <th className="py-2 px-2 text-center">位置</th>
                       <th className="py-2 px-2 text-center">年龄</th>
                       <th className="py-2 px-2 text-center">能力</th>
-                      <th className="py-2 px-2 text-center">潜力</th>
+                      <th className="py-2 px-2 text-center">{isPro ? '球探潜力' : '潜力'}</th>
                       <th className="py-2 px-2 text-center hidden sm:table-cell">本季数据</th>
                       <th className="py-2 px-3 text-right">身价</th>
                     </tr>
@@ -358,7 +360,20 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
                         <td className="py-2 px-2 text-center tabular-nums">
                           <span className={`px-1.5 py-0.5 rounded border font-bold ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
                         </td>
-                        <td className="py-2 px-2 text-center tabular-nums font-semibold text-slate-700">{p.potential}</td>
+                        <td className="py-2 px-2 text-center tabular-nums">
+                          {isPro ? (
+                            (() => {
+                              const sp = scoutPotentialBadge(p.scout_potential);
+                              return (
+                                <span title={sp.title} className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap inline-block ${sp.cls}`}>
+                                  {sp.stars}
+                                </span>
+                              );
+                            })()
+                          ) : (
+                            <span className="font-semibold text-slate-700">{p.potential}</span>
+                          )}
+                        </td>
                         <td className="py-2 px-2 text-center tabular-nums text-slate-500 hidden sm:table-cell">
                           {p.season_apps}场 {p.season_goals}球 {p.season_assists}助
                         </td>

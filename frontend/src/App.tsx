@@ -502,6 +502,7 @@ export function App() {
           ) : tab === 'transfers' ? (
             <TransferMarketView
               saveId={saveId}
+              gameMode={gameMode}
               onRefreshGlobal={() => loadDashboard(saveId)}
               onInspectClub={(cid) => setInspectClubId(cid)}
             />
@@ -542,6 +543,7 @@ export function App() {
         <ClubProfileModal
           saveId={saveId}
           clubId={inspectClubId}
+          gameMode={gameMode}
           onClose={() => setInspectClubId(null)}
           onInspectClub={(cid) => setInspectClubId(cid)}
         />

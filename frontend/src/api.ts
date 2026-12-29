@@ -113,6 +113,27 @@ export function ovrBadgeClass(ovr: number): string {
   return 'bg-slate-100 text-slate-700 border-slate-200';
 }
 
+export function scoutPotentialBadge(sp?: { stars?: number; stars_text?: string; label?: string; tier?: string; uncertainty?: string } | null): {
+  stars: string;
+  label: string;
+  cls: string;
+  title: string;
+} {
+  const tier = sp?.tier || 'good';
+  const stars = sp?.stars_text || '★★★☆☆';
+  const label = sp?.label || '联赛主力';
+  const cls =
+    tier === 'elite'
+      ? 'bg-amber-50 text-amber-800 border-amber-300'
+      : tier === 'high'
+      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+      : tier === 'good'
+      ? 'bg-sky-50 text-sky-800 border-sky-200'
+      : 'bg-slate-100 text-slate-600 border-slate-200';
+  const title = `球探潜力评估：${label}${sp?.uncertainty ? `（${sp.uncertainty}）` : ''} · 专业版不显示精确潜力数值，真实上限受出场、状态、伤病与平行宇宙发展影响`;
+  return { stars, label, cls, title };
+}
+
 export function posBadgeClass(pos: string): string {
   if (pos === 'GK') return 'bg-amber-50 text-amber-700 border-amber-200';
   if (['CB', 'LB', 'RB'].includes(pos)) return 'bg-blue-50 text-blue-700 border-blue-200';

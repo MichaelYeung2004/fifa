@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
-import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
 
 interface Props {
   saveId: string;
@@ -1109,7 +1109,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   <div className="text-right shrink-0 tabular-nums">
                     <span className={`font-bold px-2 py-0.5 rounded border text-xs ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      潜 {p.potential}
+                      {!isBeginner ? (
+                        <span className="text-amber-600" title={scoutPotentialBadge(p.scout_potential).title}>
+                          {scoutPotentialBadge(p.scout_potential).stars}
+                        </span>
+                      ) : (
+                        <>潜 {p.potential}</>
+                      )}
                       {Math.abs(dd) >= 0.1 && (
                         <span className={`ml-1 font-semibold ${dd > 0 ? 'text-green-700' : 'text-red-600'}`}>
                           {dd > 0 ? '+' : ''}{dd.toFixed(1)}
@@ -1140,7 +1146,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 <th className="py-2.5 px-2 text-center">年龄</th>
                 <th className="py-2.5 px-2 text-center">能力 (基准)</th>
                 <th className="py-2.5 px-2 text-center">成长</th>
-                <th className="py-2.5 px-2 text-center">潜力</th>
+                <th className="py-2.5 px-2 text-center">{isBeginner ? '潜力' : '球探潜力'}</th>
                 <th className="py-2.5 px-2 text-center">速/射/传/盘/防/体</th>
                 <th className="py-2.5 px-2 text-center">体力</th>
                 <th className="py-2.5 px-2 text-center">心态</th>
@@ -1273,7 +1279,21 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         <span className="text-slate-300">-</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums font-bold text-slate-700">{p.potential}</td>
+                    <td className="py-2.5 px-2 text-center tabular-nums">
+                      {!isBeginner ? (
+                        (() => {
+                          const sp = scoutPotentialBadge(p.scout_potential);
+                          return (
+                            <span title={sp.title} className={`inline-flex flex-col items-center px-1.5 py-0.5 rounded border text-[10px] leading-tight whitespace-nowrap ${sp.cls}`}>
+                              <span className="tracking-tighter">{sp.stars}</span>
+                              <span className="text-[9px] opacity-80">{sp.label}</span>
+                            </span>
+                          );
+                        })()
+                      ) : (
+                        <span className="font-bold text-slate-700">{p.potential}</span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-500 tabular-nums">
                       {p.pac}/{p.sho}/{p.pas}/{p.dri}/{p.def}/{p.phy}
                     </td>
@@ -1408,7 +1428,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <div>
                 <h3 className="text-sm font-bold text-slate-900">全球转会报价 · {sellModal.player.name}</h3>
                 <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {sellModal.player.pos}（{POS_ZH[sellModal.player.pos] || sellModal.player.pos}） · {sellModal.player.age}岁 · 能力 {sellModal.player.ovr} / 潜力 {sellModal.player.potential} · 身价 {fmtEur(sellModal.player.market_value)} · 现周薪 {fmtEur(sellModal.player.wage)}
+                  {sellModal.player.pos}（{POS_ZH[sellModal.player.pos] || sellModal.player.pos}） · {sellModal.player.age}岁 · 能力 {sellModal.player.ovr} /{' '}
+                  {isBeginner ? `潜力 ${sellModal.player.potential}` : `球探 ${scoutPotentialBadge(sellModal.player.scout_potential).stars} ${scoutPotentialBadge(sellModal.player.scout_potential).label}`} · 身价 {fmtEur(sellModal.player.market_value)} · 现周薪 {fmtEur(sellModal.player.wage)}
                 </p>
               </div>
               <button onClick={() => setSellModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -1493,7 +1514,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   <h3 className="text-base font-bold text-slate-900">合同续约谈判 · {renewModal.player.name}</h3>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {renewModal.player.age}岁 · 能力 {renewModal.player.ovr} / 潜 {renewModal.player.potential} · 现合同至 {renewModal.player.contract_until} 年 · 现周薪 {fmtEur(renewModal.player.wage)}
+                  {renewModal.player.age}岁 · 能力 {renewModal.player.ovr} /{' '}
+                  {isBeginner ? `潜 ${renewModal.player.potential}` : `球探 ${scoutPotentialBadge(renewModal.player.scout_potential).stars}`} · 现合同至 {renewModal.player.contract_until} 年 · 现周薪 {fmtEur(renewModal.player.wage)}
                 </p>
               </div>
               <button onClick={() => setRenewModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -1645,7 +1667,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <div>
                 <h3 className="text-sm font-bold text-slate-900">外租方案 · {loanModal.player.name}</h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  能力 {loanModal.player.ovr} / 潜力 {loanModal.player.potential} · 选择外租俱乐部至赛季末
+                  能力 {loanModal.player.ovr} / {isBeginner ? `潜力 ${loanModal.player.potential}` : `球探 ${scoutPotentialBadge(loanModal.player.scout_potential).stars} ${scoutPotentialBadge(loanModal.player.scout_potential).label}`} · 选择外租俱乐部至赛季末
                 </p>
               </div>
               <button onClick={() => setLoanModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">

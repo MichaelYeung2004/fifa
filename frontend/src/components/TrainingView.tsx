@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Dumbbell, Flame, Save, Check, TrendingUp } from 'lucide-react';
-import { api, fitnessStatus, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass } from '../api';
+import { api, fitnessStatus, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
 
 interface Props {
   saveId: string;
@@ -161,7 +161,9 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                   <div className="mt-1.5 flex items-center gap-2 text-[11px] tabular-nums text-slate-500">
                     <span>{p.age}岁</span>
                     <span className={`font-bold px-1.5 py-0.2 rounded border ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
-                    <span className="text-slate-400">潜 {p.potential}</span>
+                    <span className="text-amber-600 text-[10px]" title={scoutPotentialBadge(p.scout_potential).title}>
+                      {scoutPotentialBadge(p.scout_potential).stars}
+                    </span>
                     <span className={`font-semibold ${dd > 0.05 ? 'text-emerald-700' : dd < -0.05 ? 'text-rose-600' : 'text-slate-400'}`}>
                       {dd > 0 ? '+' : ''}{dd.toFixed(1)}
                     </span>
@@ -191,7 +193,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                 <th className="py-2.5 px-4 text-left">球员</th>
                 <th className="py-2.5 px-2 text-center">位置</th>
                 <th className="py-2.5 px-2 text-center">年龄</th>
-                <th className="py-2.5 px-2 text-center">当前 / 历史 / 潜力</th>
+                <th className="py-2.5 px-2 text-center">当前 / 基准 / 球探潜力</th>
                 <th className="py-2.5 px-2 text-center">训练增减</th>
                 <th className="py-2.5 px-2 text-center">体力</th>
                 <th className="py-2.5 px-2 text-center">心态</th>
@@ -216,7 +218,12 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                     <td className="py-2.5 px-2 text-center tabular-nums">
                       <span className={`font-bold px-1.5 py-0.5 rounded border ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
                       <span className="text-slate-400 mx-1">/ {p.base_ovr} /</span>
-                      <span className="font-bold text-slate-700">{p.potential}</span>
+                      <span
+                        title={scoutPotentialBadge(p.scout_potential).title}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${scoutPotentialBadge(p.scout_potential).cls}`}
+                      >
+                        {scoutPotentialBadge(p.scout_potential).stars}
+                      </span>
                     </td>
                     <td className="py-2.5 px-2 text-center tabular-nums">
                       <span className={`px-2 py-0.5 rounded-full font-semibold ${dd > 0.05 ? 'bg-emerald-50 text-emerald-700' : dd < -0.05 ? 'bg-rose-50 text-rose-700' : 'text-slate-400'}`}>

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Search, Check, X, AlertCircle } from 'lucide-react';
-import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass } from '../api';
+import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
 
 interface Props {
   saveId: string;
+  gameMode?: 'pro' | 'beginner';
   onRefreshGlobal: () => void;
   onInspectClub?: (clubId: number) => void;
 }
@@ -21,7 +22,8 @@ const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: st
   { id: 'prospect', label: '重点培养' },
 ];
 
-export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, onInspectClub }) => {
+export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', onRefreshGlobal, onInspectClub }) => {
+  const isPro = gameMode === 'pro';
   const [subTab, setSubTab] = useState<'search' | 'offers' | 'history'>('search');
   const [q, setQ] = useState('');
   const [pos, setPos] = useState('');
@@ -203,7 +205,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
             <div className="flex gap-1.5 overflow-x-auto pb-0.5">
               {[
                 { id: 'all', label: '全部' },
-                { id: 'wonderkids', label: 'U21 妖人' },
+                { id: 'wonderkids', label: isPro ? 'U21 球探推荐' : 'U21 妖人' },
                 { id: 'youth', label: '当年青训' },
                 { id: 'stars', label: '84+ 巨星' },
                 { id: 'free', label: '自由免签' },
@@ -249,7 +251,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
 
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="ovr">能力从高到低</option>
-                <option value="potential">潜力从高到低</option>
+                <option value="potential">{isPro ? '球探评价从高到低' : '潜力从高到低'}</option>
                 <option value="value_desc">身价从高到低</option>
                 <option value="value_asc">身价从低到高</option>
                 <option value="age_asc">年龄从小到大</option>
@@ -289,7 +291,13 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-center tabular-nums">
                         <span className={`font-bold px-1.5 py-0.5 rounded border text-xs ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
-                        <div className="text-[10px] text-slate-400">潜{p.potential}</div>
+                        {isPro ? (
+                          <div className="text-[9px] text-amber-600 mt-0.5 whitespace-nowrap" title={scoutPotentialBadge(p.scout_potential).title}>
+                            {scoutPotentialBadge(p.scout_potential).stars}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-400">潜{p.potential}</div>
+                        )}
                       </div>
                       <div className="flex flex-col gap-1">
                         <button onClick={() => openNegotiation(p, 'buy')} className="px-2.5 py-1 rounded bg-green-700 text-white text-[11px] font-semibold">
@@ -317,7 +325,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                     <th className="py-2.5 px-2 text-center">位置</th>
                     <th className="py-2.5 px-2 text-center">年龄</th>
                     <th className="py-2.5 px-2 text-center">能力</th>
-                    <th className="py-2.5 px-2 text-center">潜力</th>
+                    <th className="py-2.5 px-2 text-center">{isPro ? '球探潜力' : '潜力'}</th>
                     <th className="py-2.5 px-2 text-center">速/射/传/盘/防/体</th>
                     <th className="py-2.5 px-2 text-right">身价 / 参考价</th>
                     <th className="py-2.5 px-4 text-right">操作</th>
@@ -361,7 +369,21 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                         <td className="py-2.5 px-2 text-center tabular-nums">
                           <span className={`font-bold px-1.5 py-0.5 rounded border ${ovrBadgeClass(p.ovr)}`}>{p.ovr}</span>
                         </td>
-                        <td className="py-2.5 px-2 text-center tabular-nums font-bold text-slate-700">{p.potential}</td>
+                        <td className="py-2.5 px-2 text-center tabular-nums">
+                          {isPro ? (
+                            (() => {
+                              const sp = scoutPotentialBadge(p.scout_potential);
+                              return (
+                                <span title={sp.title} className={`inline-flex flex-col items-center px-1.5 py-0.5 rounded border text-[10px] leading-tight whitespace-nowrap ${sp.cls}`}>
+                                  <span className="tracking-tighter">{sp.stars}</span>
+                                  <span className="text-[9px] opacity-80">{sp.label}</span>
+                                </span>
+                              );
+                            })()
+                          ) : (
+                            <span className="font-bold text-slate-700">{p.potential}</span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-500 tabular-nums">
                           {p.pac}/{p.sho}/{p.pas}/{p.dri}/{p.def}/{p.phy}
                         </td>
@@ -430,7 +452,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                         <span className="text-green-700">{o.player_name}</span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                        {o.pos} · 能力 {o.ovr} / 潜力 {o.potential} · 身价 {fmtEur(o.market_value)}
+                        {o.pos}（{POS_ZH[o.pos] || o.pos}） · 能力 {o.ovr} / {isPro ? `球探 ${scoutPotentialBadge(o.scout_potential).stars} ${scoutPotentialBadge(o.scout_potential).label}` : `潜力 ${o.potential}`} · 身价 {fmtEur(o.market_value)}
                         {o.offered_wage ? ` · 对方开周薪 ${fmtEur(o.offered_wage)}` : ''}
                       </div>
                     </div>
@@ -495,7 +517,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                   <h3 className="text-base font-bold text-slate-900">{target.name}</h3>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {target.club_name} · {target.age}岁 · {target.nationality} · 能力 {target.ovr} / 潜 {target.potential}
+                  {target.club_name} · {target.age}岁 · {target.nationality} · 能力 {target.ovr} /{' '}
+                  {isPro
+                    ? `球探 ${scoutPotentialBadge(target.scout_potential).stars} ${scoutPotentialBadge(target.scout_potential).label}`
+                    : `潜 ${target.potential}`}
                 </p>
               </div>
               <button onClick={() => setTarget(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
