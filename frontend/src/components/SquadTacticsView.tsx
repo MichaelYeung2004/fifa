@@ -925,12 +925,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
                         <span className="font-bold text-sm text-slate-900">{p.name}</span>
-                        {isStarter && <span className="px-1.5 py-0.2 rounded bg-green-700 text-white text-[10px] font-bold">首发</span>}
-                        {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">替补</span>}
+                        {isStarter && <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0">首发</span>}
+                        {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0">替补席</span>}
+                        {!isStarter && !isBench && squadTab === 'first' && <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-400 text-[10px] font-medium whitespace-nowrap shrink-0">未入选</span>}
                         {squadTab !== 'loaned' && p.squad_role && (
                           isBeginner ? (
                             <span
-                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold whitespace-nowrap inline-block ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
                             >
                               {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
                             </span>
@@ -938,7 +939,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             <button
                               type="button"
                               onClick={(e) => handleOpenRoleModal(e, p)}
-                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold cursor-pointer ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                              className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold whitespace-nowrap inline-block cursor-pointer ${SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'}`}
                             >
                               {SQUAD_ROLE_META[p.squad_role]?.label || '替补轮换'}
                             </button>
@@ -1047,8 +1048,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             <GripVertical className="w-3.5 h-3.5" />
                           </div>
                         )}
-                        {isStarter && <span className="px-1.5 py-0.5 rounded bg-green-700 text-white text-[10px] font-bold whitespace-nowrap shrink-0">首发</span>}
-                        {isBench && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0">替补</span>}
+                        {isStarter && <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0 w-11 text-center">首发</span>}
+                        {isBench && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0 w-11 text-center">替补席</span>}
+                        {!isStarter && !isBench && squadTab === 'first' && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-400 text-[10px] font-medium whitespace-nowrap shrink-0 w-11 text-center">未入选</span>
+                        )}
                         {p.injured_days > 0 && (
                           <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap shrink-0">
                             <ShieldAlert className="w-3 h-3" /> 伤{p.injured_days}天
@@ -1075,11 +1079,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     <td className="py-2.5 px-2 text-center">
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${posBadgeClass(p.pos)}`}>{p.pos}</span>
                     </td>
-                    <td className="py-2.5 px-2 text-center">
+                    <td className="py-2.5 px-2 text-center whitespace-nowrap">
                       {squadTab !== 'loaned' && p.squad_role ? (
                         isBeginner ? (
                           <span
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                            className={`px-2 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap inline-block ${
                               SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
                             }`}
                           >
@@ -1090,7 +1094,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             type="button"
                             onClick={(e) => handleOpenRoleModal(e, p)}
                             title={p.role_can_change ? '点击调整队内定位（每月限1次）' : '本月已调整，下月可再修改'}
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition hover:opacity-80 ${
+                            className={`px-2 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap inline-block cursor-pointer transition hover:opacity-80 ${
                               SQUAD_ROLE_META[p.squad_role]?.badgeCls || 'bg-slate-100 text-slate-600 border-slate-200'
                             }`}
                           >

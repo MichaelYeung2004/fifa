@@ -290,23 +290,23 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F2] text-slate-900 flex">
-      {/* Desktop Left Stadium Tunnel Sidebar */}
-      <aside className="w-60 bg-[#0D1713] text-slate-200 border-r border-emerald-950/80 hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0">
+    <div className="min-h-screen bg-[#F6F7F5] text-slate-900 flex">
+      {/* Desktop Left Bright Editorial Sidebar */}
+      <aside className="w-60 bg-white text-slate-800 border-r border-slate-200/90 hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0">
         <div>
-          <div className="p-4 border-b border-white/10 flex items-center gap-3">
+          <div className="p-4 border-b border-slate-100 flex items-center gap-3">
             {dash.club.logo_url ? (
-              <div className="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200/80 p-1.5 flex items-center justify-center shrink-0">
                 <img src={dash.club.logo_url} alt="" className="w-full h-full object-contain" />
               </div>
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black text-xs shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-black text-xs shrink-0">
                 {dash.club.name.slice(0, 2)}
               </div>
             )}
             <div className="min-w-0">
-              <div className="font-bold text-sm text-white truncate">{dash.club.name}</div>
-              <div className="text-[11px] text-emerald-200/70 truncate">
+              <div className="font-bold text-sm text-slate-900 truncate">{dash.club.name}</div>
+              <div className="text-[11px] text-slate-500 truncate">
                 {fmtSeason(Number(dash.meta.current_season))} · {LEAGUE_ZH[dash.club.league_code]}
               </div>
             </div>
@@ -320,18 +320,18 @@ export function App() {
                 <button
                   key={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`w-full px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
                     active
-                      ? 'bg-emerald-600/25 text-white border-l-2 border-emerald-400'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80 shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className={`w-4 h-4 ${active ? 'text-emerald-400' : ''}`} />
+                    <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-400'}`} />
                     {item.label}
                   </span>
                   {item.badge ? (
-                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black">
+                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                       {item.badge}
                     </span>
                   ) : null}
@@ -341,31 +341,31 @@ export function App() {
           </nav>
         </div>
 
-        <div className="p-3.5 border-t border-white/10 space-y-2.5">
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs space-y-1.5 tabular-nums">
-            <div className="flex items-center justify-between text-slate-400">
+        <div className="p-3.5 border-t border-slate-100 space-y-2.5">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-xs space-y-1.5 tabular-nums">
+            <div className="flex items-center justify-between text-slate-500">
               <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> 日期</span>
-              <span className="font-semibold text-white">{dash.meta.current_date}</span>
+              <span className="font-semibold text-slate-800">{dash.meta.current_date}</span>
             </div>
-            <div className="flex items-center justify-between text-slate-400">
+            <div className="flex items-center justify-between text-slate-500">
               <span>预算</span>
-              <span className="font-black text-emerald-400 font-display text-sm">{fmtEur(dash.club.transfer_budget)}</span>
+              <span className="font-black text-emerald-700 font-display text-sm">{fmtEur(dash.club.transfer_budget)}</span>
             </div>
-            <div className="flex items-center justify-between text-slate-400 pt-1.5 border-t border-white/10">
+            <div className="flex items-center justify-between text-slate-500 pt-1.5 border-t border-slate-200/70">
               <span>模式</span>
               <span
                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  isBeginner ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
+                  isBeginner ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-900 border border-amber-200'
                 }`}
               >
                 {isBeginner ? '新手版' : '专业版'}
               </span>
             </div>
           </div>
-          <div className="text-[11px] text-slate-500 truncate px-1">{user.email}</div>
+          <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
           <button
             onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
-            className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer transition"
+            className="w-full py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer transition"
           >
             <LogOut className="w-3.5 h-3.5" /> 切换存档
           </button>
@@ -374,36 +374,36 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Sticky Top Header */}
-        <header className="md:hidden bg-[#0D1713] text-white border-b border-emerald-950 px-3.5 h-13 flex items-center justify-between sticky top-0 z-30">
+        {/* Mobile Sticky Light Top Header */}
+        <header className="md:hidden bg-white text-slate-900 border-b border-slate-200 px-3.5 h-13 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             {dash.club.logo_url ? (
-              <div className="w-7 h-7 rounded-md bg-white p-0.5 flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
                 <img src={dash.club.logo_url} alt="" className="w-full h-full object-contain" />
               </div>
             ) : (
-              <div className="w-7 h-7 rounded bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
                 {dash.club.name.slice(0, 1)}
               </div>
             )}
             <div className="min-w-0">
-              <div className="font-bold text-xs text-white truncate leading-tight">{dash.club.name}</div>
-              <div className="text-[10px] text-emerald-200/80 tabular-nums leading-tight">
-                {dash.meta.current_date} · {fmtEur(dash.club.transfer_budget)}
+              <div className="font-bold text-xs text-slate-900 truncate leading-tight">{dash.club.name}</div>
+              <div className="text-[10px] text-slate-500 tabular-nums leading-tight">
+                {dash.meta.current_date} · <span className="text-emerald-700 font-semibold">{fmtEur(dash.club.transfer_budget)}</span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span
               className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                isBeginner ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
+                isBeginner ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-900 border border-amber-200'
               }`}
             >
               {isBeginner ? '新手版' : '专业版'}
             </span>
             <button
               onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
-              className="px-2.5 py-1 rounded-md border border-white/20 text-[11px] font-medium text-slate-200"
+              className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
             >
               存档
             </button>
