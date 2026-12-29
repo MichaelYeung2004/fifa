@@ -6433,21 +6433,81 @@ export const localApi = {
     // 4.4 Inject any curated legends reaching youth_entry_season in newSeason (e.g. Theo Hernández in 2014)
     ensureCuratedLegendsIfNeeded(save);
 
-    // 4.5 Emergency Minimum First-Team Squad Floor (15 players): prevent soft-lock if user forgot to renew many contracts
+    // 4.5 Emergency Minimum First-Team Squad Floor (16 players): prevent soft-lock if user forgot to renew many contracts
     const emergencyPromoted: string[] = [];
     if (!isUnemployedPre) {
+      const myClubRef = save.clubs[String(myCid)];
       const myFirstNow = save.players.filter((p: any) => p.club_id === myCid && !p.retired && !p.is_youth);
-      if (myFirstNow.length < 15) {
-        const need = 15 - myFirstNow.length;
+      if (myFirstNow.length < 16) {
+        const need = 16 - myFirstNow.length;
         const myYouthNow = save.players
           .filter((p: any) => p.club_id === myCid && !p.retired && p.is_youth)
           .sort((a: any, b: any) => b.ovr - a.ovr || b.potential - a.potential);
-        for (const yp of myYouthNow.slice(0, need)) {
+        const promoted = myYouthNow.slice(0, need);
+        for (const yp of promoted) {
           yp.is_youth = 0;
           yp.squad_role = 'prospect';
           yp.contract_until = Math.max(yp.contract_until || 0, newSeason + 3);
           yp.morale = Math.max(yp.morale ?? 75, 80);
           emergencyPromoted.push(`${yp.name}（${yp.pos}，${yp.ovr}）`);
+        }
+        // If academy itself had fewer players than needed, call up reserve/U19 emergency graduates so squad never drops below 16
+        let stillNeed = need - promoted.length;
+        if (stillNeed > 0) {
+          let maxPid = save.players.reduce((mx: number, p: any) => Math.max(mx, Number(p.player_id || 0)), 9_100_000);
+          const curGkCnt = [...myFirstNow, ...promoted].filter((p: any) => p.pos === 'GK').length;
+          const fnPool = ['奥利弗', '卢卡', '马特奥', '诺亚', '利亚姆', '雨果', '伊桑', '马克斯', '托马斯', '山姆'];
+          const lnPool = ['沃克', '戴维斯', '泰勒', '威尔逊', '布朗', '克拉克', '席尔瓦', '莫雷诺', '费尔南德斯', '贝克尔'];
+          const fillPos = ['CB', 'CM', 'ST', 'LB', 'RB', 'DM', 'LW', 'RW', 'AM'];
+          const baseOvr = Math.max(58, Math.min(70, Math.round((myClubRef?.reputation || 70) - 10)));
+          for (let k = 0; k < stillNeed; k++) {
+            maxPid += 1;
+            const posStr = k === 0 && curGkCnt < 2 ? 'GK' : fillPos[(maxPid + k) % fillPos.length];
+            const ovr = Math.max(56, Math.min(71, baseOvr + ((k % 3) - 1)));
+            const pot = Math.min(82, ovr + 8 + (maxPid % 6));
+            const pName = `${fnPool[(maxPid + k) % fnPool.length]}·${lnPool[(maxPid * 3 + k) % lnPool.length]}`;
+            const mv = Math.max(150_000, ovr * 8_000);
+            const grad: any = {
+              player_id: maxPid,
+              name: pName,
+              en_name: '',
+              birth_year: newSeason - (18 + (k % 2)),
+              pos: posStr,
+              height: posStr === 'GK' || posStr === 'CB' ? 186 : 178,
+              nationality: myClubRef?.country || '英格兰',
+              injury_proneness: 6,
+              youth_entry_season: newSeason,
+              potential: pot,
+              club_id: myCid,
+              is_youth: 0,
+              base_ovr: ovr,
+              dynamic_delta: 0,
+              ovr,
+              pac: ovr + 2, sho: ovr - 2, pas: ovr, dri: ovr, def: ovr - 2, phy: ovr,
+              d_pac: 0, d_sho: 0, d_pas: 0, d_dri: 0, d_def: 0, d_phy: 0,
+              market_value: mv,
+              wage: 2500,
+              contract_until: newSeason + 3,
+              fitness: 96,
+              morale: 80,
+              morale_reason: '从预备队紧急提拔充实一线队阵容',
+              squad_role: 'prospect',
+              injured_days: 0,
+              season_injury_days: 0,
+              exp_ceiling_delta: 0,
+              transfer_listed: 0,
+              loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
+              individual_focus: '',
+              secondary_positions: [],
+              position_train: '',
+              position_train_progress: 0,
+              season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
+            };
+            grad.secondary_positions = computeSecondaryPositions(grad);
+            initPlayerDestiny(grad, newSeason, destinySeed);
+            save.players.push(grad);
+            emergencyPromoted.push(`${grad.name}（${grad.pos}，${grad.ovr}）`);
+          }
         }
       }
     }
