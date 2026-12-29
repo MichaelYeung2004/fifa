@@ -2052,6 +2052,25 @@ async function cleanSaveNationalitiesIfNeeded(save: any): Promise<boolean> {
   }
 }
 
+function ensureCleanLoanStates(save: any): boolean {
+  let dirty = false;
+  const season = Number(save.meta?.current_season || 2010);
+  for (const p of save.players || []) {
+    const parentId = Number(p.loan_parent_club_id || 0);
+    if (!parentId) continue;
+    const curCid = Number(p.club_id || 0);
+    // Repair corrupted / stale loan parent pointing to own club, missing club, or expired past season
+    if (parentId < 0 || parentId === curCid || curCid === 0 || !save.clubs?.[String(parentId)] || (Number(p.loan_until_season || 0) > 0 && Number(p.loan_until_season) < season)) {
+      p.loan_parent_club_id = 0;
+      p.loan_wage_share = 1.0;
+      p.loan_buy_option = 0;
+      p.loan_until_season = 0;
+      dirty = true;
+    }
+  }
+  return dirty;
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
@@ -2064,8 +2083,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b6 = ensurePlayerMultiPosIfNeeded(cached);
     const b7 = ensureSimplifiedNamesIfNeeded(cached);
     const b8 = ensureCuratedLegendsIfNeeded(cached);
+    const b9 = ensureCleanLoanStates(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -2080,8 +2100,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b6 = ensurePlayerMultiPosIfNeeded(s);
   const b7 = ensureSimplifiedNamesIfNeeded(s);
   const b8 = ensureCuratedLegendsIfNeeded(s);
+  const b9 = ensureCleanLoanStates(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9) await persistSave(s);
   return s;
 }
 
@@ -4580,6 +4601,10 @@ export const localApi = {
 
     p.club_id = cid;
     p.is_youth = 0;
+    p.loan_parent_club_id = 0;
+    p.loan_wage_share = 1.0;
+    p.loan_buy_option = 0;
+    p.loan_until_season = 0;
     p.wage = finalWage;
     p.contract_until = season + yrs;
     p.transfer_listed = 0;
@@ -4846,35 +4871,113 @@ export const localApi = {
     const tw = getTransferWindowStatus(save.meta.current_date);
     if (!tw.is_open) throw new Error(tw.closed_reason);
     const cid = Number(save.meta.player_club_id);
-    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    const season = Number(save.meta.current_season);
+    const myClub = save.clubs[String(cid)];
+    const pidNum = Number(playerId);
+    const p = save.players.find((x: any) => Number(x.player_id) === pidNum && Number(x.club_id) === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
-    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) {
-      throw new Error('租入球员无法再次外租');
+    const parentId = Number(p.loan_parent_club_id || 0);
+    if (parentId > 0 && parentId !== cid) {
+      throw new Error('该球员为租借加盟（所有权归原俱乐部），无法再次外租');
     }
-    const targetMinRep = Math.max(48, p.ovr - 14);
-    const targetMaxRep = Math.min(92, p.ovr + 4);
-    let pool = (Object.values(save.clubs) as any[]).filter(
-      (c) => c.club_id !== cid && c.club_id > 0 && c.league_code !== 'FREE' && c.league_code !== 'OTHER' && c.reputation >= targetMinRep && c.reputation <= targetMaxRep
-    );
+    if (parentId === cid) {
+      p.loan_parent_club_id = 0;
+      p.loan_wage_share = 1.0;
+      p.loan_buy_option = 0;
+      p.loan_until_season = 0;
+    }
+
+    const age = season - Number(p.birth_year || season - 20);
+    const isYouthProspect = age <= 22 && Number(p.ovr || 60) < 68;
+    const validClubs = (Object.values(save.clubs) as any[]).filter((c) => {
+      const cId = Number(c?.club_id || 0);
+      if (!c || cId <= 0 || cId === cid || c.league_code === 'FREE') return false;
+      const minYr = MODERN_CLUB_MIN_SEASON[String(cId)];
+      if (minYr && season < minYr) return false;
+      return Boolean(c.name);
+    });
+
+    const devLeagues = new Set([
+      'GB2', 'GB3', 'GB4', 'ES2', 'IT2', 'L2', 'L3', 'FR2', 'FR3',
+      'NL1', 'NL2', 'BE1', 'PO1', 'SC1', 'A1', 'C1', 'DK1', 'NO1', 'SE1', 'TR1', 'GR1',
+    ]);
+    const majorLeagues = new Set([
+      ...BIG5_CODES, 'GB2', 'ES2', 'IT2', 'L2', 'FR2',
+      'NL1', 'PO1', 'TR1', 'BE1', 'SC1', 'SA1', 'MLS1', 'BRA1', 'ARG1',
+    ]);
+
+    let pool: any[] = [];
+    if (isYouthProspect) {
+      // Youngsters (even OVR 45-67 like 17yo John Stones) match realistic 2nd/3rd tier & stepping-stone clubs!
+      const domesticDev = validClubs.filter(
+        (c) =>
+          devLeagues.has(c.league_code) &&
+          Number(c.reputation || 64) <= 72 &&
+          (c.country === myClub?.country || c.country === p.nationality)
+      );
+      const generalDev = validClubs.filter(
+        (c) => devLeagues.has(c.league_code) && Number(c.reputation || 64) <= 73
+      );
+      pool = [...shuffle(domesticDev).slice(0, 3), ...shuffle(generalDev)];
+      // Deduplicate
+      const seen = new Set<number>();
+      pool = pool.filter((c) => {
+        const id = Number(c.club_id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+    } else {
+      const targetMinRep = Math.max(50, Number(p.ovr || 70) - 13);
+      const targetMaxRep = Math.min(93, Number(p.ovr || 70) + 5);
+      pool = validClubs.filter(
+        (c) =>
+          majorLeagues.has(c.league_code) &&
+          Number(c.reputation || 64) >= targetMinRep &&
+          Number(c.reputation || 64) <= targetMaxRep
+      );
+      if (pool.length < 4) {
+        pool = validClubs.filter(
+          (c) =>
+            c.league_code !== 'OTHER' &&
+            Number(c.reputation || 64) >= Math.max(48, targetMinRep - 8) &&
+            Number(c.reputation || 64) <= Math.min(95, targetMaxRep + 8)
+        );
+      }
+    }
     if (pool.length < 4) {
-      pool = (Object.values(save.clubs) as any[]).filter((c) => c.club_id !== cid && c.club_id > 0 && c.league_code !== 'FREE');
+      pool = validClubs.filter((c) => c.league_code !== 'OTHER');
     }
-    const picks = shuffle(pool).slice(0, 4).map((c) => {
-      const share = BIG5_CODES.includes(c.league_code) ? (Math.random() < 0.5 ? 1.0 : 0.8) : (Math.random() < 0.5 ? 0.7 : 0.5);
-      const fee = Math.round(p.market_value * (BIG5_CODES.includes(c.league_code) ? 0.06 : 0.03));
-      const role = p.ovr >= c.reputation - 4 ? '绝对主力（成长极快）' : '常规轮换（稳定出场）';
+    if (pool.length < 4) {
+      pool = validClubs;
+    }
+
+    const chosen = isYouthProspect ? pool.slice(0, 5) : shuffle(pool).slice(0, 5);
+    const picks = chosen.map((c) => {
+      const isBig5 = BIG5_CODES.includes(c.league_code);
+      const share = isBig5
+        ? (Math.random() < 0.5 ? 1.0 : 0.8)
+        : isYouthProspect
+        ? (Math.random() < 0.5 ? 0.8 : 0.6)
+        : (Math.random() < 0.5 ? 0.75 : 0.55);
+      const fee = Math.round(Number(p.market_value || 50_000) * (isBig5 ? 0.06 : 0.03));
+      const rep = Number(c.reputation || 64);
+      const role =
+        Number(p.ovr || 60) >= rep - 6 || (isYouthProspect && rep <= 66)
+          ? '绝对主力（成长极快）'
+          : '常规轮换（稳定出场）';
       return {
-        club_id: c.club_id,
+        club_id: Number(c.club_id),
         club_name: c.name,
         league_code: c.league_code,
-        reputation: c.reputation,
+        country: c.country || '',
+        reputation: rep,
         loan_fee: Math.max(0, fee),
         wage_share: share,
         role,
       };
     });
-    const season = Number(save.meta.current_season);
-    return { player: { ...p, scout_potential: buildScoutPotential(save, p, season) }, destinations: picks };
+    return { player: { ...p, age, scout_potential: buildScoutPotential(save, p, season) }, destinations: picks };
   },
 
   async loanOutPlayer(saveId: string, playerId: number, destClubId: number, loanFee: number, wageShare: number) {
@@ -4885,20 +4988,23 @@ export const localApi = {
     const season = Number(save.meta.current_season);
     const curDate = save.meta.current_date;
     const myClub = save.clubs[String(cid)];
-    const dest = save.clubs[String(destClubId)];
-    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    const destIdNum = Number(destClubId);
+    const dest = save.clubs[String(destIdNum)];
+    const pidNum = Number(playerId);
+    const p = save.players.find((x: any) => Number(x.player_id) === pidNum && Number(x.club_id) === cid && !x.retired);
     if (!p || !dest) throw new Error('租借目标无效');
-    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) throw new Error('租入球员无法再次外租');
+    const parentId = Number(p.loan_parent_club_id || 0);
+    if (parentId > 0 && parentId !== cid) throw new Error('该球员为租借加盟（所有权归原俱乐部），无法再次外租');
 
     const fee = Math.max(0, Math.round(loanFee));
     p.loan_parent_club_id = cid;
     p.loan_wage_share = wageShare;
     p.loan_buy_option = 0;
     p.loan_until_season = season;
-    p.club_id = destClubId;
+    p.club_id = destIdNum;
     p.is_youth = 0;
     p.transfer_listed = 0;
-    p.morale = Math.min(99, p.morale + 5);
+    p.morale = Math.min(99, (p.morale ?? 75) + 5);
 
     myClub.transfer_budget += Math.round(fee * 0.85);
     myClub.balance += fee;
@@ -4908,7 +5014,7 @@ export const localApi = {
     save.transfers.unshift({
       transfer_id: save.next_transfer_id, season, transfer_date: curDate,
       player_id: p.player_id, player_name: p.name, from_club_id: cid, from_club_name: myClub.name,
-      to_club_id: destClubId, to_club_name: dest.name, fee, transfer_type: '外租锻炼',
+      to_club_id: destIdNum, to_club_name: dest.name, fee, transfer_type: '外租锻炼',
     });
     addInbox(
       save, curDate, 'transfer',
@@ -4986,6 +5092,10 @@ export const localApi = {
       offer.status = 'ACCEPTED';
       if (p) {
         p.club_id = offer.from_club_id;
+        p.loan_parent_club_id = 0;
+        p.loan_wage_share = 1.0;
+        p.loan_buy_option = 0;
+        p.loan_until_season = 0;
         p.transfer_listed = 0;
         if (offer.offered_wage) p.wage = offer.offered_wage;
       }
@@ -5019,9 +5129,9 @@ export const localApi = {
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
     const myClub = save.clubs[String(cid)];
-    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    const p = save.players.find((x: any) => Number(x.player_id) === Number(playerId) && Number(x.club_id) === cid && !x.retired);
     if (!p) throw new Error('球员不在本队');
-    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) throw new Error('租入球员所有权归原俱乐部，无法出售');
+    if (Number(p.loan_parent_club_id || 0) > 0 && Number(p.loan_parent_club_id) !== cid) throw new Error('租入球员所有权归原俱乐部，无法出售');
 
     const age = season - p.birth_year;
     const mv = Math.max(200_000, p.market_value);
@@ -5165,6 +5275,10 @@ export const localApi = {
 
     const fee = Math.round(offer.fee);
     p.club_id = buyer.club_id;
+    p.loan_parent_club_id = 0;
+    p.loan_wage_share = 1.0;
+    p.loan_buy_option = 0;
+    p.loan_until_season = 0;
     p.transfer_listed = 0;
     p.missed_matches = 0;
     if (offer.offered_wage) p.wage = offer.offered_wage;
@@ -5452,8 +5566,8 @@ export const localApi = {
       : ensureClubLineup(save, m.away_club_id);
     const season = Number(save.meta.current_season);
     const withAge = (arr: any[]) => arr.map((p: any) => ({ ...p, age: season - p.birth_year }));
-    const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, withAge(h.starters), withAge(h.bench), false);
-    const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, withAge(a.starters), withAge(a.bench), true);
+    const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, withAge(h.starters), withAge(h.bench), false, save.clubs[String(m.home_club_id)].logo_url || '');
+    const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, withAge(a.starters), withAge(a.bench), true, save.clubs[String(m.away_club_id)].logo_url || '');
     const sess = new LiveMatchSession(
       matchId, saveId, m.competition, m.match_date, hState, aState,
       m.home_club_id === cid ? 'home' : 'away',

@@ -50,6 +50,7 @@ interface PitchPlayer {
 interface TeamMatchState {
   club_id: number;
   club_name: string;
+  club_logo?: string;
   formation: string;
   mentality: number;
   pressing: number;
@@ -145,7 +146,8 @@ export function buildTeamMatchState(
   tactics: any,
   startersRaw: any[],
   benchRaw: any[],
-  isAway: boolean
+  isAway: boolean,
+  club_logo = ''
 ): TeamMatchState {
   const slots = FORMATIONS[formation] || FORMATIONS['4-3-3'];
   const starters: PitchPlayer[] = startersRaw.slice(0, 11).map((p, idx) => {
@@ -184,6 +186,7 @@ export function buildTeamMatchState(
   return {
     club_id,
     club_name,
+    club_logo,
     formation,
     mentality: Number(tactics?.mentality ?? 0),
     pressing: Number(tactics?.pressing ?? 1),
@@ -805,6 +808,7 @@ export class LiveMatchSession {
       home: {
         club_id: this.home.club_id,
         club_name: this.home.club_name,
+        club_logo: this.home.club_logo || '',
         formation: this.home.formation,
         mentality: this.home.mentality,
         pressing: this.home.pressing,
@@ -825,6 +829,7 @@ export class LiveMatchSession {
       away: {
         club_id: this.away.club_id,
         club_name: this.away.club_name,
+        club_logo: this.away.club_logo || '',
         formation: this.away.formation,
         mentality: this.away.mentality,
         pressing: this.away.pressing,

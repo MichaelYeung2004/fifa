@@ -50,7 +50,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   const [benchIds, setBenchIds] = useState<number[]>([]);
   const [swapPid, setSwapPid] = useState<number | null>(null);
   const [squadTab, setSquadTab] = useState<'first' | 'youth' | 'loaned'>('first');
-  const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
+  const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[]; error?: string } | null>(null);
+  const [loanBusy, setLoanBusy] = useState(false);
   const [sellModal, setSellModal] = useState<{ player: any; offers: any[]; feedback?: string } | null>(null);
   const [roleModal, setRoleModal] = useState<{ player: any; previews: Record<string, { delta: number; reason: string }>; error?: string } | null>(null);
   const [renewModal, setRenewModal] = useState<{
@@ -63,7 +64,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
     busy?: boolean;
   } | null>(null);
   const [sellingBusy, setSellingBusy] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Pointer-based drag & drop (works seamlessly on desktop mouse & mobile touch)
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -104,9 +106,10 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
       .catch(() => {});
   }, [saveId, renewModal?.player?.player_id, renewModal?.wage, renewModal?.years, renewModal?.role]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 2600);
+  const showToast = (msg: string, isError = false) => {
+    setToast({ text: msg, isError });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), isError ? 3600 : 2800);
   };
 
   const persistLineup = async (nextStarters: number[], nextBench: number[], msg?: string) => {
@@ -357,11 +360,15 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   };
 
   const handleOpenSellOffers = async (pid: number) => {
+    if (!windowOpen) {
+      showToast(tw?.closed_reason || '当前非转会窗（夏窗 7-8 月 / 冬窗 1 月），暂无法出售球员', true);
+      return;
+    }
     try {
       const res = await api.getSellOffers(saveId, pid);
       setSellModal({ player: res.player, offers: res.offers });
     } catch (e: any) {
-      showToast(e.message);
+      showToast(e.message || '获取报价失败', true);
     }
   };
 
@@ -386,28 +393,46 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   };
 
   const handleOpenLoanOut = async (pid: number) => {
+    if (!windowOpen) {
+      showToast(tw?.closed_reason || '当前非转会窗（夏窗 7-8 月 / 冬窗 1 月），暂无法外租球员', true);
+      return;
+    }
     try {
       const res = await api.getLoanDestinations(saveId, pid);
-      setLoanModal(res);
+      setLoanModal({ ...res, error: undefined });
     } catch (e: any) {
-      showToast(e.message);
+      showToast(e.message || '无法外租该球员', true);
     }
   };
 
   const handleConfirmLoanOut = async (dest: any) => {
-    if (!loanModal) return;
-    const res = await api.loanOutPlayer(saveId, loanModal.player.player_id, dest.club_id, dest.loan_fee, dest.wage_share);
-    setLoanModal(null);
-    await load();
-    onRefreshGlobal();
-    showToast(res.message);
+    if (!loanModal || loanBusy) return;
+    setLoanBusy(true);
+    setLoanModal((cur) => (cur ? { ...cur, error: undefined } : cur));
+    try {
+      const res = await api.loanOutPlayer(saveId, loanModal.player.player_id, dest.club_id, dest.loan_fee, dest.wage_share);
+      setLoanModal(null);
+      await load();
+      onRefreshGlobal();
+      showToast(res.message);
+    } catch (e: any) {
+      const errMsg = e?.message || '外租操作失败，请重试';
+      setLoanModal((cur) => (cur ? { ...cur, error: errMsg } : cur));
+      showToast(errMsg, true);
+    } finally {
+      setLoanBusy(false);
+    }
   };
 
   const handleRecall = async (pid: number) => {
-    const res = await api.recallLoanPlayer(saveId, pid);
-    await load();
-    onRefreshGlobal();
-    showToast(res.message);
+    try {
+      const res = await api.recallLoanPlayer(saveId, pid);
+      await load();
+      onRefreshGlobal();
+      showToast(res.message);
+    } catch (e: any) {
+      showToast(e?.message || '召回失败', true);
+    }
   };
 
   const handleTriggerBuyout = async (p: any) => {
@@ -418,7 +443,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
       onRefreshGlobal();
       showToast(res.message);
     } catch (e: any) {
-      showToast(e.message);
+      showToast(e?.message || '买断失败', true);
     }
   };
 
@@ -495,12 +520,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenLoanOut(p.player_id)}
-            disabled={!windowOpen}
-            title={!windowOpen ? tw?.closed_reason : undefined}
-            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 ${
+            title={!windowOpen ? tw?.closed_reason : '外租锻炼'}
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
               !windowOpen
-                ? 'bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed'
-                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                ? 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
             }`}
           >
             <Plane className="w-3 h-3" /> 外租
@@ -531,12 +555,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenLoanOut(p.player_id)}
-            disabled={!windowOpen}
-            title={!windowOpen ? tw?.closed_reason : undefined}
-            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 ${
+            title={!windowOpen ? tw?.closed_reason : '外租锻炼'}
+            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 cursor-pointer ${
               !windowOpen
-                ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
-                : 'border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
+                ? 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
             <Plane className="w-3 h-3" /> 外租
@@ -551,12 +574,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </button>
           <button
             onClick={() => handleOpenSellOffers(p.player_id)}
-            disabled={!windowOpen}
-            title={!windowOpen ? tw?.closed_reason : undefined}
-            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 ${
+            title={!windowOpen ? tw?.closed_reason : '接收报价并出售'}
+            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 cursor-pointer ${
               !windowOpen
-                ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
-                : 'border-red-200 text-red-700 hover:bg-red-50 cursor-pointer'
+                ? 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100'
+                : 'border-red-200 text-red-700 hover:bg-red-50'
             }`}
           >
             <DollarSign className="w-3 h-3" /> 出售
@@ -569,9 +591,15 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   return (
     <div className="space-y-4">
       {toast && (
-        <div className="bg-green-50 border border-green-200 text-green-800 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5">
-          <Check className="w-4 h-4 shrink-0" />
-          {toast}
+        <div
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[60] max-w-md w-[92vw] sm:w-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold flex items-center gap-2 ${
+            toast.isError
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-emerald-900 border-emerald-700 text-white'
+          }`}
+        >
+          {toast.isError ? <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" /> : <Check className="w-4 h-4 text-emerald-300 shrink-0" />}
+          <span>{toast.text}</span>
         </div>
       )}
 
@@ -1747,6 +1775,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               </button>
             </div>
             <div className="space-y-2">
+              {loanModal.error && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+                  {loanModal.error}
+                </div>
+              )}
               {loanModal.destinations.map((d: any) => (
                 <div key={d.club_id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -1758,13 +1791,31 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     </div>
                   </div>
                   <button
+                    disabled={loanBusy}
                     onClick={() => handleConfirmLoanOut(d)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
                   >
-                    确认
+                    {loanBusy ? '处理中...' : '确认'}
                   </button>
                 </div>
               ))}
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                disabled={loanBusy}
+                onClick={() => handleOpenLoanOut(loanModal.player.player_id)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                换一批下家
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoanModal(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                取消
+              </button>
             </div>
           </div>
         </div>

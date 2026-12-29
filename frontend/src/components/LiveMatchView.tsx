@@ -1,6 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy, Eye
+  Play,
+  Pause,
+  FastForward,
+  Megaphone,
+  RefreshCw,
+  Sliders,
+  CheckCircle2,
+  Trophy,
+  Eye,
+  Radio,
+  Sparkles,
 } from 'lucide-react';
 import { api, compLabel, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
 import {
@@ -34,7 +44,7 @@ const SHOUTS = [
   { k: 'berate', label: '严厉训斥' },
 ];
 
-const SPEED_OPTIONS = [1, 2, 4, 8, 16];
+const SPEED_OPTIONS = [1, 2, 4, 8, 16, 32, 64];
 
 function formatMatchClock(totalMatchSec: number): string {
   const clamped = Math.max(0, Math.min(5400, Math.floor(totalMatchSec)));
@@ -42,6 +52,31 @@ function formatMatchClock(totalMatchSec: number): string {
   const ss = clamped % 60;
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
+
+const ClubCrest: React.FC<{ logo?: string; name: string; accent: 'home' | 'away' }> = ({ logo, name, accent }) => {
+  const [failed, setFailed] = useState(false);
+  const borderCls = accent === 'home' ? 'border-b-blue-600' : 'border-b-red-600';
+  const fallbackBg = accent === 'home' ? 'bg-blue-50 text-blue-800' : 'bg-red-50 text-red-700';
+
+  return (
+    <div
+      className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white border border-slate-200/90 border-b-2 ${borderCls} shadow-2xs flex items-center justify-center p-1.5 shrink-0 overflow-hidden`}
+    >
+      {logo && !failed ? (
+        <img
+          src={logo}
+          alt={name}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-contain"
+        />
+      ) : (
+        <div className={`w-full h-full rounded-lg flex items-center justify-center text-sm font-black ${fallbackBg}`}>
+          {(name || '?').slice(0, 1)}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFinishMatch, onInspectClub }) => {
   const [state, setState] = useState<any>(null);
@@ -61,6 +96,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const speedRef = useRef(4);
   const matchSecRef = useRef(0);
   const steppingRef = useRef(false);
+  const goalBannerTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     playingRef.current = playing;
@@ -81,19 +117,24 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       buildMinuteChoreography(s, simRef.current);
       if (s.minute > 0) setCoachTab('tactics');
     });
+    return () => {
+      if (goalBannerTimerRef.current) window.clearTimeout(goalBannerTimerRef.current);
+    };
   }, [saveId, matchId]);
 
-  const stepOneMinute = async () => {
+  const stepMinutes = async (count = 1) => {
     if (steppingRef.current) return;
     steppingRef.current = true;
     try {
-      const next = await api.matchStep(saveId, matchId, 1, false);
+      const next = await api.matchStep(saveId, matchId, Math.max(1, count), false);
       targetRef.current = next;
       setState(next);
       buildMinuteChoreography(next, simRef.current);
       if (next.last_event_type === 'goal') {
         setGoalBanner(next.last_event_text);
-        setTimeout(() => setGoalBanner(''), 3000);
+        if (goalBannerTimerRef.current) window.clearTimeout(goalBannerTimerRef.current);
+        const dur = speedRef.current >= 32 ? 1400 : 2800;
+        goalBannerTimerRef.current = window.setTimeout(() => setGoalBanner(''), dur);
       }
       if (next.halftime) {
         matchSecRef.current = 45 * 60;
@@ -120,19 +161,27 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
       const st = targetRef.current;
       if (st) {
-        // 1x speed = 1/4 real time => 4 match-seconds per real second (15 real sec / match min)
-        // 16x speed => 64 match-seconds per real second (~0.94 real sec / match min)
+        // 1x = 1/4 real time => 4 match-seconds per real second (15 real sec / match min)
+        // 64x => 256 match-seconds per real second (~0.234 real sec / match min, ~21s full match)
         const isLive = playingRef.current && !st.halftime && !st.finished;
         const matchDtSec = isLive ? dtReal * 4 * speedRef.current : 0;
 
         if (isLive) {
-          const maxAhead = Math.min(5400, (st.minute + 1) * 60 + 8);
+          const curMin = st.minute || 0;
+          const leadMins = speedRef.current >= 32 ? 2 : 1;
+          const maxAhead = Math.min(5400, (curMin + leadMins) * 60 + 8);
           matchSecRef.current = Math.min(maxAhead, matchSecRef.current + matchDtSec);
           const desiredMin = Math.min(90, Math.floor(matchSecRef.current / 60));
-          if (desiredMin > (st.minute || 0) && !steppingRef.current) {
-            void stepOneMinute();
+          if (desiredMin > curMin && !steppingRef.current) {
+            // Clamp strictly at halftime (45') so 32x/64x still pauses cleanly for team talks & subs
+            const delta =
+              curMin < 45 && desiredMin >= 45
+                ? 45 - curMin
+                : Math.min(2, desiredMin - curMin);
+            void stepMinutes(delta);
           }
-          if (now - lastClockSync > 140) {
+          const syncInterval = speedRef.current >= 32 ? 70 : 140;
+          if (now - lastClockSync > syncInterval) {
             lastClockSync = now;
             setClockText(formatMatchClock(matchSecRef.current));
           }
@@ -159,8 +208,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       return;
     }
     if (state.halftime) {
-      // Resume second half immediately (45 -> 46)
-      await stepOneMinute();
+      await stepMinutes(1);
       matchSecRef.current = 46 * 60;
       setClockText('46:00');
       setPlaying(true);
@@ -221,111 +269,217 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     setSelectedOut(null);
   };
 
-  if (!state) return <div className="py-20 text-center text-sm text-slate-400">正在进场热身，准备开球...</div>;
+  if (!state) {
+    return (
+      <div className="py-24 text-center space-y-2">
+        <div className="w-8 h-8 mx-auto rounded-full border-2 border-emerald-600 border-t-transparent animate-spin" />
+        <div className="text-sm font-medium text-slate-500">双方球员正在通道列队，准备入场开球...</div>
+      </div>
+    );
+  }
 
   const myTeam = state.player_side === 'home' ? state.home : state.away;
   const momentumPct = Math.max(8, Math.min(92, 50 + state.momentum * 0.42));
+  const homeScorers = (state.goal_scorers || []).filter((g: any) => g.side === 'home');
+  const awayScorers = (state.goal_scorers || []).filter((g: any) => g.side === 'away');
+  const hasGoals = homeScorers.length > 0 || awayScorers.length > 0;
+  const isPossHome = (state.ball?.poss || 'home') === 'home';
+
+  const statusTag = state.finished
+    ? '完场'
+    : state.halftime
+    ? '中场休息'
+    : state.minute === 0 && !playing
+    ? '赛前布阵'
+    : playing
+    ? '比赛进行中'
+    : '已暂停';
 
   return (
-    <div className="space-y-3.5">
-      {/* Broadcast Scoreboard Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+    <div className="space-y-4">
+      {/* Sleek TV Broadcast Scorebug Header */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+        {/* Top Meta Strip */}
+        <div className="px-4 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 flex items-center gap-1 shrink-0">
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/80 flex items-center gap-1.5 shrink-0">
               <Trophy className="w-3 h-3" /> {compLabel(state.competition, myLeague)}
             </span>
-            <span className="tabular-nums truncate">{state.match_date}</span>
+            <span className="text-slate-400 font-medium tabular-nums truncate">{state.match_date}</span>
           </div>
-          <div className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-black text-xs tabular-nums shrink-0 flex items-center gap-1.5">
-            {playing && !state.finished && !state.halftime && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            )}
-            <span>
-              {state.finished ? '90:00 完场' : state.halftime ? '45:00 半场' : clockText}
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                playing && !state.finished && !state.halftime
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {playing && !state.finished && !state.halftime && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              )}
+              {statusTag}
             </span>
+            <div className="px-3 py-0.5 rounded-full bg-slate-900 text-white font-black text-xs tabular-nums tracking-wide flex items-center gap-1.5">
+              {playing && !state.finished && !state.halftime && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              )}
+              <span>{state.finished ? '90:00' : state.halftime ? '45:00' : clockText}</span>
+            </div>
           </div>
         </div>
 
-        {/* Score Row */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
-          <div className="text-right min-w-0">
-            <div className="text-xs sm:text-base font-extrabold text-blue-900 flex items-center justify-end gap-1.5 truncate">
-              <span className="w-2 h-2 rounded-full bg-blue-800 shrink-0" />
-              <span className="truncate">{state.home.club_name}</span>
+        {/* Hero Scoreboard Row */}
+        <div className="px-3.5 sm:px-6 py-3.5 sm:py-4">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-5">
+            {/* Home Team */}
+            <div className="flex items-center justify-end gap-2.5 sm:gap-3.5 min-w-0">
+              <div className="text-right min-w-0">
+                <div className="flex items-center justify-end gap-1.5">
+                  {state.player_side === 'home' && (
+                    <span className="hidden sm:inline-block px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold shrink-0">
+                      我方
+                    </span>
+                  )}
+                  <span className="text-sm sm:text-lg font-black text-slate-900 truncate tracking-tight">
+                    {state.home.club_name}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 font-medium flex items-center justify-end gap-1.5 mt-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                  <span>{state.home.formation}</span>
+                  <span className="hidden sm:inline">· 主场</span>
+                </div>
+              </div>
+              <ClubCrest logo={state.home.club_logo} name={state.home.club_name} accent="home" />
             </div>
-            <div className="text-[10px] text-slate-400">{state.home.formation}{state.player_side === 'home' ? ' · 我方' : ''}</div>
+
+            {/* Center Score Pill */}
+            <div className="flex flex-col items-center">
+              <div className="px-4 sm:px-6 py-2 rounded-2xl bg-slate-950 text-white shadow-sm border border-slate-800 flex items-center gap-3 sm:gap-4 tabular-nums">
+                <span className="text-2xl sm:text-3xl font-black leading-none tracking-tight">{state.home.goals}</span>
+                <span className="text-slate-600 font-bold text-lg leading-none">:</span>
+                <span className="text-2xl sm:text-3xl font-black leading-none tracking-tight">{state.away.goals}</span>
+              </div>
+            </div>
+
+            {/* Away Team */}
+            <div className="flex items-center justify-start gap-2.5 sm:gap-3.5 min-w-0">
+              <ClubCrest logo={state.away.club_logo} name={state.away.club_name} accent="away" />
+              <div className="text-left min-w-0">
+                <div className="flex items-center justify-start gap-1.5">
+                  <span className="text-sm sm:text-lg font-black text-slate-900 truncate tracking-tight">
+                    {state.away.club_name}
+                  </span>
+                  {state.player_side === 'away' && (
+                    <span className="hidden sm:inline-block px-1.5 py-0.2 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold shrink-0">
+                      我方
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-400 font-medium flex items-center justify-start gap-1.5 mt-0.5">
+                  <span>{state.away.formation}</span>
+                  <span className="hidden sm:inline">· 客场</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="px-3.5 sm:px-4 py-1.5 rounded-lg bg-slate-900 text-white text-lg sm:text-xl font-black tabular-nums tracking-wider flex items-center gap-2.5">
-            <span>{state.home.goals}</span>
-            <span className="text-slate-500 text-sm">-</span>
-            <span>{state.away.goals}</span>
-          </div>
-
-          <div className="text-left min-w-0">
-            <div className="text-xs sm:text-base font-extrabold text-red-700 flex items-center gap-1.5 truncate">
-              <span className="truncate">{state.away.club_name}</span>
-              <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
+          {/* Goal-Scorer Timeline */}
+          {hasGoals && (
+            <div className="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-4 text-[11px]">
+              <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 text-slate-600">
+                {homeScorers.map((g: any, idx: number) => (
+                  <span key={idx} className="inline-flex items-center gap-1 font-medium">
+                    <span className="font-semibold text-slate-800">{shortPlayerName(g.player_name)}</span>
+                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute}'</span>
+                  </span>
+                ))}
+              </div>
+              <div className="flex flex-wrap justify-start gap-x-3 gap-y-1 text-slate-600">
+                {awayScorers.map((g: any, idx: number) => (
+                  <span key={idx} className="inline-flex items-center gap-1 font-medium">
+                    <span className="text-emerald-700 font-mono font-bold tabular-nums">{g.minute}'</span>
+                    <span className="font-semibold text-slate-800">{shortPlayerName(g.player_name)}</span>
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="text-[10px] text-slate-400">{state.away.formation}{state.player_side === 'away' ? ' · 我方' : ''}</div>
-          </div>
+          )}
         </div>
 
-        {/* Playback Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-2 text-[10px] text-slate-400 flex-1 min-w-[140px]">
-            <span className="font-semibold text-blue-800 shrink-0">主队势头</span>
-            <div className="flex-1 h-1.5 rounded-full bg-red-200 overflow-hidden">
-              <div className="h-full bg-blue-700 transition-all duration-300" style={{ width: `${momentumPct}%` }} />
+        {/* Playback & Momentum Bar */}
+        <div className="px-3.5 sm:px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          {/* Momentum Bar */}
+          <div className="flex items-center gap-2.5 text-[11px] flex-1 min-w-[160px] max-w-sm">
+            <span className="font-bold text-blue-700 shrink-0">主势</span>
+            <div className="flex-1 h-2 rounded-full bg-red-100 overflow-hidden p-[1px] border border-slate-200/70">
+              <div
+                className="h-full bg-gradient-to-r from-blue-600 to-blue-500 rounded-full transition-all duration-500"
+                style={{ width: `${momentumPct}%` }}
+              />
             </div>
-            <span className="font-semibold text-red-700 shrink-0">客队势头</span>
+            <span className="font-bold text-red-600 shrink-0">客势</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Speed & Action Strip */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {!state.finished ? (
               <>
                 <button
                   onClick={handleTogglePlay}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-2xs ${
                     playing
                       ? 'bg-amber-500 hover:bg-amber-600 text-white'
                       : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                   }`}
                 >
-                  {playing ? <><Pause className="w-3.5 h-3.5" /> 暂停</> : <><Play className="w-3.5 h-3.5 fill-current" /> {state.minute === 0 ? '开球' : state.halftime ? '下半场' : '继续'}</>}
+                  {playing ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" /> 暂停
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      {state.minute === 0 ? '开球' : state.halftime ? '下半场' : '继续'}
+                    </>
+                  )}
                 </button>
+
                 <div
-                  title="1x = 真实比赛时间的 1/4（15秒/分钟），最高 16x"
-                  className="flex rounded-lg border border-slate-200 overflow-hidden bg-slate-50"
+                  title="1x = 真实比赛时间的 1/4（15秒/分钟），最高 64x（约21秒完成90分钟）"
+                  className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-2xs overflow-x-auto max-w-full"
                 >
                   {SPEED_OPTIONS.map((sp) => (
                     <button
                       key={sp}
                       onClick={() => setSpeed(sp)}
-                      className={`px-2 py-1.5 text-xs font-bold cursor-pointer tabular-nums transition ${
-                        speed === sp ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-200'
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer tabular-nums transition ${
+                        speed === sp
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                       }`}
                     >
                       {sp}x
                     </button>
                   ))}
                 </div>
-                <span className="hidden sm:inline text-[10px] text-slate-400 tabular-nums">
-                  {speed === 1 ? '1/4实速' : `${speed}倍速`}
-                </span>
+
                 <button
                   onClick={handleSkipToEnd}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer transition"
                 >
-                  <FastForward className="w-3.5 h-3.5" /> 终场
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>终场</span>
                 </button>
               </>
             ) : (
               <button
                 onClick={handleCommitAndReturn}
                 disabled={committing}
-                className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {committing ? '结算中...' : '确认赛果并返回'}
@@ -335,59 +489,111 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         </div>
       </div>
 
-      {/* Main Matchday Workspace */}
+      {/* Main Broadcast Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 space-y-3.5">
-          <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 relative overflow-hidden">
-            <canvas
-              ref={canvasRef}
-              style={{ aspectRatio: '1080 / 680' }}
-              className="w-full h-auto rounded-xl block border border-[#0E3A22] shadow-sm"
-            />
-            {goalBanner && (
-              <div className="absolute inset-x-4 top-4 bg-amber-400 text-slate-950 px-4 py-2.5 rounded-xl shadow-md border-2 border-white text-center font-extrabold text-xs sm:text-sm">
-                {goalBanner}
+        {/* Left 8 cols: 2D Broadcast Pitch + Coaching Controls */}
+        <div className="lg:col-span-8 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-2.5 sm:p-3.5 space-y-2.5">
+            {/* Slim Live Pitch Sub-bar */}
+            <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-bold border ${
+                    isPossHome
+                      ? 'bg-blue-50 text-blue-800 border-blue-200/80'
+                      : 'bg-red-50 text-red-700 border-red-200/80'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${isPossHome ? 'bg-blue-600' : 'bg-red-600'} ${
+                      playing ? 'animate-pulse' : ''
+                    }`}
+                  />
+                  {isPossHome ? `${state.home.club_name} 控球` : `${state.away.club_name} 控球`}
+                </span>
+                <span className="hidden sm:inline text-slate-400 font-medium">
+                  2D 实时战术转播 · {speed === 1 ? '1/4 实速' : `${speed}x 倍速`}
+                </span>
               </div>
-            )}
-            <div className="mt-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-100 text-xs font-medium text-slate-700 flex items-center justify-between gap-2">
-              <span className="truncate">{state.last_event_text}</span>
-              <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
-                换人 {myTeam.subs_used}/{myTeam.max_subs}
+              <div className="flex items-center gap-3 text-slate-500 font-medium shrink-0 tabular-nums">
+                <span>换人 {myTeam.subs_used}/{myTeam.max_subs}</span>
+              </div>
+            </div>
+
+            {/* Pitch Viewport */}
+            <div className="relative rounded-xl overflow-hidden bg-[#195E38] ring-1 ring-[#12482B] shadow-inner">
+              <canvas
+                ref={canvasRef}
+                style={{ aspectRatio: '1080 / 680' }}
+                className="w-full h-auto block"
+              />
+              {goalBanner && (
+                <div className="absolute inset-x-4 top-3.5 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 px-4 py-2.5 rounded-xl shadow-lg border-2 border-white/90 text-center font-black text-xs sm:text-sm flex items-center justify-center gap-2">
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{goalBanner}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Live Event Ticker */}
+            <div
+              className={`px-3.5 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition ${
+                state.last_event_type === 'goal'
+                  ? 'bg-amber-50 border-amber-200 text-amber-950 font-bold'
+                  : state.last_event_type === 'red' || state.last_event_type === 'yellow'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : 'bg-slate-50/90 border-slate-200/70 text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Radio className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">{state.last_event_text}</span>
+              </div>
+              <span className="font-mono text-[11px] font-bold text-slate-400 shrink-0 tabular-nums">
+                {state.minute}'
               </span>
             </div>
           </div>
 
           {/* Touchline Coaching Panel */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4">
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 mb-3">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 mb-3.5">
               <button
                 onClick={() => setCoachTab('opponent')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                  coachTab === 'opponent' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  coachTab === 'opponent'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" /> 对手首发与战术
               </button>
               <button
                 onClick={() => setCoachTab('tactics')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                  coachTab === 'tactics' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  coachTab === 'tactics'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
                 <Sliders className="w-3.5 h-3.5" /> 临场战术
               </button>
               <button
                 onClick={() => setCoachTab('subs')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                  coachTab === 'subs' ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  coachTab === 'subs'
+                    ? 'bg-emerald-700 text-white shadow-2xs'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
                 <RefreshCw className="w-3.5 h-3.5" /> 换人 ({myTeam.subs_used}/{myTeam.max_subs})
               </button>
               <button
                 onClick={() => setCoachTab('shouts')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                  coachTab === 'shouts' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  coachTab === 'shouts'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
                 <Megaphone className="w-3.5 h-3.5" /> 场边喊话
@@ -404,21 +610,21 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   const tempoLbl = ['耐心倒脚', '均衡推进', '快速反击'][oppTeam.tempo] || '均衡推进';
                   return (
                     <>
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-xl p-3 border border-slate-100">
                         <div className="space-y-0.5">
                           <div className="font-bold text-slate-900 flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => onInspectClub && onInspectClub(oppTeam.club_id)}
-                              className="hover:text-green-700 hover:underline cursor-pointer"
+                              className="hover:text-emerald-700 hover:underline cursor-pointer"
                             >
                               {oppTeam.club_name}
                             </button>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
                               阵型 {oppTeam.formation}
                             </span>
                             {oppInfo?.style_label && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold">
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold">
                                 {oppInfo.style_label}
                               </span>
                             )}
@@ -432,18 +638,18 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                           <button
                             type="button"
                             onClick={() => onInspectClub(oppTeam.club_id)}
-                            className="text-[11px] font-semibold text-green-700 hover:text-green-800 cursor-pointer"
+                            className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                           >
                             俱乐部概况 →
                           </button>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {oppTeam.players.map((p: any) => (
                           <div
                             key={p.player_id}
-                            className="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between gap-1.5 tabular-nums"
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-50/80 border border-slate-100 flex items-center justify-between gap-1.5 tabular-nums"
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className={`px-1 py-0.2 rounded border text-[9px] font-bold shrink-0 ${posBadgeClass(p.pos)}`}>
@@ -459,7 +665,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                       </div>
 
                       {preview?.tactical_advice?.length > 0 && (
-                        <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 text-[11px] text-slate-700 space-y-1">
+                        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3 text-[11px] text-slate-700 space-y-1">
                           <div className="font-bold text-emerald-900">赛前克制建议（开球前可切到「临场战术」针对性布阵）</div>
                           {preview.tactical_advice.map((tip: string, i: number) => (
                             <div key={i}>· {tip}</div>
@@ -473,16 +679,18 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
             )}
 
             {coachTab === 'tactics' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">临场阵型</div>
+                  <div className="font-bold text-slate-700 mb-2">临场阵型</div>
                   <div className="flex flex-wrap gap-1.5">
                     {FORMATIONS.map((f) => (
                       <button
                         key={f}
                         onClick={() => handleLiveTactics({ formation: f })}
-                        className={`px-2.5 py-1 rounded-lg border font-bold tabular-nums cursor-pointer ${
-                          myTeam.formation === f ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200'
+                        className={`px-2.5 py-1.5 rounded-xl border font-bold tabular-nums cursor-pointer transition ${
+                          myTeam.formation === f
+                            ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
                         {f}
@@ -491,14 +699,16 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   </div>
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">进攻心态</div>
+                  <div className="font-bold text-slate-700 mb-2">进攻心态</div>
                   <div className="flex flex-wrap gap-1.5">
                     {MENTALITIES.map((m) => (
                       <button
                         key={m.v}
                         onClick={() => handleLiveTactics({ mentality: m.v })}
-                        className={`px-2.5 py-1 rounded-lg border font-semibold cursor-pointer ${
-                          myTeam.mentality === m.v ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'
+                        className={`px-2.5 py-1.5 rounded-xl border font-semibold cursor-pointer transition ${
+                          myTeam.mentality === m.v
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
                         {m.label}
@@ -507,14 +717,16 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   </div>
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">逼抢强度</div>
+                  <div className="font-bold text-slate-700 mb-2">逼抢强度</div>
                   <div className="flex gap-1.5">
                     {['低位回收', '中场压迫', '高位逼抢'].map((l, idx) => (
                       <button
                         key={idx}
                         onClick={() => handleLiveTactics({ pressing: idx })}
-                        className={`flex-1 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                          myTeam.pressing === idx ? 'bg-emerald-50 text-emerald-800 border-emerald-500' : 'bg-white text-slate-600 border-slate-200'
+                        className={`flex-1 py-1.5 rounded-xl border font-semibold cursor-pointer transition ${
+                          myTeam.pressing === idx
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-500 shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         {l}
@@ -523,14 +735,16 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   </div>
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">传球节奏</div>
+                  <div className="font-bold text-slate-700 mb-2">传球节奏</div>
                   <div className="flex gap-1.5">
                     {['耐心倒脚', '均衡推进', '快速反击'].map((l, idx) => (
                       <button
                         key={idx}
                         onClick={() => handleLiveTactics({ tempo: idx })}
-                        className={`flex-1 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                          myTeam.tempo === idx ? 'bg-emerald-50 text-emerald-800 border-emerald-500' : 'bg-white text-slate-600 border-slate-200'
+                        className={`flex-1 py-1.5 rounded-xl border font-semibold cursor-pointer transition ${
+                          myTeam.tempo === idx
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-500 shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         {l}
@@ -542,21 +756,21 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
             )}
 
             {coachTab === 'subs' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">1. 选择换下场上球员</div>
-                  <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div className="font-bold text-slate-700 mb-2">1. 选择换下场上球员</div>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
                     {myTeam.players.map((p: any) => (
                       <button
                         key={p.player_id}
                         onClick={() => setSelectedOut(p.player_id)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between cursor-pointer transition ${
+                        className={`w-full px-3 py-1.5 rounded-xl border flex items-center justify-between cursor-pointer transition ${
                           selectedOut === p.player_id
                             ? 'bg-amber-50 border-amber-400 text-amber-950'
-                            : 'bg-slate-50 border-slate-100 hover:border-slate-300'
+                            : 'bg-slate-50/80 border-slate-100 hover:border-slate-300'
                         }`}
                       >
-                        <span className="font-medium truncate">
+                        <span className="font-semibold truncate">
                           <span className="font-mono text-[10px] text-slate-400 mr-1.5">{p.slot_label}</span>
                           {p.name}
                         </span>
@@ -565,23 +779,23 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                           <span className={`text-[10px] px-1 py-0.2 rounded border ${moraleStatus(p.morale ?? 75).badgeCls}`}>
                             {moraleStatus(p.morale ?? 75).label}
                           </span>
-                          <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 font-bold">{p.rating}</span>
+                          <span className="px-1.5 py-0.2 rounded-md bg-white border border-slate-200 font-bold">{p.rating}</span>
                         </span>
                       </button>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-600 mb-1.5">2. 点击替补换上</div>
-                  <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div className="font-bold text-slate-700 mb-2">2. 点击替补换上</div>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
                     {myTeam.bench.map((b: any) => (
                       <button
                         key={b.player_id}
                         disabled={!selectedOut || myTeam.subs_used >= myTeam.max_subs}
                         onClick={() => handleSub(b.player_id)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-400 disabled:opacity-45 flex items-center justify-between cursor-pointer transition"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-400 disabled:opacity-45 flex items-center justify-between cursor-pointer transition"
                       >
-                        <span className="font-medium truncate">
+                        <span className="font-semibold truncate">
                           <span className="font-mono text-[10px] text-slate-400 mr-1.5">{b.pos}</span>
                           {b.name}
                         </span>
@@ -605,7 +819,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                     key={s.k}
                     disabled={state.finished}
                     onClick={() => handleShout(s.k)}
-                    className="px-3.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-900 border border-slate-200 hover:border-slate-900 text-xs font-semibold text-slate-800 hover:text-white transition cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-900 border border-slate-200 hover:border-slate-900 text-xs font-bold text-slate-800 hover:text-white transition cursor-pointer disabled:opacity-45"
                   >
                     {s.label}
                   </button>
@@ -615,48 +829,70 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
           </div>
         </div>
 
-        {/* Right 4 cols: Live Stats + Commentary */}
-        <div className="lg:col-span-4 space-y-3.5">
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5 text-xs">
-            <h3 className="font-bold text-slate-900">技术统计</h3>
+        {/* Right 4 cols: Live Stats + Broadcast Commentary */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-extrabold text-slate-900">实时技术统计</h3>
+              <div className="flex items-center gap-2 text-[10px] font-bold">
+                <span className="text-blue-700">主</span>
+                <span className="text-slate-300">/</span>
+                <span className="text-red-600">客</span>
+              </div>
+            </div>
             {[
               { label: '控球率', h: `${state.home.possession}%`, a: `${state.away.possession}%`, hp: state.home.possession },
               { label: '射门', h: state.home.shots, a: state.away.shots, hp: (state.home.shots / Math.max(1, state.home.shots + state.away.shots)) * 100 },
               { label: '射正', h: state.home.sot, a: state.away.sot, hp: (state.home.sot / Math.max(1, state.home.sot + state.away.sot)) * 100 },
               { label: '预期进球 xG', h: state.home.xg.toFixed(2), a: state.away.xg.toFixed(2), hp: (state.home.xg / Math.max(0.01, state.home.xg + state.away.xg)) * 100 },
               { label: '角球', h: state.home.corners, a: state.away.corners, hp: (state.home.corners / Math.max(1, state.home.corners + state.away.corners)) * 100 },
+              { label: '犯规', h: state.home.fouls, a: state.away.fouls, hp: (state.home.fouls / Math.max(1, state.home.fouls + state.away.fouls)) * 100 },
             ].map((row, idx) => (
-              <div key={idx} className="space-y-1">
+              <div key={idx} className="space-y-1.5">
                 <div className="flex items-center justify-between tabular-nums">
-                  <span className="font-bold text-blue-900">{row.h}</span>
-                  <span className="text-slate-400 text-[11px]">{row.label}</span>
-                  <span className="font-bold text-red-700">{row.a}</span>
+                  <span className="font-extrabold text-slate-900">{row.h}</span>
+                  <span className="text-slate-400 text-[11px] font-medium">{row.label}</span>
+                  <span className="font-extrabold text-slate-900">{row.a}</span>
                 </div>
-                <div className="h-1.5 rounded-full bg-red-100 overflow-hidden">
-                  <div className="h-full bg-blue-700 rounded-full transition-all duration-300" style={{ width: `${row.hp}%` }} />
+                <div className="h-1.5 rounded-full bg-red-100 overflow-hidden flex">
+                  <div
+                    className="h-full bg-blue-600 rounded-l-full transition-all duration-300"
+                    style={{ width: `${row.hp}%` }}
+                  />
+                  <div
+                    className="h-full bg-red-500 rounded-r-full transition-all duration-300"
+                    style={{ width: `${100 - row.hp}%` }}
+                  />
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <h3 className="font-bold text-xs text-slate-900 mb-2.5">文字直播</h3>
-            <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+              <h3 className="font-extrabold text-xs text-slate-900">现场文字直播</h3>
+              <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                {state.events.length} 条记录
+              </span>
+            </div>
+            <div className="space-y-2 max-h-[390px] overflow-y-auto pr-1">
               {[...state.events].reverse().map((ev: any, i: number) => (
                 <div
                   key={i}
-                  className={`p-2.5 rounded-lg text-xs border leading-relaxed ${
+                  className={`p-2.5 rounded-xl text-xs border-l-3 border border-slate-100 leading-relaxed flex items-start gap-2 ${
                     ev.type === 'goal'
-                      ? 'bg-amber-50 border-amber-300 text-amber-950 font-bold'
-                      : ev.type === 'red'
-                      ? 'bg-rose-50 border-rose-200 text-rose-800 font-semibold'
+                      ? 'bg-amber-50/90 border-l-amber-500 border-amber-200 text-amber-950 font-bold'
+                      : ev.type === 'red' || ev.type === 'yellow'
+                      ? 'bg-rose-50/80 border-l-rose-500 border-rose-200 text-rose-900 font-semibold'
                       : ev.type === 'sub' || ev.type === 'shout' || ev.type === 'tactic'
-                      ? 'bg-slate-100 border-slate-200 text-slate-900'
-                      : 'bg-slate-50 border-slate-100 text-slate-700'
+                      ? 'bg-emerald-50/60 border-l-emerald-500 border-emerald-200/70 text-slate-800'
+                      : 'bg-slate-50/70 border-l-slate-300 text-slate-700'
                   }`}
                 >
-                  <span className="font-mono font-bold text-slate-400 mr-2 tabular-nums">{ev.minute}'</span>
-                  <span>{ev.text}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-white/90 border border-slate-200/70 font-mono font-bold text-[10px] text-slate-500 shrink-0 tabular-nums">
+                    {ev.minute}'
+                  </span>
+                  <span className="min-w-0 break-words">{ev.text}</span>
                 </div>
               ))}
             </div>
