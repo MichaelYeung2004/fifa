@@ -328,6 +328,119 @@ const CURATED_MISSING_LEGENDS: CuratedLegendEntry[] = [
       2015: [1444, 0, 76, 66, 78, 72, 74, 37, 68, 1_000_000],
     },
   },
+  {
+    player_id: 266302,
+    name: '谢尔盖·米林科维奇-萨维奇',
+    en_name: 'Sergej Milinković-Savić',
+    birth_year: 1995,
+    pos: 'CM',
+    height: 191,
+    nationality: '塞尔维亚',
+    injury_proneness: 4,
+    youth_entry_season: 2013,
+    potential: 89,
+    retire_after: 2031,
+    timeline: {
+      2013: [1184, 1, 66, 65, 62, 66, 67, 62, 74, 1_000_000],
+      2014: [1184, 0, 73, 70, 68, 72, 74, 68, 80, 6_000_000],
+      2015: [398, 0, 78, 72, 74, 78, 79, 73, 84, 14_000_000],
+      2016: [398, 0, 82, 74, 78, 82, 82, 76, 86, 30_000_000],
+      2017: [398, 0, 86, 75, 82, 85, 85, 79, 88, 70_000_000],
+      2018: [398, 0, 86, 75, 82, 85, 85, 79, 88, 75_000_000],
+      2019: [398, 0, 87, 74, 83, 86, 85, 80, 88, 65_000_000],
+      2020: [398, 0, 87, 74, 83, 86, 85, 80, 88, 70_000_000],
+      2021: [398, 0, 88, 74, 84, 87, 86, 80, 89, 70_000_000],
+      2022: [398, 0, 87, 73, 83, 86, 85, 79, 88, 50_000_000],
+      2023: [1114, 0, 85, 72, 82, 85, 84, 78, 86, 35_000_000],
+      2024: [1114, 0, 84, 71, 81, 84, 83, 77, 85, 25_000_000],
+      2025: [1114, 0, 83, 70, 80, 83, 82, 76, 84, 18_000_000],
+    },
+  },
+  {
+    player_id: 3540,
+    name: '约翰·奥谢',
+    en_name: "John O'Shea",
+    birth_year: 1981,
+    pos: 'CB',
+    height: 191,
+    nationality: '爱尔兰',
+    injury_proneness: 5,
+    youth_entry_season: 1999,
+    potential: 80,
+    retire_after: 2019,
+    timeline: {
+      2010: [985, 0, 79, 70, 56, 73, 69, 80, 81, 7_000_000],
+      2011: [289, 0, 78, 68, 55, 72, 68, 79, 80, 5_500_000],
+      2012: [289, 0, 77, 66, 54, 71, 67, 78, 79, 4_000_000],
+      2013: [289, 0, 76, 64, 53, 70, 66, 77, 78, 3_000_000],
+      2014: [289, 0, 75, 62, 52, 69, 65, 76, 76, 2_000_000],
+      2015: [289, 0, 73, 60, 50, 68, 63, 74, 74, 1_200_000],
+      2016: [289, 0, 71, 58, 49, 67, 62, 72, 72, 750_000],
+    },
+  },
+  {
+    player_id: 55769,
+    name: '达尼洛·丹布罗西奥',
+    en_name: "Danilo D'Ambrosio",
+    birth_year: 1988,
+    pos: 'RB',
+    height: 180,
+    nationality: '意大利',
+    injury_proneness: 5,
+    youth_entry_season: 2007,
+    potential: 82,
+    retire_after: 2025,
+    timeline: {
+      2010: [416, 0, 71, 74, 56, 67, 68, 72, 73, 1_500_000],
+      2012: [416, 0, 75, 76, 60, 71, 72, 76, 76, 4_500_000],
+      2014: [46, 0, 78, 76, 63, 74, 74, 79, 79, 7_500_000],
+      2016: [46, 0, 80, 76, 65, 76, 75, 81, 80, 11_000_000],
+      2018: [46, 0, 81, 75, 66, 77, 76, 82, 81, 13_000_000],
+      2020: [46, 0, 79, 72, 65, 76, 74, 80, 79, 7_000_000],
+      2022: [46, 0, 76, 68, 63, 74, 72, 78, 76, 3_000_000],
+      2023: [2919, 0, 74, 65, 62, 73, 70, 76, 74, 1_500_000],
+    },
+  },
+  {
+    player_id: 406634,
+    name: '马特·奥莱利',
+    en_name: "Matt O'Riley",
+    birth_year: 2000,
+    pos: 'CM',
+    height: 187,
+    nationality: '丹麦',
+    injury_proneness: 5,
+    youth_entry_season: 2017,
+    potential: 85,
+    retire_after: 2036,
+    timeline: {
+      2018: [371, 1, 63, 66, 60, 66, 65, 58, 65, 400_000],
+      2021: [371, 0, 74, 72, 72, 76, 75, 68, 74, 5_000_000],
+      2022: [371, 0, 77, 73, 75, 79, 78, 70, 76, 10_000_000],
+      2023: [371, 0, 80, 74, 78, 82, 80, 72, 78, 18_000_000],
+      2024: [1237, 0, 81, 74, 78, 83, 81, 73, 79, 25_000_000],
+      2025: [1237, 0, 82, 75, 79, 83, 82, 74, 80, 26_000_000],
+    },
+  },
+  {
+    player_id: 743413,
+    name: '尼科·奥莱利',
+    en_name: "Nico O'Reilly",
+    birth_year: 2005,
+    pos: 'CM',
+    height: 188,
+    nationality: '英格兰',
+    injury_proneness: 4,
+    youth_entry_season: 2022,
+    potential: 86,
+    retire_after: 2040,
+    timeline: {
+      2022: [281, 1, 61, 70, 58, 64, 65, 59, 66, 500_000],
+      2023: [281, 1, 66, 73, 62, 69, 70, 64, 70, 2_000_000],
+      2024: [281, 0, 73, 76, 67, 75, 75, 71, 76, 10_000_000],
+      2025: [281, 0, 78, 79, 71, 79, 79, 76, 80, 22_000_000],
+    },
+  },
 ];
 
 function buildCuratedLegendPlayer(entry: CuratedLegendEntry, season: number, clubs: Record<string, any>, destinySeed: number): any | null {
@@ -392,11 +505,39 @@ function fixLogoUrl(url?: string): string {
 }
 
 const CURATED_PLAYER_NAME_FIXES: Record<number, string> = {
+  // Wrong-person / garbled Wikidata zh mappings
   288230: '奥斯曼·登贝莱',
   462250: '若昂·菲利克斯',
   196948: '安德烈亚斯·克里斯滕森',
   411975: '朱尔·孔德',
   294808: '弗兰克·凯西',
+  // Hong Kong Cantonese / overly-long legal names -> standard Mainland Chinese
+  93128: '卡利杜·库利巴利',
+  251664: '伊万·托尼',
+  225693: '法比尼奥',
+  566723: '迈克尔·奥利塞',
+  890719: '伊桑·恩瓦内里',
+  614258: '列维·科尔威尔',
+  58205: '安德烈·许尔勒',
+  742201: '朱利亚诺·西蒙尼',
+  207929: '德勒·阿里',
+  351816: '伊斯梅尔·本纳塞尔',
+  487465: '佩德罗·内托',
+  197838: '杰米·瓦尔迪',
+  894914: '安东尼奥·努萨',
+  44501: '马塞洛',
+  85314: '奥斯卡',
+  602105: '安东尼',
+  323704: '马尔科姆',
+  231289: '奥塔维奥',
+  30739: '约翰·奥比·米克尔',
+  75471: '雅尼克·博拉西耶',
+  396894: '马克西·戈麦斯',
+  15693: '哈维·普列托',
+  820374: '科比·梅努',
+  476352: '雷南·洛迪',
+  649317: '约翰·杜兰',
+  193116: '约翰·麦金',
 };
 
 function cleanPlayerDisplayName(pid: number, rawName: string): string {
@@ -405,7 +546,7 @@ function cleanPlayerDisplayName(pid: number, rawName: string): string {
 }
 
 function ensureSimplifiedNamesIfNeeded(save: any): boolean {
-  if (save.simplified_zh_v2) return false;
+  if (save.simplified_zh_v3) return false;
   for (const c of Object.values(save.clubs || {}) as any[]) {
     if (c && typeof c.name === 'string') c.name = toSimplifiedZh(c.name);
     if (c && typeof c.logo_url === 'string' && c.logo_url) c.logo_url = fixLogoUrl(c.logo_url);
@@ -415,12 +556,13 @@ function ensureSimplifiedNamesIfNeeded(save: any): boolean {
   }
   save.simplified_zh_v1 = true;
   save.simplified_zh_v2 = true;
+  save.simplified_zh_v3 = true;
   return true;
 }
 
 function ensureCuratedLegendsIfNeeded(save: any): boolean {
   const season = Number(save.meta?.current_season || 2010);
-  const flagKey = `curated_legends_v1_${season}`;
+  const flagKey = `curated_legends_v2_${season}`;
   if (save[flagKey]) return false;
   const existing = new Set<number>((save.players || []).map((p: any) => p.player_id));
   const seed = typeof save.destiny_seed === 'number' ? save.destiny_seed : 123456;
@@ -1542,6 +1684,10 @@ const ZH_SEARCH_ALIASES: Record<string, string[]> = {
   '奥西姆亨': ['奥斯梅恩', 'osimhen'],
   '琼阿梅尼': ['楚阿梅尼', 'tchouameni'],
   '楚阿梅尼': ['琼阿梅尼', 'tchouameni'],
+  '库利巴利': ['卡利杜库利巴利', 'kalidoukoulibaly'],
+  '米林科维奇': ['谢尔盖米林科维奇萨维奇', 'milinkovicsavic'],
+  '瓦尔迪': ['杰米瓦尔迪', 'jamievardy'],
+  '伊万托尼': ['伊万托尼', 'ivantoney'],
   '恩戈洛坎特': ['坎特', 'ngolokante'],
   '坎特': ['恩戈洛坎特', 'ngolokante'],
   '特奥': ['特奥埃尔南德斯', 'theohernandez'],
