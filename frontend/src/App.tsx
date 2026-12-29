@@ -323,6 +323,7 @@ export function App() {
     setActiveMatchId(null);
     if (id === 'competitions' && subTab) setCompSubTab(subTab);
     setTab(id);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     if (id === 'dashboard' && dash.unread_inbox > 0) {
       api.markInboxRead(saveId).then(() => loadDashboard(saveId));
     }

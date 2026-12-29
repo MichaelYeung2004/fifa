@@ -89,7 +89,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
             {[
               { id: 'overview', label: '概况与常用战术', icon: Shield },
               { id: 'squad', label: `一线队名单 (${data.first_team.length})`, icon: Users },
-              { id: 'youth', label: `青训新星 (${data.youth_team.length})`, icon: TrendingUp },
+              { id: 'youth', label: `青训新星 (${stats?.youth_count ?? data.youth_team.length}${stats && stats.youth_count > data.youth_team.length ? `·前${data.youth_team.length}` : ''})`, icon: TrendingUp },
             ].map((t) => {
               const Icon = t.icon;
               return (
@@ -142,11 +142,13 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
                 <div className="bg-white rounded-xl border border-slate-200 p-3">
                   <div className="text-[11px] text-slate-400">全队总身价</div>
                   <div className="text-base font-bold text-slate-900 mt-0.5">{fmtEur(stats.total_market_value)}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1 flex-wrap leading-snug">
                     <Trophy className="w-3 h-3 text-amber-500 shrink-0" />
-                    <span className="truncate">
-                      联赛{club.titles_league || 0} · 欧冠{club.titles_ucl || 0} · 杯赛{club.titles_cup || 0}
-                    </span>
+                    <span>联赛{club.titles_league || 0}</span>
+                    <span>·</span>
+                    <span>欧冠{club.titles_ucl || 0}</span>
+                    <span>·</span>
+                    <span>杯赛{club.titles_cup || 0}</span>
                   </div>
                 </div>
               </div>

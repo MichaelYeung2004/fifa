@@ -71,8 +71,9 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
     }
   };
 
-  const handleDeleteSave = async (e: React.MouseEvent, saveId: string) => {
+  const handleDeleteSave = async (e: React.MouseEvent, saveId: string, label?: string) => {
     e.stopPropagation();
+    if (!window.confirm(`确定要永久删除存档「${label || saveId}」吗？删除后无法恢复。`)) return;
     await api.deleteSave(saveId);
     setSaves((prev) => prev.filter((s) => s.save_id !== saveId));
   };
@@ -191,9 +192,9 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                   onClick={() => onSelectSave(s.save_id)}
                   className="cursor-pointer rounded-lg border border-slate-200 hover:border-green-600 p-3 transition flex items-center justify-between"
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-slate-900 flex items-center gap-1.5 truncate">
-                      <span>{s.save_slot_name || s.club_name}</span>
+                  <div className="min-w-0 flex-1 pr-1">
+                    <div className="font-semibold text-sm text-slate-900 flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate max-w-[140px]">{s.save_slot_name || s.club_name}</span>
                       {s.is_manual_slot && (
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
                           快照
@@ -224,7 +225,7 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                       <Download className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={(e) => handleDeleteSave(e, s.save_id)}
+                      onClick={(e) => handleDeleteSave(e, s.save_id, s.save_slot_name || s.club_name)}
                       className="p-1.5 text-slate-400 hover:text-red-600"
                       title="删除"
                     >

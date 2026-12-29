@@ -96,7 +96,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                 }`}
               >
                 <div className="font-bold text-xs text-slate-900">{info.name}</div>
-                <div className="text-[11px] text-slate-500 mt-1 truncate">
+                <div className="text-[11px] text-slate-500 mt-1 leading-snug">
                   {info.attrs.length ? info.attrs.map((a: string) => a.toUpperCase()).join(' / ') : '全面恢复体能'}
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums">
@@ -117,7 +117,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
             {[
               { id: 'light', label: '轻松恢复', hint: '回复快 · 低伤病' },
               { id: 'normal', label: '标准强度', hint: '成长体能均衡' },
-              { id: 'high', label: '高强度加练', hint: '成长+42% · 易疲劳' },
+              { id: 'high', label: '高强度加练', hint: '成长+42%·易累' },
             ].map((opt) => (
               <button
                 key={opt.id}
@@ -174,7 +174,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                       {scoutPotentialBadge(p.scout_potential).stars}
                     </span>
                     <span className={`font-semibold ${dd > 0.05 ? 'text-emerald-700' : dd < -0.05 ? 'text-rose-600' : 'text-slate-400'}`}>
-                      {dd > 0 ? '+' : ''}{dd.toFixed(1)}
+                      {Math.abs(dd) < 0.05 ? '0.0' : `${dd > 0 ? '+' : ''}${dd.toFixed(1)}`}
                     </span>
                     <span className={`font-semibold ${fitnessStatus(p.fitness).textCls}`}>体力 {Math.round(p.fitness)}%</span>
                     <span className={`font-semibold ${moraleStatus(p.morale).textCls}`}>{moraleStatus(p.morale).label}</span>
@@ -260,7 +260,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                     </td>
                     <td className="py-2.5 px-2 text-center tabular-nums">
                       <span className={`px-2 py-0.5 rounded-full font-semibold ${dd > 0.05 ? 'bg-emerald-50 text-emerald-700' : dd < -0.05 ? 'bg-rose-50 text-rose-700' : 'text-slate-400'}`}>
-                        {dd > 0 ? '+' : ''}{dd.toFixed(2)}
+                        {Math.abs(dd) < 0.005 ? '0.00' : `${dd > 0 ? '+' : ''}${dd.toFixed(2)}`}
                       </span>
                     </td>
                     <td className="py-2.5 px-2 text-center tabular-nums">

@@ -502,23 +502,39 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
             {/* Slim Live Pitch Sub-bar */}
             <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
               <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-bold border ${
-                    isPossHome
-                      ? 'bg-blue-50 text-blue-800 border-blue-200/80'
-                      : 'bg-red-50 text-red-700 border-red-200/80'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${isPossHome ? 'bg-blue-600' : 'bg-red-600'} ${
-                      playing ? 'animate-pulse' : ''
-                    }`}
-                  />
-                  {isPossHome ? `${state.home.club_name} 控球` : `${state.away.club_name} 控球`}
-                </span>
-                <span className="hidden sm:inline text-slate-400 font-medium">
-                  2D 实时战术转播 · {speed === 1 ? '1/4 实速' : `${speed}x 倍速`}
-                </span>
+                {state.finished ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold border bg-slate-100 text-slate-700 border-slate-200">
+                    全场比赛结束
+                  </span>
+                ) : state.halftime ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold border bg-amber-50 text-amber-800 border-amber-200">
+                    中场休息 · 可调整战术与换人
+                  </span>
+                ) : state.minute === 0 && !playing ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
+                    赛前就绪 · 点击「开球」开始比赛
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-bold border ${
+                        isPossHome
+                          ? 'bg-blue-50 text-blue-800 border-blue-200/80'
+                          : 'bg-red-50 text-red-700 border-red-200/80'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${isPossHome ? 'bg-blue-600' : 'bg-red-600'} ${
+                          playing ? 'animate-pulse' : ''
+                        }`}
+                      />
+                      {isPossHome ? `${state.home.club_name} 控球` : `${state.away.club_name} 控球`}
+                    </span>
+                    <span className="hidden sm:inline text-slate-400 font-medium">
+                      2D 实时战术转播 · {speed === 1 ? '1/4 实速' : `${speed}x 倍速`}
+                    </span>
+                  </>
+                )}
               </div>
               <div className="flex items-center gap-3 text-slate-500 font-medium shrink-0 tabular-nums">
                 <span>换人 {myTeam.subs_used}/{myTeam.max_subs}</span>
@@ -846,31 +862,40 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
               </div>
             </div>
             {[
-              { label: '控球率', h: `${state.home.possession}%`, a: `${state.away.possession}%`, hp: state.home.possession },
-              { label: '射门', h: state.home.shots, a: state.away.shots, hp: (state.home.shots / Math.max(1, state.home.shots + state.away.shots)) * 100 },
-              { label: '射正', h: state.home.sot, a: state.away.sot, hp: (state.home.sot / Math.max(1, state.home.sot + state.away.sot)) * 100 },
-              { label: '预期进球 xG', h: state.home.xg.toFixed(2), a: state.away.xg.toFixed(2), hp: (state.home.xg / Math.max(0.01, state.home.xg + state.away.xg)) * 100 },
-              { label: '角球', h: state.home.corners, a: state.away.corners, hp: (state.home.corners / Math.max(1, state.home.corners + state.away.corners)) * 100 },
-              { label: '犯规', h: state.home.fouls, a: state.away.fouls, hp: (state.home.fouls / Math.max(1, state.home.fouls + state.away.fouls)) * 100 },
-            ].map((row, idx) => (
-              <div key={idx} className="space-y-1.5">
-                <div className="flex items-center justify-between tabular-nums">
-                  <span className="font-extrabold text-slate-900">{row.h}</span>
-                  <span className="text-slate-400 text-[11px] font-medium">{row.label}</span>
-                  <span className="font-extrabold text-slate-900">{row.a}</span>
+              { label: '控球率', h: `${state.home.possession}%`, a: `${state.away.possession}%`, hn: state.home.possession, an: state.away.possession },
+              { label: '射门', h: state.home.shots, a: state.away.shots, hn: state.home.shots, an: state.away.shots },
+              { label: '射正', h: state.home.sot, a: state.away.sot, hn: state.home.sot, an: state.away.sot },
+              { label: '预期进球 xG', h: state.home.xg.toFixed(2), a: state.away.xg.toFixed(2), hn: state.home.xg, an: state.away.xg },
+              { label: '角球', h: state.home.corners, a: state.away.corners, hn: state.home.corners, an: state.away.corners },
+              { label: '犯规', h: state.home.fouls, a: state.away.fouls, hn: state.home.fouls, an: state.away.fouls },
+            ].map((row, idx) => {
+              const tot = Number(row.hn) + Number(row.an);
+              const hp = tot <= 0 ? 0 : (Number(row.hn) / tot) * 100;
+              const ap = tot <= 0 ? 0 : 100 - hp;
+              return (
+                <div key={idx} className="space-y-1.5">
+                  <div className="flex items-center justify-between tabular-nums">
+                    <span className="font-extrabold text-slate-900">{row.h}</span>
+                    <span className="text-slate-400 text-[11px] font-medium">{row.label}</span>
+                    <span className="font-extrabold text-slate-900">{row.a}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden flex">
+                    {tot > 0 && (
+                      <>
+                        <div
+                          className="h-full bg-blue-600 rounded-l-full transition-all duration-300"
+                          style={{ width: `${hp}%` }}
+                        />
+                        <div
+                          className="h-full bg-red-500 rounded-r-full transition-all duration-300"
+                          style={{ width: `${ap}%` }}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="h-1.5 rounded-full bg-red-100 overflow-hidden flex">
-                  <div
-                    className="h-full bg-blue-600 rounded-l-full transition-all duration-300"
-                    style={{ width: `${row.hp}%` }}
-                  />
-                  <div
-                    className="h-full bg-red-500 rounded-r-full transition-all duration-300"
-                    style={{ width: `${100 - row.hp}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4">

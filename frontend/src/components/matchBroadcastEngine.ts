@@ -1041,6 +1041,12 @@ export function stepBroadcastSimulation(
     buildMinuteChoreography(st, sim);
   }
 
+  // Clear any lingering action rings or pass arrows at halftime / full-time!
+  if (st.halftime || st.finished) {
+    sim.fxRing = null;
+    sim.passHint = null;
+  }
+
   // Decay FX
   if (sim.goalRipple) {
     sim.goalRipple.timer -= dtReal;

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, Check, X, AlertCircle } from 'lucide-react';
 import { api, clubLeagueLabel, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
 
@@ -311,7 +312,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
         <div className="space-y-3">
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5 min-w-0 max-w-full flex-1">
+              <div className="flex gap-1.5 flex-wrap min-w-0 max-w-full flex-1">
                 {[
                   { id: 'all', label: '全部球员' },
                   { id: 'affordable', label: `预算内可买 (≤${fmtEur(results.club_budget?.transfer_budget)})` },
@@ -809,10 +810,14 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
         </div>
       )}
 
-      {/* Negotiation Modal */}
-      {target && (
-        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
+      {/* Negotiation Modal (Portal -> immune to stacking contexts & sticky headers/bottom bars!) */}
+      {target && createPortal(
+        <div className="fixed inset-0 !m-0 bg-slate-900/50 z-[80] flex items-center justify-center p-3 sm:p-4" onClick={() => setTarget(null)}>
+          <div
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1113,8 +1118,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button onClick={() => setTarget(null)} className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 cursor-pointer">
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2 shrink-0">
+              <button onClick={() => setTarget(null)} className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-600 cursor-pointer">
                 关闭
               </button>
               {!bidFeedback?.ok && (
@@ -1124,7 +1131,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

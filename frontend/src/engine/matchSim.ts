@@ -297,7 +297,7 @@ export class LiveMatchSession {
     // Matchday tactical/form variance in [-1.6, +1.6] so super-teams have realistic occasional off-days
     this.match_form_h = (Math.random() + Math.random() - 1) * 1.6;
     this.match_form_a = (Math.random() + Math.random() - 1) * 1.6;
-    this.last_event_text = `主裁判吹响开场哨！${home.club_name} 主场迎战 ${away.club_name}！`;
+    this.last_event_text = `双方球员已在球场就位，点击「开球」吹响本场开场哨！（${home.club_name} vs ${away.club_name}）`;
     this.events.push({ minute: 0, type: 'kickoff', side: 'home', text: this.last_event_text });
   }
 
@@ -823,8 +823,8 @@ export class LiveMatchSession {
   }
 
   getState() {
-    const tot = Math.max(1, this.home.poss_ticks + this.away.poss_ticks);
-    const hPoss = Math.round((100 * this.home.poss_ticks) / tot);
+    const rawTot = this.home.poss_ticks + this.away.poss_ticks;
+    const hPoss = rawTot === 0 ? 50 : Math.round((100 * this.home.poss_ticks) / rawTot);
     return {
       match_id: this.match_id,
       competition: this.competition,
