@@ -7,7 +7,7 @@
  *   transfer negotiations, weekly training, real schedules, UCL/Cup, and 2D Live Match Engine!
  */
 
-import { FORMATIONS, autoPickLineup } from './formations';
+import { FORMATIONS, OUTFIELD_POSITIONS, autoPickLineup, computeSecondaryPositions, posFit } from './formations';
 import { fetchGzipJson, idbDeleteSave, idbGetSave, idbListSaves, idbPutSave } from './idbStore';
 import { LiveMatchSession, MENTALITY_LABELS, buildTeamMatchState, quickSimulateMatch } from './matchSim';
 
@@ -54,11 +54,13 @@ function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
     c.balance = Math.round(c.transfer_budget * 1.4);
     return;
   }
+  if (c.country === '图尔基耶') c.country = '土耳其';
+  else if (c.country === '莫纳科') c.country = '法国';
   if (idStr === '10948') {
     c.name = '广州恒大';
     c.league_code = 'CSL';
-  } else if (KNOWN_WORLD_LEAGUES.has(rawComp)) {
-    c.league_code = rawComp;
+  } else if (rawComp && rawComp !== 'OTHER') {
+    c.league_code = rawComp === 'MEXB' ? 'MEXA' : rawComp;
   }
   const lg = c.league_code;
   if (lg === 'CSL') {
@@ -135,6 +137,23 @@ function initPlayerDestiny(p: any, season: number, saveSeed: number) {
     // 62% Near-historical trajectory with mild +/-2 variance
     p.destiny_offset = Math.round((r2 - 0.5) * 4);
   }
+}
+
+const POS_ZH_ENGINE: Record<string, string> = {
+  GK: '门将', CB: '中卫', LB: '左后卫', RB: '右后卫', DM: '后腰', CM: '中前卫', AM: '前腰', LW: '左边锋', RW: '右边锋', ST: '前锋',
+};
+
+function ensurePlayerMultiPosIfNeeded(save: any): boolean {
+  if (save.multipos_v1) return false;
+  for (const p of save.players || []) {
+    if (!Array.isArray(p.secondary_positions)) {
+      p.secondary_positions = computeSecondaryPositions(p);
+    }
+    if (typeof p.position_train !== 'string') p.position_train = '';
+    if (typeof p.position_train_progress !== 'number') p.position_train_progress = 0;
+  }
+  save.multipos_v1 = true;
+  return true;
 }
 
 function ensurePlayerDestiniesIfNeeded(save: any): boolean {
@@ -1272,9 +1291,16 @@ function scorePlayerSearchMatch(
     return 4;
   }
 
+  // Tier 3.8: Exact whole surname / given-name part match (e.g. "萨卡" -> "布卡约·萨卡" beats "萨卡里阿斯", "萨拉赫" -> "穆罕默德·萨拉赫" beats "萨拉赫迪内")
+  const nameParts = String(pName || '').split(/[\s·•・∙.\-]+/).map(normSearch).filter(Boolean);
+  const enParts = String(pEn || '').split(/[\s·•・∙.\-]+/).map(normSearch).filter(Boolean);
+  if (nameParts.includes(normQ) || enParts.includes(normQ)) {
+    return 3.8;
+  }
+
   // Tier 3: Direct substring match inside normalized Chinese/English name (handles "凯尔沃克" -> "凯尔·沃克", "mbappe" -> "Kylian Mbappé")
   if (nName.includes(normQ) || (nEn && nEn.includes(normQ))) {
-    return nName.startsWith(normQ) || nEn.startsWith(normQ) ? 3.5 : 3;
+    return nName.startsWith(normQ) || nEn.startsWith(normQ) ? 3.2 : 3;
   }
 
   // Tier 2.5: Normalized club or nationality match (e.g. "皇马", "曼城", "英格兰")
@@ -1354,16 +1380,18 @@ function ensureSecondaryCupIfNeeded(save: any): boolean {
 }
 
 async function enrichGlobalLeaguesIfNeeded(save: any): Promise<boolean> {
-  if (save.global_leagues_v1) return false;
+  if (save.global_leagues_v2) return false;
   try {
     const meta = await fetchGzipJson('meta.json.gz');
     const season = Number(save.meta.current_season);
     for (const [cidStr, c] of Object.entries(save.clubs) as [string, any][]) {
       if (BIG5_CODES.includes(c.league_code) || Object.values(SECOND_TIER_MAP).includes(c.league_code) || c.club_id === 0) continue;
       const mi = meta.clubs[cidStr];
+      if (mi && mi[1]) c.country = mi[1] === '图尔基耶' ? '土耳其' : mi[1] === '莫纳科' ? '法国' : mi[1];
       applyGlobalClubProfile(c, mi ? mi[3] : 'OTHER', season);
     }
     save.global_leagues_v1 = true;
+    save.global_leagues_v2 = true;
     return true;
   } catch {
     return false;
@@ -1582,8 +1610,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b3 = ensureAiClubTacticsIfNeeded(cached);
     const b4 = await cleanSaveNationalitiesIfNeeded(cached);
     const b5 = ensurePlayerDestiniesIfNeeded(cached);
+    const b6 = ensurePlayerMultiPosIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -1595,8 +1624,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b3 = ensureAiClubTacticsIfNeeded(s);
   const b4 = await cleanSaveNationalitiesIfNeeded(s);
   const b5 = ensurePlayerDestiniesIfNeeded(s);
+  const b6 = ensurePlayerMultiPosIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6) await persistSave(s);
   return s;
 }
 
@@ -2166,6 +2196,39 @@ function applyWeeklyTraining(save: any, curDate: string) {
       const newD = Math.max(-5, Math.min(maxDelta + 1, oldD + wDelta * (a === ind ? 1.25 : 0.8)));
       p[dk] = newD;
       p[a] = Math.max(25, Math.min(97, Math.round(p[a] + (Math.round(newD) - Math.round(oldD)))));
+    }
+
+    // Position retraining progress (Pro Mode training: master a brand new secondary position!)
+    if (
+      p.injured_days === 0 &&
+      p.pos !== 'GK' &&
+      p.position_train &&
+      (OUTFIELD_POSITIONS as readonly string[]).includes(p.position_train) &&
+      p.position_train !== p.pos
+    ) {
+      const secs: string[] = Array.isArray(p.secondary_positions) ? p.secondary_positions : [];
+      if (secs.includes(p.position_train)) {
+        p.position_train = '';
+        p.position_train_progress = 0;
+      } else {
+        const compat = posFit(p.pos, p.position_train, secs);
+        const ageSpeed = age <= 21 ? 1.25 : age <= 26 ? 1.0 : age <= 30 ? 0.78 : 0.55;
+        const step = Math.max(3.5, Math.min(13, (4.5 + compat * 5.2) * ageSpeed * (0.85 + intMult * 0.2)));
+        p.position_train_progress = Math.min(100, Math.round(((p.position_train_progress || 0) + step) * 10) / 10);
+        if (p.position_train_progress >= 100) {
+          const learned = p.position_train;
+          p.secondary_positions = [...secs, learned].slice(0, 4);
+          p.position_train = '';
+          p.position_train_progress = 0;
+          p.morale = Math.min(99, (p.morale ?? 75) + 4);
+          p.morale_reason = `位置改造成功，熟练掌握「${POS_ZH_ENGINE[learned] || learned}」位置`;
+          addInbox(
+            save, curDate, 'squad',
+            `位置改造成功：${p.name} 学会「${POS_ZH_ENGINE[learned] || learned}」`,
+            `经过专项战术改造训练，${p.name} 现已完全胜任「${learned} ${POS_ZH_ENGINE[learned] || ''}」位置，出任该位置时将发挥 98% 满额实力！`
+          );
+        }
+      }
     }
   }
 
@@ -3314,6 +3377,9 @@ export const localApi = {
         loan_buy_option: 0,
         loan_until_season: 0,
         individual_focus: '',
+        secondary_positions: [],
+        position_train: '',
+        position_train_progress: 0,
         season_apps: 0,
         season_starts: 0,
         season_goals: 0,
@@ -3322,6 +3388,7 @@ export const localApi = {
         season_rating_cnt: 0,
         retired: 0,
       };
+      pObj.secondary_positions = computeSecondaryPositions(pObj);
       initPlayerDestiny(pObj, season, destinySeed);
       players.push(pObj);
     }
@@ -3402,6 +3469,7 @@ export const localApi = {
       nats_clean_v1: true,
       tactics_dna_v1: false,
       destiny_v1: true,
+      multipos_v1: true,
       destiny_seed: destinySeed,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
@@ -3750,6 +3818,21 @@ export const localApi = {
         }
       }
     }
+    if (payload.position_trains) {
+      for (const p of save.players) {
+        if (p.club_id === cid && !p.retired && p.pos !== 'GK' && String(p.player_id) in payload.position_trains) {
+          const nextPos = String(payload.position_trains[String(p.player_id)] || '');
+          const secs: string[] = Array.isArray(p.secondary_positions) ? p.secondary_positions : [];
+          if (!nextPos || nextPos === p.pos || secs.includes(nextPos) || !(OUTFIELD_POSITIONS as readonly string[]).includes(nextPos)) {
+            p.position_train = '';
+            p.position_train_progress = 0;
+          } else if (nextPos !== p.position_train) {
+            p.position_train = nextPos;
+            p.position_train_progress = 0;
+          }
+        }
+      }
+    }
     await persistSave(save);
     return { ok: true };
   },
@@ -3760,10 +3843,15 @@ export const localApi = {
     const season = Number(save.meta.current_season);
     const q = String(params.q || '').trim().toLowerCase();
     const normQ = normSearch(q);
-    const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const qTokens = q ? q.split(/[\s·•・∙.]+/).filter(Boolean) : [];
     const pos = String(params.pos || '');
     const minOvr = Number(params.min_ovr || 0);
+    const maxOvr = Number(params.max_ovr || 0);
+    const minAge = Number(params.min_age || 0);
     const maxAge = Number(params.max_age || 45);
+    const minPrice = Number(params.min_price || 0); // in EUR
+    const maxPrice = Number(params.max_price || 0); // in EUR
+    const contractFilter = String(params.contract_filter || ''); // '' | 'free' | 'expiring'
     const league = String(params.league || '');
     const onlyYouth = Boolean(params.only_youth);
     const onlyWk = Boolean(params.only_wonderkids);
@@ -3775,16 +3863,38 @@ export const localApi = {
     const filtered: any[] = [];
     const scoreMap = new Map<number, number>();
     const scoutCache = new Map<number, any>();
+    const askingCache = new Map<number, number>();
     const getScout = (p: any) => {
       if (!scoutCache.has(p.player_id)) scoutCache.set(p.player_id, buildScoutPotential(save, p, season));
       return scoutCache.get(p.player_id);
     };
+    const getAsking = (p: any, age: number) => {
+      if (askingCache.has(p.player_id)) return askingCache.get(p.player_id)!;
+      if (p.club_id === 0) {
+        askingCache.set(p.player_id, 0);
+        return 0;
+      }
+      const scoutPot = getScout(p);
+      const potPrem = age <= 21 && (isProMode ? scoutPot.est >= 84 : p.potential >= 85) ? 1.25 : 1.0;
+      const remYrs = Math.max(1, p.contract_until - season);
+      const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
+      const ask = Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12));
+      askingCache.set(p.player_id, ask);
+      return ask;
+    };
     for (const p of save.players) {
       if (p.retired || p.club_id === cid) continue;
-      if (pos && p.pos !== pos) continue;
+      if (pos) {
+        const secs: string[] = Array.isArray(p.secondary_positions) ? p.secondary_positions : [];
+        if (p.pos !== pos && !secs.includes(pos)) continue;
+      }
       if (minOvr > 0 && p.ovr < minOvr) continue;
+      if (maxOvr > 0 && p.ovr > maxOvr) continue;
       const age = season - p.birth_year;
+      if (minAge > 0 && age < minAge) continue;
       if (maxAge < 45 && age > maxAge) continue;
+      if (contractFilter === 'free' && p.club_id !== 0) continue;
+      if (contractFilter === 'expiring' && (p.club_id === 0 || p.contract_until - season > 1)) continue;
       if (onlyYouth && !p.is_youth) continue;
       if (onlyWk) {
         if (age > 21) continue;
@@ -3796,6 +3906,11 @@ export const localApi = {
       }
       const cl = save.clubs[String(p.club_id)];
       if (league && cl?.league_code !== league) continue;
+      if (minPrice > 0 || maxPrice > 0) {
+        const ask = getAsking(p, age);
+        if (minPrice > 0 && ask < minPrice) continue;
+        if (maxPrice > 0 && ask > maxPrice) continue;
+      }
       if (normQ) {
         const sc = scorePlayerSearchMatch(q, normQ, qTokens, p.name, p.en_name || '', cl?.name || '自由球员', p.nationality || '');
         if (sc <= 0) continue;
@@ -3811,6 +3926,8 @@ export const localApi = {
       }
       if (sortBy === 'value_desc') return b.market_value - a.market_value;
       if (sortBy === 'value_asc') return a.market_value - b.market_value || b.ovr - a.ovr;
+      if (sortBy === 'price_asc') return getAsking(a, season - a.birth_year) - getAsking(b, season - b.birth_year) || b.ovr - a.ovr;
+      if (sortBy === 'price_desc') return getAsking(b, season - b.birth_year) - getAsking(a, season - a.birth_year) || b.ovr - a.ovr;
       if (sortBy === 'age_asc') {
         if (isProMode) return b.birth_year - a.birth_year || getScout(b).est - getScout(a).est;
         return b.birth_year - a.birth_year || b.potential - a.potential;
@@ -3829,18 +3946,20 @@ export const localApi = {
       const age = season - p.birth_year;
       const scoutPot = getScout(p);
       const potPrem = age <= 21 && (isProMode ? scoutPot.est >= 84 : p.potential >= 85) ? 1.25 : 1.0;
-      const remYrs = Math.max(1, p.contract_until - season);
-      const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
+      const askPrice = getAsking(p, age);
       const defRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
       const defYears = age >= 34 ? 2 : age >= 30 ? 3 : 4;
       const initConsent = evaluateIncomingConsent(save, p, myClub, Math.round(p.wage * 1.15), defRole, false, defYears);
       return {
         ...p,
         age,
+        secondary_positions: Array.isArray(p.secondary_positions) ? p.secondary_positions : [],
+        is_secondary_pos_match: Boolean(pos && p.pos !== pos),
         scout_potential: scoutPot,
         club_name: cl?.name || '自由球员',
         club_league: cl?.league_code || 'FREE',
-        asking_price: p.club_id === 0 ? 0 : Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12)),
+        club_country: cl?.country || '',
+        asking_price: askPrice,
         loan_fee_est: p.club_id === 0 ? 0 : Math.max(50_000, Math.round(p.market_value * (age <= 22 ? 0.06 : 0.1))),
         buy_option_est: p.club_id === 0 ? 0 : Math.max(200_000, Math.round(p.market_value * potPrem * 1.15)),
         expected_wage: initConsent.expected_wage,
@@ -5538,8 +5657,12 @@ export const localApi = {
           fitness: 96, morale: 78, injured_days: 0, season_injury_days: 0, exp_ceiling_delta: 0, transfer_listed: 0,
           loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
           individual_focus: '',
+          secondary_positions: [],
+          position_train: '',
+          position_train_progress: 0,
           season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
         };
+        newY.secondary_positions = computeSecondaryPositions(newY);
         initPlayerDestiny(newY, newSeason, destinySeed);
         save.players.push(newY);
         newYouthCnt++;
@@ -5570,7 +5693,7 @@ export const localApi = {
           const ln = LAST_NAMES[(maxPid * 13 + cl.club_id) % LAST_NAMES.length];
           const pName = `${fn}·${ln}`;
           const mv = Math.max(150_000, Math.round((isGem ? 3_500_000 : 450_000) * (1 + repBonus * 0.12)));
-          save.players.push({
+          const newProcY: any = {
             player_id: maxPid,
             name: pName,
             en_name: '',
@@ -5601,11 +5724,19 @@ export const localApi = {
             morale_reason: '刚升入俱乐部青训梯队，朝气蓬勃',
             squad_role: 'prospect',
             injured_days: 0,
+            season_injury_days: 0,
+            exp_ceiling_delta: 0,
             transfer_listed: 0,
             loan_parent_club_id: 0, loan_wage_share: 1.0, loan_buy_option: 0, loan_until_season: 0,
             individual_focus: '',
+            secondary_positions: [],
+            position_train: '',
+            position_train_progress: 0,
             season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
-          });
+          };
+          newProcY.secondary_positions = computeSecondaryPositions(newProcY);
+          initPlayerDestiny(newProcY, newSeason, destinySeed);
+          save.players.push(newProcY);
           newYouthCnt++;
           if (pot >= 86) {
             notableWk.push({ potential: pot, name: pName, pos: posStr, club: cl.name });

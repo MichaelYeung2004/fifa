@@ -3,6 +3,12 @@ import {
   Play, Pause, FastForward, Megaphone, RefreshCw, Sliders, CheckCircle2, Trophy, Eye
 } from 'lucide-react';
 import { api, compLabel, fitnessStatus, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName } from '../api';
+import {
+  buildMinuteChoreography,
+  createBroadcastSimState,
+  renderBroadcastCanvas,
+  stepBroadcastSimulation,
+} from './matchBroadcastEngine';
 
 interface Props {
   saveId: string;
@@ -28,11 +34,21 @@ const SHOUTS = [
   { k: 'berate', label: '严厉训斥' },
 ];
 
+const SPEED_OPTIONS = [1, 2, 4, 8, 16];
+
+function formatMatchClock(totalMatchSec: number): string {
+  const clamped = Math.max(0, Math.min(5400, Math.floor(totalMatchSec)));
+  const mm = Math.floor(clamped / 60);
+  const ss = clamped % 60;
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
 export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFinishMatch, onInspectClub }) => {
   const [state, setState] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<number>(2);
+  const [speed, setSpeed] = useState<number>(4);
+  const [clockText, setClockText] = useState<string>('00:00');
   const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts' | 'opponent'>('opponent');
   const [selectedOut, setSelectedOut] = useState<number | null>(null);
   const [goalBanner, setGoalBanner] = useState<string>('');
@@ -40,342 +56,130 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetRef = useRef<any>(null);
-  const smoothPosRef = useRef<Record<string, { x: number; y: number }>>({});
-  const smoothBallRef = useRef<{ x: number; y: number }>({ x: 50, y: 50 });
-  const ballTrailRef = useRef<Array<{ x: number; y: number }>>([]);
+  const simRef = useRef(createBroadcastSimState());
+  const playingRef = useRef(false);
+  const speedRef = useRef(4);
+  const matchSecRef = useRef(0);
   const steppingRef = useRef(false);
 
   useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
+
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+
+  useEffect(() => {
+    simRef.current = createBroadcastSimState();
     Promise.all([api.matchStart(saveId, matchId), api.getMatchPreview(saveId, matchId)]).then(([s, pv]) => {
       setState(s);
       targetRef.current = s;
       setPreview(pv);
+      matchSecRef.current = (s.minute || 0) * 60;
+      setClockText(formatMatchClock(matchSecRef.current));
+      buildMinuteChoreography(s, simRef.current);
       if (s.minute > 0) setCoachTab('tactics');
     });
   }, [saveId, matchId]);
 
-  useEffect(() => {
-    if (!playing || !state || state.finished) return;
-    const ms = speed === 1 ? 820 : speed === 2 ? 420 : 190;
-    const timer = setInterval(async () => {
-      if (steppingRef.current) return;
-      steppingRef.current = true;
-      try {
-        const next = await api.matchStep(saveId, matchId, 1, false);
-        setState(next);
-        targetRef.current = next;
-        if (next.last_event_type === 'goal') {
-          setGoalBanner(next.last_event_text);
-          setTimeout(() => setGoalBanner(''), 2600);
-        }
-        if (next.halftime || next.finished) {
-          setPlaying(false);
-        }
-      } finally {
-        steppingRef.current = false;
+  const stepOneMinute = async () => {
+    if (steppingRef.current) return;
+    steppingRef.current = true;
+    try {
+      const next = await api.matchStep(saveId, matchId, 1, false);
+      targetRef.current = next;
+      setState(next);
+      buildMinuteChoreography(next, simRef.current);
+      if (next.last_event_type === 'goal') {
+        setGoalBanner(next.last_event_text);
+        setTimeout(() => setGoalBanner(''), 3000);
       }
-    }, ms);
-    return () => clearInterval(timer);
-  }, [playing, speed, saveId, matchId, state?.finished]);
+      if (next.halftime) {
+        matchSecRef.current = 45 * 60;
+        setClockText('45:00');
+        setPlaying(false);
+      } else if (next.finished) {
+        matchSecRef.current = 90 * 60;
+        setClockText('90:00');
+        setPlaying(false);
+      }
+    } finally {
+      steppingRef.current = false;
+    }
+  };
 
   useEffect(() => {
     let rafId = 0;
-    const LOGICAL_W = 900;
-    const LOGICAL_H = 560;
+    let lastTime = performance.now();
+    let lastClockSync = 0;
 
-    const roundPill = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + r, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
-    };
+    const frame = (now: number) => {
+      const dtReal = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
 
-    const render = () => {
-      const canvas = canvasRef.current;
       const st = targetRef.current;
-      if (canvas && st) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const targetW = Math.round(LOGICAL_W * dpr);
-        const targetH = Math.round(LOGICAL_H * dpr);
-        if (canvas.width !== targetW || canvas.height !== targetH) {
-          canvas.width = targetW;
-          canvas.height = targetH;
+      if (st) {
+        // 1x speed = 1/4 real time => 4 match-seconds per real second (15 real sec / match min)
+        // 16x speed => 64 match-seconds per real second (~0.94 real sec / match min)
+        const isLive = playingRef.current && !st.halftime && !st.finished;
+        const matchDtSec = isLive ? dtReal * 4 * speedRef.current : 0;
+
+        if (isLive) {
+          const maxAhead = Math.min(5400, (st.minute + 1) * 60 + 8);
+          matchSecRef.current = Math.min(maxAhead, matchSecRef.current + matchDtSec);
+          const desiredMin = Math.min(90, Math.floor(matchSecRef.current / 60));
+          if (desiredMin > (st.minute || 0) && !steppingRef.current) {
+            void stepOneMinute();
+          }
+          if (now - lastClockSync > 140) {
+            lastClockSync = now;
+            setClockText(formatMatchClock(matchSecRef.current));
+          }
         }
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          const W = LOGICAL_W;
-          const H = LOGICAL_H;
-          const padX = 34;
-          const padY = 26;
-          const pw = W - padX * 2;
-          const ph = H - padY * 2;
-          const toX = (x: number) => padX + (x / 100) * pw;
-          const toY = (y: number) => padY + (y / 100) * ph;
 
-          // 1. Stadium Outer Apron & Mowed Turf Stripes
-          ctx.fillStyle = '#166035';
-          ctx.fillRect(0, 0, W, H);
+        stepBroadcastSimulation(st, simRef.current, dtReal, matchDtSec, isLive);
 
-          const stripes = 14;
-          const sw = pw / stripes;
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(padX, padY, pw, ph);
-          ctx.clip();
-          for (let i = 0; i < stripes; i++) {
-            ctx.fillStyle = i % 2 === 0 ? '#1F8347' : '#269452';
-            ctx.fillRect(padX + i * sw, padY, sw + 1, ph);
-          }
-          // Subtle Broadcast Floodlight Sheen
-          const sheen = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.56);
-          sheen.addColorStop(0, 'rgba(255,255,255,0.09)');
-          sheen.addColorStop(0.7, 'rgba(255,255,255,0.0)');
-          sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
-          ctx.fillStyle = sheen;
-          ctx.fillRect(padX, padY, pw, ph);
-          ctx.restore();
-
-          // 2. Crisp Complete FIFA Pitch Markings
-          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(padX, padY, pw, ph);
-
-          // Halfway line, Center Circle & Spot
-          ctx.beginPath();
-          ctx.moveTo(W / 2, padY);
-          ctx.lineTo(W / 2, padY + ph);
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(W / 2, H / 2, ph * 0.165, 0, Math.PI * 2);
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(W / 2, H / 2, 3.4, 0, Math.PI * 2);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fill();
-
-          // Penalty Boxes, 6-Yard Boxes, Penalty Spots & Penalty D-Arcs
-          const boxW = pw * 0.155;
-          const boxH = ph * 0.56;
-          const boxY = padY + (ph - boxH) / 2;
-          ctx.strokeRect(padX, boxY, boxW, boxH);
-          ctx.strokeRect(padX + pw - boxW, boxY, boxW, boxH);
-
-          const sW = pw * 0.055;
-          const sH = ph * 0.27;
-          const sY = padY + (ph - sH) / 2;
-          ctx.strokeRect(padX, sY, sW, sH);
-          ctx.strokeRect(padX + pw - sW, sY, sW, sH);
-
-          const penSpotDist = pw * 0.108;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(padX + penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(padX + pw - penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Left & Right D-Arcs outside the 18-yard box
-          const dRad = ph * 0.145;
-          const dAng = Math.acos((boxW - penSpotDist) / dRad);
-          ctx.beginPath();
-          ctx.arc(padX + penSpotDist, H / 2, dRad, -dAng, dAng);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(padX + pw - penSpotDist, H / 2, dRad, Math.PI - dAng, Math.PI + dAng);
-          ctx.stroke();
-
-          // 4 Corner Quarter-Arcs
-          const cRad = 12;
-          ctx.beginPath(); ctx.arc(padX, padY, cRad, 0, Math.PI / 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(padX + pw, padY, cRad, Math.PI / 2, Math.PI); ctx.stroke();
-          ctx.beginPath(); ctx.arc(padX, padY + ph, cRad, -Math.PI / 2, 0); ctx.stroke();
-          ctx.beginPath(); ctx.arc(padX + pw, padY + ph, cRad, Math.PI, Math.PI * 1.5); ctx.stroke();
-
-          // 3D Goal Frames & Crosshatched Netting (Left & Right)
-          const gW = 14;
-          const gH = ph * 0.175;
-          const gY = padY + (ph - gH) / 2;
-          const drawGoalNet = (gx: number) => {
-            ctx.save();
-            ctx.fillStyle = 'rgba(255,255,255,0.16)';
-            ctx.fillRect(gx, gY, gW, gH);
-            ctx.beginPath();
-            ctx.rect(gx, gY, gW, gH);
-            ctx.clip();
-            ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-            ctx.lineWidth = 0.8;
-            for (let k = -gH; k < gH + gW; k += 6) {
-              ctx.beginPath();
-              ctx.moveTo(gx, gY + k);
-              ctx.lineTo(gx + gW, gY + k + gW);
-              ctx.stroke();
-              ctx.beginPath();
-              ctx.moveTo(gx + gW, gY + k);
-              ctx.lineTo(gx, gY + k + gW);
-              ctx.stroke();
-            }
-            ctx.restore();
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 2.2;
-            ctx.strokeRect(gx, gY, gW, gH);
-          };
-          drawGoalNet(padX - gW);
-          drawGoalNet(padX + pw);
-
-          // 3. HD Stereo-Shaded Football Player Discs
-          const drawTeam = (players: any[], primary: string, gkColor: string, isAway: boolean) => {
-            for (const p of players) {
-              const key = `${p.player_id}`;
-              const prev = smoothPosRef.current[key] || { x: p.x, y: p.y };
-              const nx = prev.x + (p.x - prev.x) * 0.16;
-              const ny = prev.y + (p.y - prev.y) * 0.16;
-              smoothPosRef.current[key] = { x: nx, y: ny };
-
-              const px = toX(nx);
-              const py = toY(ny);
-              const isGk = p.pos === 'GK' || p.slot_label === 'GK';
-              const isCarrier = st.ball?.carrier_id === p.player_id;
-              const bodyColor = isGk ? gkColor : primary;
-
-              // Active ball-carrier golden tactical pulse ring
-              if (isCarrier) {
-                ctx.beginPath();
-                ctx.arc(px, py, 17, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
-                ctx.fill();
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = '#FACC15';
-                ctx.stroke();
-              }
-
-              // Soft grounded contact shadow
-              ctx.beginPath();
-              ctx.ellipse(px, py + 11, 11.5, 4.5, 0, 0, Math.PI * 2);
-              ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-              ctx.fill();
-
-              // 3D-Lit Kit Token
-              ctx.beginPath();
-              ctx.arc(px, py, 12.5, 0, Math.PI * 2);
-              ctx.fillStyle = bodyColor;
-              ctx.fill();
-
-              // Subtle top-left gloss for depth
-              const gloss = ctx.createRadialGradient(px - 4, py - 5, 1, px, py, 13);
-              gloss.addColorStop(0, 'rgba(255,255,255,0.34)');
-              gloss.addColorStop(0.55, 'rgba(255,255,255,0.0)');
-              gloss.addColorStop(1, 'rgba(0,0,0,0.22)');
-              ctx.fillStyle = gloss;
-              ctx.fill();
-
-              // Crisp outer collar border
-              ctx.lineWidth = isCarrier ? 2.5 : 2;
-              ctx.strokeStyle = isCarrier ? '#FDE047' : '#FFFFFF';
-              ctx.stroke();
-
-              // Shirt number
-              ctx.fillStyle = '#FFFFFF';
-              ctx.font = '800 11px "Barlow Condensed", sans-serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(String(p.shirt_num), px, py + 0.5);
-
-              // Rounded Nameplate Pill + Micro Stamina Bar
-              const rawLast = shortPlayerName(p.name);
-              const shortName = rawLast.length > 5 ? rawLast.slice(0, 5) : rawLast;
-              ctx.font = '700 9.5px "Noto Sans SC", sans-serif';
-              const tw = Math.max(30, ctx.measureText(shortName).width + 10);
-              const pillH = 14;
-              const labelY = isAway ? py - 30 : py + 14;
-
-              roundPill(ctx, px - tw / 2, labelY, tw, pillH, 4);
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-              ctx.fill();
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(shortName, px, labelY + pillH / 2 + 0.5);
-
-              const stamPct = Math.max(0.08, Math.min(1, (p.stamina ?? 90) / 100));
-              const barW = 28;
-              const barY = isAway ? labelY - 4.5 : labelY + pillH + 2;
-              roundPill(ctx, px - barW / 2, barY, barW, 3, 1.5);
-              ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-              ctx.fill();
-              roundPill(ctx, px - barW / 2, barY, Math.max(3, barW * stamPct), 3, 1.5);
-              ctx.fillStyle = stamPct >= 0.72 ? '#22C55E' : stamPct >= 0.55 ? '#F59E0B' : '#EF4444';
-              ctx.fill();
-            }
-          };
-
-          drawTeam(st.home.players || [], '#1D4ED8', '#D97706', false);
-          drawTeam(st.away.players || [], '#DC2626', '#0891B2', true);
-
-          // 4. HD Football with Smooth Motion Trail
-          const b = st.ball || { x: 50, y: 50 };
-          smoothBallRef.current.x += (b.x - smoothBallRef.current.x) * 0.24;
-          smoothBallRef.current.y += (b.y - smoothBallRef.current.y) * 0.24;
-          const bx = toX(smoothBallRef.current.x);
-          const by = toY(smoothBallRef.current.y);
-
-          const trail = ballTrailRef.current;
-          trail.push({ x: bx, y: by });
-          if (trail.length > 6) trail.shift();
-          for (let i = 0; i < trail.length - 1; i++) {
-            const pt = trail[i];
-            const ratio = (i + 1) / trail.length;
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 4.5 * ratio, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255, 255, 255, ${0.22 * ratio})`;
-            ctx.fill();
-          }
-
-          // Ball ground shadow
-          ctx.beginPath();
-          ctx.ellipse(bx + 1.5, by + 5, 6.2, 3, 0, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(0,0,0,0.32)';
-          ctx.fill();
-
-          // Shaded Soccer Ball
-          ctx.beginPath();
-          ctx.arc(bx, by, 6.4, 0, Math.PI * 2);
-          const ballGrad = ctx.createRadialGradient(bx - 2, by - 2.5, 1, bx, by, 6.5);
-          ballGrad.addColorStop(0, '#FFFFFF');
-          ballGrad.addColorStop(0.75, '#E2E8F0');
-          ballGrad.addColorStop(1, '#94A3B8');
-          ctx.fillStyle = ballGrad;
-          ctx.fill();
-          ctx.lineWidth = 1.2;
-          ctx.strokeStyle = '#0F172A';
-          ctx.stroke();
-
-          // Classic football pentagon center patch
-          ctx.beginPath();
-          ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = '#1E293B';
-          ctx.fill();
+        const canvas = canvasRef.current;
+        if (canvas) {
+          renderBroadcastCanvas(canvas, st, simRef.current);
         }
       }
-      rafId = requestAnimationFrame(render);
+      rafId = requestAnimationFrame(frame);
     };
-    rafId = requestAnimationFrame(render);
+
+    rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [saveId, matchId]);
+
+  const handleTogglePlay = async () => {
+    if (!state || state.finished) return;
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    if (state.halftime) {
+      // Resume second half immediately (45 -> 46)
+      await stepOneMinute();
+      matchSecRef.current = 46 * 60;
+      setClockText('46:00');
+      setPlaying(true);
+      return;
+    }
+    if (state.minute === 0) {
+      setCoachTab('tactics');
+      buildMinuteChoreography(state, simRef.current);
+    }
+    setPlaying(true);
+  };
 
   const handleSkipToEnd = async () => {
     setPlaying(false);
     const fin = await api.matchStep(saveId, matchId, 1, true);
     setState(fin);
     targetRef.current = fin;
+    matchSecRef.current = 90 * 60;
+    setClockText('90:00');
   };
 
   const handleCommitAndReturn = async () => {
@@ -433,8 +237,13 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
             </span>
             <span className="tabular-nums truncate">{state.match_date}</span>
           </div>
-          <div className="px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 font-black text-xs tabular-nums shrink-0">
-            {state.finished ? '完场' : state.halftime ? '半场' : `${state.minute}'`}
+          <div className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-black text-xs tabular-nums shrink-0 flex items-center gap-1.5">
+            {playing && !state.finished && !state.halftime && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            )}
+            <span>
+              {state.finished ? '90:00 完场' : state.halftime ? '45:00 半场' : clockText}
+            </span>
           </div>
         </div>
 
@@ -473,25 +282,28 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
             <span className="font-semibold text-red-700 shrink-0">客队势头</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {!state.finished ? (
               <>
                 <button
-                  onClick={() => setPlaying(!playing)}
+                  onClick={handleTogglePlay}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
                     playing
                       ? 'bg-amber-500 hover:bg-amber-600 text-white'
                       : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                   }`}
                 >
-                  {playing ? <><Pause className="w-3.5 h-3.5" /> 暂停</> : <><Play className="w-3.5 h-3.5 fill-current" /> {state.minute === 0 ? '开球' : '继续'}</>}
+                  {playing ? <><Pause className="w-3.5 h-3.5" /> 暂停</> : <><Play className="w-3.5 h-3.5 fill-current" /> {state.minute === 0 ? '开球' : state.halftime ? '下半场' : '继续'}</>}
                 </button>
-                <div className="flex rounded-lg border border-slate-200 overflow-hidden bg-slate-50">
-                  {[1, 2, 4].map((sp) => (
+                <div
+                  title="1x = 真实比赛时间的 1/4（15秒/分钟），最高 16x"
+                  className="flex rounded-lg border border-slate-200 overflow-hidden bg-slate-50"
+                >
+                  {SPEED_OPTIONS.map((sp) => (
                     <button
                       key={sp}
                       onClick={() => setSpeed(sp)}
-                      className={`px-2 py-1.5 text-xs font-bold cursor-pointer ${
+                      className={`px-2 py-1.5 text-xs font-bold cursor-pointer tabular-nums transition ${
                         speed === sp ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-200'
                       }`}
                     >
@@ -499,6 +311,9 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                     </button>
                   ))}
                 </div>
+                <span className="hidden sm:inline text-[10px] text-slate-400 tabular-nums">
+                  {speed === 1 ? '1/4实速' : `${speed}倍速`}
+                </span>
                 <button
                   onClick={handleSkipToEnd}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
@@ -526,8 +341,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
           <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 relative overflow-hidden">
             <canvas
               ref={canvasRef}
-              style={{ aspectRatio: '900 / 560' }}
-              className="w-full h-auto rounded-xl block border border-[#155E34] shadow-inner"
+              style={{ aspectRatio: '1080 / 680' }}
+              className="w-full h-auto rounded-xl block border border-[#0E3A22] shadow-sm"
             />
             {goalBanner && (
               <div className="absolute inset-x-4 top-4 bg-amber-400 text-slate-950 px-4 py-2.5 rounded-xl shadow-md border-2 border-white text-center font-extrabold text-xs sm:text-sm">

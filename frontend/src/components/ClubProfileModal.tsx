@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Users, Shield, Trophy, TrendingUp } from 'lucide-react';
-import { api, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName } from '../api';
+import { api, clubLeagueLabel, compLabel, fmtEur, fmtSeason, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName } from '../api';
 
 interface Props {
   saveId: string;
@@ -53,7 +53,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
                 <div className="flex flex-wrap items-center gap-1.5">
                   <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">{club.name}</h2>
                   <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                    {LEAGUE_ZH[club.league_code] || club.league_code}
+                    {clubLeagueLabel(club.league_code, club.country)}
                     {standing ? ` · 第 ${standing.rank}/${standing.total_teams}` : ''}
                   </span>
                   {club.euro_comp && club.euro_comp !== 'NONE' && (
@@ -352,9 +352,14 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
                           <span className="ml-1.5 text-[10px] font-normal text-slate-400">{p.nationality}</span>
                         </td>
                         <td className="py-2 px-2 text-center whitespace-nowrap">
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
-                            {p.pos} {POS_ZH[p.pos] || ''}
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                              {p.pos} {POS_ZH[p.pos] || ''}
+                            </span>
+                            {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                              <span className="text-[9px] text-slate-500">兼 {p.secondary_positions.join('/')}</span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                         <td className="py-2 px-2 text-center tabular-nums">

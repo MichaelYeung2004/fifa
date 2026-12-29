@@ -20,6 +20,7 @@ interface PitchPlayer {
   player_id: number;
   name: string;
   pos: string;
+  secondary_positions?: string[];
   slot_pos: string;
   slot_label: string;
   base_x: number;
@@ -73,7 +74,7 @@ interface TeamMatchState {
 
 function effOvr(p: PitchPlayer): number {
   if (p.red > 0) return 0;
-  const fit = posFit(p.pos, p.slot_pos);
+  const fit = posFit(p.pos, p.slot_pos, p.secondary_positions);
   // Non-linear realistic fatigue curve: 75-100% crisp, <65% noticeable drop, <48% heavy fatigue
   const st = Math.max(20, Math.min(100, p.stamina));
   const stamF = st >= 75 ? 0.965 + (st - 75) * 0.0014 : st >= 55 ? 0.86 + (st - 55) * 0.0052 : 0.70 + (st - 20) * 0.0045;
@@ -153,6 +154,7 @@ export function buildTeamMatchState(
       player_id: p.player_id,
       name: p.name,
       pos: p.pos,
+      secondary_positions: Array.isArray(p.secondary_positions) ? p.secondary_positions : [],
       slot_pos: sl.pos,
       slot_label: sl.label,
       base_x: isAway ? 100 - sl.x : sl.x,
@@ -245,6 +247,7 @@ export class LiveMatchSession {
   goal_scorers: any[] = [];
   last_event_text = '';
   last_event_type = 'kickoff';
+  last_play: any = { minute: 0, poss_side: 'home', event_type: 'kickoff' };
 
   constructor(
     match_id: number,
@@ -288,13 +291,13 @@ export class LiveMatchSession {
         let bestB = team.bench[0];
         let bestSc = -1;
         for (const b of team.bench) {
-          const sc = posFit(b.pos, outP.slot_pos) * b.ovr;
+          const sc = posFit(b.pos, outP.slot_pos, b.secondary_positions) * b.ovr;
           if (sc > bestSc) {
             bestSc = sc;
             bestB = b;
           }
         }
-        if (bestB && posFit(bestB.pos, outP.slot_pos) >= 0.72) {
+        if (bestB && posFit(bestB.pos, outP.slot_pos, bestB.secondary_positions) >= 0.72) {
           const ok = this.makeSubstitution(side, outP.player_id, bestB.player_id);
           if (ok && this.ai_coach_both && side === this.player_side) {
             this.ai_decisions.push(`${this.minute}' 换人：${bestB.name} 换下 ${outP.name}`);
@@ -402,6 +405,7 @@ export class LiveMatchSession {
       player_id: inRaw.player_id,
       name: inRaw.name,
       pos: inRaw.pos,
+      secondary_positions: Array.isArray(inRaw.secondary_positions) ? inRaw.secondary_positions : [],
       slot_pos: outP.slot_pos,
       slot_label: outP.slot_label,
       base_x: outP.base_x,
@@ -488,7 +492,7 @@ export class LiveMatchSession {
                 let bestB = team.bench[0];
                 let bestSc = -1;
                 for (const b of team.bench) {
-                  const sc = posFit(b.pos, p.slot_pos) * b.ovr;
+                  const sc = posFit(b.pos, p.slot_pos, b.secondary_positions) * b.ovr;
                   if (sc > bestSc) {
                     bestSc = sc;
                     bestB = b;
@@ -569,6 +573,10 @@ export class LiveMatchSession {
     const roll = Math.random();
     let eventType = 'buildup';
     let eventText = '';
+    let playShooterId: number | null = null;
+    let playAssisterId: number | null = null;
+    let playFoulerId: number | null = null;
+    let playGoalY = 50;
 
     if (roll < chanceProb && attPlayers.length) {
       // Balanced realistic goal distribution across front 3, midfielders & set-piece defenders
@@ -581,6 +589,9 @@ export class LiveMatchSession {
       const assister = assCands.length
         ? this.pickPlayer(assCands, { AM: 3.0, CM: 2.8, LW: 2.6, RW: 2.6, LB: 2.0, RB: 2.0, DM: 1.5, ST: 1.4, CB: 0.6 }, 'pas')
         : shooter;
+      playShooterId = shooter.player_id;
+      playAssisterId = assister.player_id;
+      playGoalY = randRange(44, 56);
 
       this.ball_carrier_id = shooter.player_id;
       this.ball_x = attackDir > 0 ? 87 : 13;
@@ -609,7 +620,7 @@ export class LiveMatchSession {
             if (dp.slot_pos === 'GK' || dp.slot_pos === 'CB') dp.rating = Math.max(4.2, dp.rating - 0.35);
           });
           this.ball_x = attackDir > 0 ? 97.5 : 2.5;
-          this.ball_y = randRange(44, 56);
+          this.ball_y = playGoalY;
           eventType = 'goal';
           const assistTxt = assister && assister.player_id !== shooter.player_id ? `（${assister.name} 送出精准助攻）` : '';
           eventText = `【进球】第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}，比分 ${this.home.goals}-${this.away.goals}！`;
@@ -640,6 +651,7 @@ export class LiveMatchSession {
       }
     } else if (roll < chanceProb + foulProb && defPlayers.length) {
       const fouler = this.pickPlayer(defPlayers, { CB: 2.5, DM: 2.6, LB: 2.0, RB: 2.0, CM: 1.8, ST: 0.8 }, 'phy');
+      playFoulerId = fouler.player_id;
       defTeam.fouls += 1;
       this.ball_x = randRange(30, 70);
       this.ball_y = randRange(18, 82);
@@ -673,6 +685,16 @@ export class LiveMatchSession {
       this.ball_y = randRange(15, 85);
       carrier.rating = Math.min(9.2, carrier.rating + randRange(-0.02, 0.04));
     }
+
+    this.last_play = {
+      minute: this.minute,
+      poss_side: this.poss_side,
+      event_type: eventType,
+      shooter_id: playShooterId,
+      assister_id: playAssisterId,
+      fouler_id: playFoulerId,
+      goal_y: Math.round(playGoalY * 10) / 10,
+    };
 
     if (eventText) {
       this.last_event_text = eventText;
@@ -743,7 +765,10 @@ export class LiveMatchSession {
           player_id: p.player_id,
           name: p.name,
           pos: p.pos,
+          slot_pos: p.slot_pos,
           slot_label: p.slot_label,
+          base_x: Math.round(p.base_x * 10) / 10,
+          base_y: Math.round(p.base_y * 10) / 10,
           ovr: p.ovr,
           stamina: Math.round(p.stamina * 10) / 10,
           morale: Math.round(p.morale),
@@ -774,6 +799,7 @@ export class LiveMatchSession {
       momentum: Math.round(this.momentum * 10) / 10,
       last_event_type: this.last_event_type,
       last_event_text: this.last_event_text,
+      last_play: this.last_play,
       events: this.events.slice(-40),
       goal_scorers: this.goal_scorers,
       home: {

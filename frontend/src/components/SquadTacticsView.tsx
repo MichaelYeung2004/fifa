@@ -3,6 +3,7 @@ import {
   Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
 import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge, shortPlayerName, SQUAD_ROLE_META } from '../api';
+import { posFit } from '../engine/formations';
 
 interface Props {
   saveId: string;
@@ -804,6 +805,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 : isGk
                 ? '#B45309'
                 : '#059669';
+              const slotFit = p ? posFit(p.pos, sl.pos, p.secondary_positions) : 1;
+              const isOutOfPos = Boolean(p && slotFit < 0.9);
 
               return (
                 <div
@@ -851,6 +854,16 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         title={`心态 ${Math.round(p.morale ?? 75)} · ${moraleStatus(p.morale).label}${p.morale_reason ? `（${p.morale_reason}）` : ''}`}
                         className={`absolute top-0 right-0.5 w-2.5 h-2.5 rounded-full border-[1.5px] border-white shadow-xs ${moraleStatus(p.morale).dotCls}`}
                       />
+                    )}
+                    {isOutOfPos && p && (
+                      <span
+                        title={`客串位置：${p.name} 主位置 ${POS_ZH[p.pos] || p.pos}${p.secondary_positions?.length ? `（兼 ${p.secondary_positions.map((x: string) => POS_ZH[x] || x).join('/')}）` : ''}，踢 ${sl.label} 发挥约 ${Math.round(slotFit * 100)}%`}
+                        className={`absolute -top-1 -left-2 px-1 py-0.2 rounded text-[8px] font-black leading-tight shadow-xs whitespace-nowrap ${
+                          slotFit < 0.7 ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {Math.round(slotFit * 100)}%
+                      </span>
                     )}
                   </div>
 
@@ -1083,6 +1096,11 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${posBadgeClass(p.pos)}`}>
                           {p.pos} {POS_ZH[p.pos] || ''}
                         </span>
+                        {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium whitespace-nowrap">
+                            兼 {p.secondary_positions.map((sp: string) => POS_ZH[sp] || sp).join('/')}
+                          </span>
+                        )}
                         <span className="font-bold text-sm text-slate-900">{p.name}</span>
                         {isStarter && <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0">首发</span>}
                         {isBench && <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap shrink-0">替补席</span>}
@@ -1243,7 +1261,13 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                             )}
                           </div>
                           <div className="text-[10px] text-slate-400 flex items-center gap-1.5 flex-wrap">
-                            <span>{POS_ZH[p.pos] || p.pos} · {p.nationality} · 合同至 {p.contract_until}</span>
+                            <span>
+                              {POS_ZH[p.pos] || p.pos}
+                              {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0
+                                ? `（兼 ${p.secondary_positions.map((sp: string) => POS_ZH[sp] || sp).join('/')}）`
+                                : ''}{' '}
+                              · {p.nationality} · 合同至 {p.contract_until}
+                            </span>
                             {!p.is_loaned_in && squadTab !== 'loaned' && Number(p.contract_until) <= Number(data.season || 2010) + 1 && (
                               <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold whitespace-nowrap">
                                 合同剩1年
@@ -1254,9 +1278,16 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                       </div>
                     </td>
                     <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
-                        {p.pos} {POS_ZH[p.pos] || ''}
-                      </span>
+                      <div className="inline-flex flex-col items-center gap-0.5">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                          {p.pos} {POS_ZH[p.pos] || ''}
+                        </span>
+                        {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                          <span className="text-[9px] text-slate-500 whitespace-nowrap">
+                            兼 {p.secondary_positions.join('/')}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-2 text-center whitespace-nowrap">
                       {squadTab !== 'loaned' && p.squad_role ? (

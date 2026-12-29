@@ -36,10 +36,15 @@ export const LEAGUE_ZH: Record<string, string> = {
   L1: '德甲联赛',
   FR1: '法甲联赛',
   GB2: '英冠联赛',
+  GB3: '英甲联赛',
+  GB4: '英乙联赛',
+  GB21: '英格兰U21联赛',
   ES2: '西乙联赛',
   IT2: '意乙联赛',
   L2: '德乙联赛',
+  L3: '德丙联赛',
   FR2: '法乙联赛',
+  FR3: '法丙联赛',
   UCL: '欧洲冠军联赛',
   UEL: '欧联杯',
   UECL: '欧协联',
@@ -47,19 +52,84 @@ export const LEAGUE_ZH: Record<string, string> = {
   LCUP: '联赛杯',
   SA1: '沙特职业联赛',
   PO1: '葡超联赛',
+  PO2: '葡甲联赛',
+  PT23: '葡萄牙U23联赛',
   NL1: '荷甲联赛',
+  NL2: '荷乙联赛',
   TR1: '土超联赛',
+  TR2: '土甲联赛',
   BE1: '比甲联赛',
+  BE2: '比乙联赛',
   SC1: '苏超联赛',
+  GR1: '希腊超级联赛',
+  GRS2: '希腊甲级联赛',
+  A1: '奥地利超级联赛',
+  C1: '瑞士超级联赛',
+  C2: '瑞士挑战联赛',
+  DK1: '丹麦超级联赛',
+  NO1: '挪威超级联赛',
+  SE1: '瑞典超级联赛',
+  SE2: '瑞典甲级联赛',
+  UKR1: '乌克兰超级联赛',
+  UKR2: '乌克兰甲级联赛',
+  PL1: '波兰超级联赛',
+  PL2: '波兰甲级联赛',
+  TS1: '捷克甲级联赛',
+  TS2: '捷克乙级联赛',
+  KR1: '克罗地亚甲级联赛',
+  SLO1: '斯洛伐克超级联赛',
+  SK2: '斯洛伐克乙级联赛',
+  UNG1: '匈牙利甲级联赛',
+  UN2: '匈牙利乙级联赛',
   RU1: '俄超联赛',
+  RU2: '俄甲联赛',
   MLS1: '美职联',
+  USL: '美国冠军联赛',
+  MEXA: '墨西哥超级联赛',
+  MEXB: '墨西哥超级联赛',
+  MEX2: '墨西哥甲级联赛',
   BRA1: '巴甲联赛',
+  BRA2: '巴乙联赛',
   ARG1: '阿超联赛',
+  ARG2: '阿乙联赛',
+  ARG3: '阿丙联赛',
   CSL: '中超联赛',
   JAP1: '日职联',
-  OTHER: '其他联赛',
+  JAP2: '日乙联赛',
+  RSK1: '韩国K联赛',
+  AUS1: '澳大利亚A联赛',
+  QSL: '卡塔尔星级联赛',
+  OTHER: '海外其他联赛',
   FREE: '自由市场',
 };
+
+const COUNTRY_NAME_FIX: Record<string, string> = {
+  '图尔基耶': '土耳其',
+  '莫纳科': '法国',
+  '利埃克特恩斯': '列支敦士登',
+  '安多拉': '安道尔',
+};
+
+export function clubLeagueLabel(leagueCode?: string, country?: string): string {
+  const code = String(leagueCode || '').trim();
+  if (code && code !== 'OTHER' && LEAGUE_ZH[code]) return LEAGUE_ZH[code];
+  if (code) {
+    if (code.startsWith('IT3')) return '意丙联赛';
+    if (code.startsWith('IT4')) return '意丁联赛';
+    if (code.startsWith('IJ') || code.startsWith('ITJ')) return '意大利青年联赛';
+    if (code.startsWith('E3G')) return '西协甲联赛';
+    if (code.startsWith('CN2') || code.startsWith('C3')) return '法国全国联赛';
+    if (code.startsWith('TR4') || code.startsWith('TR3')) return '土耳其低级别联赛';
+    if (code.startsWith('PT3')) return '葡乙联赛';
+    if (code === 'MNP3' || code === 'USC3') return '美国低级别联赛';
+  }
+  const rawCtry = String(country || '').trim();
+  const cleanCtry = COUNTRY_NAME_FIX[rawCtry] || rawCtry;
+  if (cleanCtry && cleanCtry !== '其他' && cleanCtry !== 'Other' && cleanCtry !== 'World') {
+    return `${cleanCtry}联赛`;
+  }
+  return code === 'FREE' ? '自由市场' : '海外地区联赛';
+}
 
 export const CUP_NAME_BY_LEAGUE: Record<string, string> = {
   GB1: '英格兰足总杯',

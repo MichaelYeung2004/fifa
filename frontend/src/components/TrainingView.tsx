@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Dumbbell, Flame, Save, Check, TrendingUp } from 'lucide-react';
 import { api, fitnessStatus, moraleStatus, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
+import { OUTFIELD_POSITIONS } from '../engine/formations';
 
 interface Props {
   saveId: string;
@@ -21,6 +22,7 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
   const [teamFocus, setTeamFocus] = useState('balanced');
   const [intensity, setIntensity] = useState('normal');
   const [indMap, setIndMap] = useState<Record<string, string>>({});
+  const [posTrainMap, setPosTrainMap] = useState<Record<string, string>>({});
   const [savedMsg, setSavedMsg] = useState('');
 
   const load = async () => {
@@ -29,8 +31,13 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
     setTeamFocus(r.plan.team_focus);
     setIntensity(r.plan.intensity);
     const m: Record<string, string> = {};
-    r.players.forEach((p: any) => { m[String(p.player_id)] = p.individual_focus || ''; });
+    const pm: Record<string, string> = {};
+    r.players.forEach((p: any) => {
+      m[String(p.player_id)] = p.individual_focus || '';
+      pm[String(p.player_id)] = p.position_train || '';
+    });
     setIndMap(m);
+    setPosTrainMap(pm);
   };
 
   useEffect(() => {
@@ -42,8 +49,10 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
       team_focus: teamFocus,
       intensity,
       individual_focuses: indMap,
+      position_trains: posTrainMap,
     });
-    setSavedMsg('训练方案已保存，每周一自动结算属性成长');
+    await load();
+    setSavedMsg('训练与位置改造方案已保存，每周一自动结算属性成长与位置熟练度');
     setTimeout(() => setSavedMsg(''), 3000);
   };
 
@@ -171,15 +180,32 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                     <span className={`font-semibold ${moraleStatus(p.morale).textCls}`}>{moraleStatus(p.morale).label}</span>
                   </div>
                 </div>
-                <select
-                  value={indMap[String(p.player_id)] || ''}
-                  onChange={(e) => setIndMap({ ...indMap, [String(p.player_id)]: e.target.value })}
-                  className="px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 shrink-0"
-                >
-                  {IND_OPTIONS.map((o) => (
-                    <option key={o.v} value={o.v}>{o.label}</option>
-                  ))}
-                </select>
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <select
+                    value={indMap[String(p.player_id)] || ''}
+                    onChange={(e) => setIndMap({ ...indMap, [String(p.player_id)]: e.target.value })}
+                    className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700"
+                  >
+                    {IND_OPTIONS.map((o) => (
+                      <option key={o.v} value={o.v}>{o.label}</option>
+                    ))}
+                  </select>
+                  {p.pos !== 'GK' && (
+                    <select
+                      value={posTrainMap[String(p.player_id)] || ''}
+                      onChange={(e) => setPosTrainMap({ ...posTrainMap, [String(p.player_id)]: e.target.value })}
+                      className="px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/40 text-[11px] font-medium text-emerald-900"
+                    >
+                      <option value="">不改造位置</option>
+                      {OUTFIELD_POSITIONS.filter((op) => op !== p.pos && !(p.secondary_positions || []).includes(op)).map((op) => (
+                        <option key={op} value={op}>
+                          学 {op} {POS_ZH[op]}
+                          {p.position_train === op && p.position_train_progress > 0 ? ` (${Math.round(p.position_train_progress)}%)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -197,12 +223,14 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                 <th className="py-2.5 px-2 text-center">训练增减</th>
                 <th className="py-2.5 px-2 text-center">体力</th>
                 <th className="py-2.5 px-2 text-center">心态</th>
-                <th className="py-2.5 px-4 text-right">专项重点</th>
+                <th className="py-2.5 px-2 text-right">专项重点</th>
+                <th className="py-2.5 px-4 text-right">位置改造</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.players.map((p: any) => {
                 const dd = Number(p.dynamic_delta || 0);
+                const availTrainPos = OUTFIELD_POSITIONS.filter((op) => op !== p.pos && !(p.secondary_positions || []).includes(op));
                 return (
                   <tr key={p.player_id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-4 font-semibold text-slate-900">
@@ -210,9 +238,14 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                       {p.is_youth === 1 && <span className="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[10px]">U19</span>}
                     </td>
                     <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
-                        {p.pos} {POS_ZH[p.pos] || ''}
-                      </span>
+                      <div className="inline-flex flex-col items-center gap-0.5">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                          {p.pos} {POS_ZH[p.pos] || ''}
+                        </span>
+                        {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                          <span className="text-[9px] text-slate-500">兼 {p.secondary_positions.join('/')}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                     <td className="py-2.5 px-2 text-center tabular-nums">
@@ -238,16 +271,44 @@ export const TrainingView: React.FC<Props> = ({ saveId }) => {
                         {Math.round(p.morale ?? 75)} {moraleStatus(p.morale).label}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="py-2.5 px-2 text-right">
                       <select
                         value={indMap[String(p.player_id)] || ''}
                         onChange={(e) => setIndMap({ ...indMap, [String(p.player_id)]: e.target.value })}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white"
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white"
                       >
                         {IND_OPTIONS.map((o) => (
                           <option key={o.v} value={o.v}>{o.label}</option>
                         ))}
                       </select>
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      {p.pos === 'GK' ? (
+                        <span className="text-[11px] text-slate-300">-</span>
+                      ) : (
+                        <div className="inline-flex flex-col items-end gap-1">
+                          <select
+                            value={posTrainMap[String(p.player_id)] || ''}
+                            onChange={(e) => setPosTrainMap({ ...posTrainMap, [String(p.player_id)]: e.target.value })}
+                            className="px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/40 text-xs text-emerald-900 focus:bg-white"
+                          >
+                            <option value="">不改造</option>
+                            {availTrainPos.map((op) => (
+                              <option key={op} value={op}>
+                                练 {op} {POS_ZH[op]}
+                              </option>
+                            ))}
+                          </select>
+                          {p.position_train && posTrainMap[String(p.player_id)] === p.position_train && (
+                            <div className="w-24 flex items-center gap-1.5 text-[10px] text-emerald-700 tabular-nums">
+                              <div className="flex-1 h-1.5 rounded-full bg-emerald-100 overflow-hidden">
+                                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${Math.min(100, Math.round(p.position_train_progress || 0))}%` }} />
+                              </div>
+                              <span>{Math.round(p.position_train_progress || 0)}%</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Search, Check, X, AlertCircle } from 'lucide-react';
-import { api, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
+import { api, clubLeagueLabel, fmtEur, LEAGUE_ZH, ovrBadgeClass, POS_ZH, posBadgeClass, scoutPotentialBadge } from '../api';
 
 interface Props {
   saveId: string;
@@ -13,7 +13,8 @@ const POS_LIST = ['', 'GK', 'CB', 'LB', 'RB', 'DM', 'CM', 'AM', 'LW', 'RW', 'ST'
 const WORLD_LEAGUE_FILTERS = [
   'GB1', 'ES1', 'IT1', 'L1', 'FR1',
   'GB2', 'ES2', 'IT2', 'L2', 'FR2',
-  'SA1', 'PO1', 'NL1', 'TR1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'SC1', 'BE1', 'RU1', 'JAP1', 'OTHER', 'FREE',
+  'SA1', 'PO1', 'NL1', 'TR1', 'BE1', 'SC1', 'GR1', 'A1', 'C1', 'DK1', 'NO1', 'SE1', 'UKR1', 'PL1', 'TS1', 'KR1', 'RU1',
+  'MLS1', 'MEXA', 'BRA1', 'ARG1', 'CSL', 'JAP1', 'RSK1', 'AUS1', 'QSL', 'FREE',
 ];
 const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: string }[] = [
   { id: 'key', label: '绝对主力' },
@@ -27,8 +28,13 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
   const [subTab, setSubTab] = useState<'search' | 'offers' | 'history'>('search');
   const [q, setQ] = useState('');
   const [pos, setPos] = useState('');
-  const [minOvr, setMinOvr] = useState(0);
-  const [maxAge, setMaxAge] = useState(45);
+  const [minOvr, setMinOvr] = useState<string>('');
+  const [maxOvr, setMaxOvr] = useState<string>('');
+  const [minAge, setMinAge] = useState<string>('');
+  const [maxAge, setMaxAge] = useState<string>('');
+  const [minPriceM, setMinPriceM] = useState<string>('');
+  const [maxPriceM, setMaxPriceM] = useState<string>('');
+  const [contractFilter, setContractFilter] = useState<string>('');
   const [league, setLeague] = useState('');
   const [onlyYouth, setOnlyYouth] = useState(false);
   const [onlyWonderkids, setOnlyWonderkids] = useState(false);
@@ -47,7 +53,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
   const [rolePromise, setRolePromise] = useState<'key' | 'starter' | 'rotation' | 'prospect'>('starter');
   const [consentPreview, setConsentPreview] = useState<any>(null);
   const [loanFee, setLoanFee] = useState<number>(0);
-  const [wageShare, setWageShare] = useState<number>(0.8);
+  const [wageShare, setWageShare] = useState<number>(0.75);
   const [includeBuyOpt, setIncludeBuyOpt] = useState<boolean>(true);
   const [buyOptionFee, setBuyOptionFee] = useState<number>(0);
   const [bidFeedback, setBidFeedback] = useState<{ ok?: boolean; text: string; counter?: number; expectedWage?: number } | null>(null);
@@ -57,10 +63,27 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
   const runSearch = async (targetPage = 1) => {
     setLoading(true);
     try {
+      const minOvrNum = Math.max(0, Number(minOvr) || 0);
+      const maxOvrNum = Math.max(0, Number(maxOvr) || 0);
+      const minAgeNum = Math.max(0, Number(minAge) || 0);
+      const maxAgeNum = Number(maxAge) > 0 ? Number(maxAge) : 45;
+      const minPriceEur = Number(minPriceM) > 0 ? Math.round(Number(minPriceM) * 1_000_000) : 0;
+      const maxPriceEur = Number(maxPriceM) > 0 ? Math.round(Number(maxPriceM) * 1_000_000) : 0;
       const r = await api.searchTransfers(saveId, {
-        q, pos, min_ovr: minOvr, max_age: maxAge, league,
-        only_youth: onlyYouth, only_wonderkids: onlyWonderkids,
-        sort_by: sortBy, page: targetPage,
+        q,
+        pos,
+        min_ovr: minOvrNum,
+        max_ovr: maxOvrNum,
+        min_age: minAgeNum,
+        max_age: maxAgeNum,
+        min_price: minPriceEur,
+        max_price: maxPriceEur,
+        contract_filter: contractFilter,
+        league,
+        only_youth: onlyYouth,
+        only_wonderkids: onlyWonderkids,
+        sort_by: sortBy,
+        page: targetPage,
       });
       setResults(r);
       setPage(targetPage);
@@ -82,15 +105,36 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
   useEffect(() => {
     const t = setTimeout(() => runSearch(1), 220);
     return () => clearTimeout(t);
-  }, [q, pos, minOvr, maxAge, league, onlyYouth, onlyWonderkids, sortBy]);
+  }, [q, pos, minOvr, maxOvr, minAge, maxAge, minPriceM, maxPriceM, contractFilter, league, onlyYouth, onlyWonderkids, sortBy]);
+
+  const resetFilters = () => {
+    setQ('');
+    setPos('');
+    setLeague('');
+    setOnlyYouth(false);
+    setOnlyWonderkids(false);
+    setMinOvr('');
+    setMaxOvr('');
+    setMinAge('');
+    setMaxAge('');
+    setMinPriceM('');
+    setMaxPriceM('');
+    setContractFilter('');
+    setSortBy('ovr');
+  };
 
   const applyPreset = (preset: string) => {
-    setQ(''); setPos(''); setLeague(''); setOnlyYouth(false); setOnlyWonderkids(false); setMinOvr(0); setMaxAge(45);
-    if (preset === 'wonderkids') { setOnlyWonderkids(true); setSortBy('potential'); }
+    resetFilters();
+    if (preset === 'wonderkids') { setOnlyWonderkids(true); setMaxAge('21'); setSortBy('potential'); }
     else if (preset === 'youth') { setOnlyYouth(true); setSortBy('potential'); }
-    else if (preset === 'stars') { setMinOvr(84); setSortBy('ovr'); }
-    else if (preset === 'free') { setLeague('FREE'); setSortBy('ovr'); }
-    else setSortBy('ovr');
+    else if (preset === 'stars') { setMinOvr('84'); setSortBy('ovr'); }
+    else if (preset === 'free') { setContractFilter('free'); setLeague('FREE'); setSortBy('ovr'); }
+    else if (preset === 'expiring') { setContractFilter('expiring'); setSortBy('ovr'); }
+    else if (preset === 'affordable') {
+      const budgetM = Math.max(1, Math.floor((results.club_budget?.transfer_budget || 0) / 1_000_000));
+      setMaxPriceM(String(budgetM));
+      setSortBy('ovr');
+    }
   };
 
   const openNegotiation = (p: any, mode: 'buy' | 'loan' = 'buy') => {
@@ -106,7 +150,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
     setRolePromise(defRole);
     setConsentPreview(p.willingness_preview || null);
     setLoanFee(p.loan_fee_est || Math.round((p.market_value || 0) * 0.08));
-    setWageShare(p.age <= 22 ? 0.7 : 0.9);
+    setWageShare(p.age <= 22 ? 0.75 : 1.0);
     setIncludeBuyOpt(true);
     setBuyOptionFee(p.buy_option_est || Math.round((p.market_value || 0) * 1.12));
     setBidFeedback(null);
@@ -240,22 +284,38 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
       {subTab === 'search' && (
         <div className="space-y-3">
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-              {[
-                { id: 'all', label: '全部' },
-                { id: 'wonderkids', label: isPro ? 'U21 球探推荐' : 'U21 妖人' },
-                { id: 'youth', label: '当年青训' },
-                { id: 'stars', label: '84+ 巨星' },
-                { id: 'free', label: '自由免签' },
-              ].map((pr) => (
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {[
+                  { id: 'all', label: '全部球员' },
+                  { id: 'affordable', label: `预算内可买 (≤${fmtEur(results.club_budget?.transfer_budget)})` },
+                  { id: 'wonderkids', label: isPro ? 'U21 球探推荐' : 'U21 妖人' },
+                  { id: 'youth', label: '当年青训' },
+                  { id: 'stars', label: '84+ 巨星' },
+                  { id: 'expiring', label: '合同剩1年' },
+                  { id: 'free', label: '自由免签' },
+                ].map((pr) => (
+                  <button
+                    key={pr.id}
+                    onClick={() => applyPreset(pr.id)}
+                    className={`px-2.5 py-1 rounded-md border text-xs font-medium shrink-0 cursor-pointer transition ${
+                      pr.id === 'affordable'
+                        ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800 font-semibold'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+              {(q || pos || league || minOvr || maxOvr || minAge || maxAge || minPriceM || maxPriceM || contractFilter || onlyYouth || onlyWonderkids) && (
                 <button
-                  key={pr.id}
-                  onClick={() => applyPreset(pr.id)}
-                  className="px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 shrink-0 cursor-pointer"
+                  onClick={resetFilters}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer px-1.5 py-0.5"
                 >
-                  {pr.label}
+                  重置筛选
                 </button>
-              ))}
+              )}
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
@@ -264,7 +324,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="模糊搜索姓名/英文/外号/球队/国籍（如 凯尔沃克 / 皇马 姆巴佩 / C罗）"
+                  placeholder="搜索姓名/英文/外号/球队/国籍（如 凯尔沃克 / 皇马 姆巴佩 / C罗）"
                   className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-green-700"
                 />
               </div>
@@ -279,21 +339,138 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 {WORLD_LEAGUE_FILTERS.map((lg) => <option key={lg} value={lg}>{LEAGUE_ZH[lg] || lg}</option>)}
               </select>
 
-              <select value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
-                <option value={45}>不限年龄</option>
-                <option value={19}>≤ 19 岁</option>
-                <option value={21}>≤ 21 岁</option>
-                <option value={24}>≤ 24 岁</option>
-                <option value={28}>≤ 28 岁</option>
+              <select value={contractFilter} onChange={(e) => setContractFilter(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
+                <option value="">全部合同</option>
+                <option value="free">自由球员（免签）</option>
+                <option value="expiring">合同剩1年（低价捡漏）</option>
               </select>
 
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="ovr">能力从高到低</option>
                 <option value="potential">{isPro ? '球探评价从高到低' : '潜力从高到低'}</option>
+                <option value="price_asc">参考要价从低到高</option>
+                <option value="price_desc">参考要价从高到低</option>
                 <option value="value_desc">身价从高到低</option>
                 <option value="value_asc">身价从低到高</option>
                 <option value="age_asc">年龄从小到大</option>
               </select>
+            </div>
+
+            {/* Granular Numeric Range Filters: OVR >= / <=, Price <= / >= (€M), Age >= / <= */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-100 text-xs">
+              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 shrink-0">能力</span>
+                <span className="text-slate-400">≥</span>
+                <input
+                  type="number"
+                  min={40}
+                  max={99}
+                  value={minOvr}
+                  onChange={(e) => setMinOvr(e.target.value)}
+                  placeholder="如 75"
+                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <span className="text-slate-400">≤</span>
+                <input
+                  type="number"
+                  min={40}
+                  max={99}
+                  value={maxOvr}
+                  onChange={(e) => setMaxOvr(e.target.value)}
+                  placeholder="99"
+                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <div className="hidden lg:flex items-center gap-1 ml-auto">
+                  {[75, 80, 85].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setMinOvr(minOvr === String(v) ? '' : String(v))}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                        minOvr === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {v}+
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 shrink-0">参考价(€M)</span>
+                <span className="text-slate-400">≥</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={minPriceM}
+                  onChange={(e) => setMinPriceM(e.target.value)}
+                  placeholder="0"
+                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <span className="text-slate-400">≤</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={maxPriceM}
+                  onChange={(e) => setMaxPriceM(e.target.value)}
+                  placeholder="不限"
+                  className="w-16 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <div className="hidden lg:flex items-center gap-1 ml-auto">
+                  {[5, 20, 50].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setMaxPriceM(maxPriceM === String(v) ? '' : String(v))}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                        maxPriceM === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      ≤{v}M
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 shrink-0">年龄</span>
+                <span className="text-slate-400">≥</span>
+                <input
+                  type="number"
+                  min={15}
+                  max={45}
+                  value={minAge}
+                  onChange={(e) => setMinAge(e.target.value)}
+                  placeholder="15"
+                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <span className="text-slate-400">≤</span>
+                <input
+                  type="number"
+                  min={15}
+                  max={45}
+                  value={maxAge}
+                  onChange={(e) => setMaxAge(e.target.value)}
+                  placeholder="45"
+                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                />
+                <div className="hidden lg:flex items-center gap-1 ml-auto">
+                  {[21, 24, 28].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setMaxAge(maxAge === String(v) ? '' : String(v))}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                        maxAge === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      ≤{v}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -308,10 +485,15 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 results.players.map((p: any) => (
                   <div key={p.player_id} className="p-3.5 flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${posBadgeClass(p.pos)}`}>
                           {p.pos} {POS_ZH[p.pos] || ''}
                         </span>
+                        {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                          <span className="px-1 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] whitespace-nowrap">
+                            兼 {p.secondary_positions.join('/')}
+                          </span>
+                        )}
                         <span className="font-bold text-sm text-slate-900 truncate">{p.name}</span>
                         {p.is_youth === 1 && <span className="px-1 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                       </div>
@@ -323,7 +505,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         ) : (
                           <span>{p.club_name}</span>
                         )}{' '}
-                        · {p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)}
+                        ({clubLeagueLabel(p.club_league, p.club_country)}) · {p.age}岁 · {p.nationality} · 要价 {fmtEur(p.asking_price)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -398,7 +580,13 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                             <span>{p.name}</span>
                             {p.is_youth === 1 && <span className="px-1.5 py-0.2 rounded bg-green-50 text-green-700 text-[10px]">U19</span>}
                           </div>
-                          <div className="text-[10px] text-slate-400">{POS_ZH[p.pos] || p.pos} · {p.nationality} · 合同至 {p.contract_until}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {POS_ZH[p.pos] || p.pos}
+                            {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0
+                              ? `（兼 ${p.secondary_positions.map((sp: string) => POS_ZH[sp] || sp).join('/')}）`
+                              : ''}{' '}
+                            · {p.nationality} · 合同至 {p.contract_until}
+                          </div>
                         </td>
                         <td className="py-2.5 px-2">
                           {p.club_id > 0 && onInspectClub ? (
@@ -412,12 +600,19 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                           ) : (
                             <div className="font-medium text-slate-700 truncate max-w-[140px]">{p.club_name || '自由球员'}</div>
                           )}
-                          <div className="text-[10px] text-slate-400">{LEAGUE_ZH[p.club_league] || '其他联赛'}</div>
+                          <div className="text-[10px] text-slate-400">{clubLeagueLabel(p.club_league, p.club_country)}</div>
                         </td>
                         <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
-                            {p.pos} {POS_ZH[p.pos] || ''}
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold inline-block whitespace-nowrap ${posBadgeClass(p.pos)}`}>
+                              {p.pos} {POS_ZH[p.pos] || ''}
+                            </span>
+                            {Array.isArray(p.secondary_positions) && p.secondary_positions.length > 0 && (
+                              <span className="text-[9px] text-slate-500 whitespace-nowrap">
+                                兼 {p.secondary_positions.join('/')}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-2 text-center tabular-nums text-slate-600">{p.age}</td>
                         <td className="py-2.5 px-2 text-center tabular-nums">
@@ -582,10 +777,15 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
           <div className="bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold whitespace-nowrap ${posBadgeClass(target.pos)}`}>
                     {target.pos} {POS_ZH[target.pos] || ''}
                   </span>
+                  {Array.isArray(target.secondary_positions) && target.secondary_positions.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold whitespace-nowrap">
+                      兼 {target.secondary_positions.map((sp: string) => POS_ZH[sp] || sp).join(' / ')}
+                    </span>
+                  )}
                   <h3 className="text-base font-bold text-slate-900">{target.name}</h3>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -734,13 +934,23 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 </div>
 
                 <div>
-                  <div className="text-slate-600 mb-1.5">承担薪水比例（周薪 {fmtEur(target.wage)}）</div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-slate-600">承担薪水比例（周薪 {fmtEur(target.wage)}）</span>
+                    <span className="font-bold text-slate-900 tabular-nums">
+                      我方承担 {fmtEur(Math.round((target.wage || 0) * wageShare))}/周
+                    </span>
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[0.5, 0.75, 1.0].map((sh) => (
                       <button
                         key={sh}
+                        type="button"
                         onClick={() => setWageShare(sh)}
-                        className={`py-1.5 rounded-lg border font-semibold cursor-pointer ${wageShare === sh ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-600'}`}
+                        className={`py-1.5 rounded-lg border font-semibold cursor-pointer transition ${
+                          wageShare === sh
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
                       >
                         {Math.round(sh * 100)}%
                       </button>
