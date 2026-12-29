@@ -978,23 +978,28 @@ const ParticleCanvas: React.FC<{
         let totalFlash = 0;
         for (const b of activeBolts) totalFlash = Math.max(totalFlash, b.flashAlpha);
 
-        // BACKDROP (z-0): Volumetric storm clouds illuminated from inside by lightning
+        // BACKDROP (z-0): Soft billowing volumetric storm clouds illuminated from inside by lightning (smooth radial fade in both axes!)
         for (const c of clouds) {
           c.x += c.vx;
-          if (c.x - c.rx > viewW + 40) c.x = -c.rx;
-          const cg = bctx.createRadialGradient(c.x, c.y, 12, c.x, c.y, c.rx);
+          if (c.x - c.rx > viewW + 60) c.x = -c.rx;
+          bctx.save();
+          bctx.translate(c.x, c.y);
+          bctx.scale(1, c.ry / c.rx);
+          const cg = bctx.createRadialGradient(0, 0, c.rx * 0.06, 0, 0, c.rx);
           if (totalFlash > 0.04) {
-            cg.addColorStop(0, `rgba(147, 197, 253, ${Math.min(0.45, totalFlash * 1.45)})`);
-            cg.addColorStop(0.5, `rgba(30, 41, 59, ${c.baseAlpha})`);
+            cg.addColorStop(0, `rgba(147, 197, 253, ${Math.min(0.42, totalFlash * 1.25)})`);
+            cg.addColorStop(0.42, `rgba(51, 65, 85, ${c.baseAlpha * 0.78})`);
+            cg.addColorStop(0.75, `rgba(15, 23, 42, ${c.baseAlpha * 0.35})`);
           } else {
-            cg.addColorStop(0, `rgba(15, 23, 42, ${c.baseAlpha})`);
-            cg.addColorStop(0.55, `rgba(30, 41, 59, ${c.baseAlpha * 0.72})`);
+            cg.addColorStop(0, `rgba(30, 41, 59, ${c.baseAlpha * 0.85})`);
+            cg.addColorStop(0.5, `rgba(15, 23, 42, ${c.baseAlpha * 0.5})`);
           }
           cg.addColorStop(1, 'rgba(2, 6, 23, 0)');
           bctx.fillStyle = cg;
           bctx.beginPath();
-          bctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+          bctx.arc(0, 0, c.rx, 0, Math.PI * 2);
           bctx.fill();
+          bctx.restore();
         }
 
         // FOREGROUND (z-30 OVER THE SCREEN!):
