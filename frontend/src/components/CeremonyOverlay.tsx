@@ -87,6 +87,16 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
       glowRgb: '225, 29, 72',
     };
   }
+  if (clubId === 1003 || name.includes('莱斯特')) {
+    return {
+      heroBg: 'linear-gradient(155deg, #071642 0%, #10348F 52%, #07102B 100%)',
+      accentStrip: 'from-amber-200 via-yellow-400 to-blue-400',
+      ctaBg: 'bg-gradient-to-r from-[#1D4ED8] via-[#1E40AF] to-amber-600 hover:from-[#1E3A8A] hover:to-amber-700',
+      fireworkColors: ['#FDE68A', '#60A5FA', '#F59E0B', '#FFFFFF', '#93C5FD'],
+      ribbonColors: ['#F59E0B', '#FDE68A', '#3B82F6', '#FFFFFF'],
+      glowRgb: '37, 99, 235',
+    };
+  }
   if (clubId === 46 || clubId === 631 || clubId === 583 || name.includes('国际米兰') || name.includes('切尔西') || name.includes('巴黎')) {
     return {
       heroBg: 'linear-gradient(155deg, #071538 0%, #102F6B 52%, #070F24 100%)',
@@ -252,12 +262,12 @@ const WhitespaceBackdropCanvas: React.FC<{
     if (!ctx) return;
 
     let rafId = 0;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 3);
     let viewW = window.innerWidth;
     let viewH = window.innerHeight;
 
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
       viewW = window.innerWidth;
       viewH = window.innerHeight;
       canvas.width = Math.floor(viewW * dpr);
@@ -901,7 +911,7 @@ const HeroSkyCanvas: React.FC<{
       const rect = canvas.getBoundingClientRect();
       w = Math.max(100, rect.width);
       h = Math.max(80, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1315,15 +1325,18 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
   const wonUCL = trophiesList.some((t) => t?.comp === 'UCL') || (sum.finance?.e_comp === 'UCL' && sum.finance?.e_stage === 'WINNER');
   const wonTopLeague = Boolean(sum.won_top_league ?? (sum.won_league && ['GB1', 'ES1', 'IT1', 'L1', 'FR1'].includes(sum.old_league)));
   const wonDivisionTitle = Boolean(sum.won_division_title ?? (sum.rank === 1 && !wonTopLeague));
+  const fin = sum.finance || {};
+  const isUclUpset = Boolean(wonUCL && !wonTopLeague && ((sum.rank || 1) >= 4 || (fin.old_rep || 85) <= 81));
   const isGrandSlam = (wonTopLeague && wonUCL) || (trophiesList.length >= 3 && (wonTopLeague || wonUCL));
-  const isGlory = isGrandSlam || Boolean(sum.won_league) || wonDivisionTitle || Boolean(sum.promoted) || trophiesList.length > 0;
+  const isEpicGlory = isGrandSlam || isUclUpset;
+  const isGlory = isEpicGlory || Boolean(sum.won_league) || wonDivisionTitle || Boolean(sum.promoted) || trophiesList.length > 0;
   const isRelegated = Boolean(sum.relegated);
   const grade = sum.board_review?.grade;
   const isPoorSeason = !isRelegated && !isGlory && (grade === 'D' || grade === 'F' || Boolean(sum.board_review?.sacked));
 
   const particleMode: EffectMode = isRelegated
     ? 'storm'
-    : isGrandSlam
+    : isEpicGlory
     ? 'grandslam'
     : isGlory
     ? 'fireworks'
@@ -1332,7 +1345,6 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     : 'stadium';
 
   const clubTheme = getClubVisualTheme(sum.club_id, sum.club_name);
-  const fin = sum.finance || {};
   const budDiff =
     fin.hist_base_budget > 0
       ? Math.round(((fin.new_budget - fin.hist_base_budget) / fin.hist_base_budget) * 100)
@@ -1375,6 +1387,10 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
       : trophiesList.length === 3
       ? 'TREBLE DYNASTY · 欧洲三冠大满贯'
       : 'DOUBLE CROWN · 联赛欧冠双冠王'
+    : isUclUpset
+    ? 'UCL MIRACLE · 超级黑马爆冷夺欧冠'
+    : wonUCL
+    ? 'EUROPEAN CHAMPIONS · 问鼎欧洲之巅'
     : isRelegated
     ? `RELEGATED · ${fmtSeason(sum.season)} 赛季降级`
     : isPoorSeason
@@ -1391,6 +1407,10 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
       : trophiesList.length === 3
       ? '史诗三冠王 · 赛季大满贯'
       : '联赛欧冠双冠王 · 统治欧陆'
+    : isUclUpset
+    ? '黑马奇迹 · 爆冷问鼎欧冠之巅'
+    : wonUCL
+    ? '欧陆加冕 · 捧起欧冠大耳朵杯'
     : wonTopLeague
     ? `王者登顶 · 夺得${oldLgShort}冠军`
     : wonDivisionTitle && sum.promoted
@@ -1407,7 +1427,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     ? '锁定欧冠席位 · 圆满收官'
     : '赛季落幕 · 蓄力新征程';
 
-  const cardOuterClass = isGrandSlam
+  const cardOuterClass = isEpicGlory
     ? 'border-amber-300/80 shadow-[0_0_80px_rgba(245,158,11,0.22),0_28px_80px_rgba(0,0,0,0.62)]'
     : isRelegated
     ? 'border-rose-400/45 shadow-[0_0_70px_rgba(225,29,72,0.18),0_28px_80px_rgba(0,0,0,0.65)]'
@@ -1480,7 +1500,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
                 ) : (
                   <span className="font-black text-emerald-800 text-lg">{sum.club_name?.slice(0, 2)}</span>
                 )}
-                {isGrandSlam && (
+                {isEpicGlory && (
                   <span className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center shadow-md border border-white">
                     <Crown className="w-3.5 h-3.5" />
                   </span>
@@ -1525,7 +1545,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
               >
                 <span className="text-[8px] sm:text-[9px] font-extrabold leading-none opacity-85">赛季评级</span>
                 <span className="text-xl sm:text-2xl font-black leading-none mt-0.5">
-                  {isGrandSlam && grade === 'S' ? 'S+' : grade}
+                  {isEpicGlory && grade === 'S' ? 'S+' : grade}
                 </span>
               </div>
             )}
@@ -1881,6 +1901,8 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
                 ? '查看董事会最终决定'
                 : isRelegated
                 ? `卧薪尝胆 · 开启 ${fmtSeason(sum.new_season)} 新赛季`
+                : isUclUpset
+                ? `黑马封神 · 开启 ${fmtSeason(sum.new_season)} 欧冠卫冕之旅`
                 : isGrandSlam
                 ? `加冕王朝 · 开启 ${fmtSeason(sum.new_season)} 卫冕征程`
                 : `开启 ${fmtSeason(sum.new_season)} 新赛季`}
