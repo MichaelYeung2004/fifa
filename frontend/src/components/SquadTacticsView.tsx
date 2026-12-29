@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp
+  Wand2, Save, ArrowUpCircle, Tag, DollarSign, ShieldAlert, Check, Plane, RotateCcw, ShoppingCart, X, GripVertical, Eye, ChevronDown, ChevronUp, FileText, AlertCircle
 } from 'lucide-react';
 import { api, compLabel, fitnessStatus, fmtEur, LEAGUE_ZH, moraleStatus, ovrBadgeClass, posBadgeClass, shortPlayerName, SQUAD_ROLE_META } from '../api';
 
@@ -52,6 +52,15 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   const [loanModal, setLoanModal] = useState<{ player: any; destinations: any[] } | null>(null);
   const [sellModal, setSellModal] = useState<{ player: any; offers: any[]; feedback?: string } | null>(null);
   const [roleModal, setRoleModal] = useState<{ player: any; previews: Record<string, { delta: number; reason: string }>; error?: string } | null>(null);
+  const [renewModal, setRenewModal] = useState<{
+    player: any;
+    years: number;
+    wage: number;
+    role: 'key' | 'starter' | 'rotation' | 'prospect';
+    preview: any;
+    feedback?: { ok?: boolean; text: string; expectedWage?: number } | null;
+    busy?: boolean;
+  } | null>(null);
   const [sellingBusy, setSellingBusy] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -85,6 +94,14 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
   useEffect(() => {
     load();
   }, [saveId]);
+
+  useEffect(() => {
+    if (!renewModal?.player) return;
+    api
+      .previewContractRenewal(saveId, renewModal.player.player_id, Math.round(renewModal.wage), renewModal.years, renewModal.role)
+      .then((pv) => setRenewModal((cur) => (cur && cur.player.player_id === renewModal.player.player_id ? { ...cur, preview: pv } : cur)))
+      .catch(() => {});
+  }, [saveId, renewModal?.player?.player_id, renewModal?.wage, renewModal?.years, renewModal?.role]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -404,6 +421,48 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
     }
   };
 
+  const handleOpenRenew = async (p: any) => {
+    const curSeason = Number(data?.season || 2010);
+    const curRem = Math.max(0, Number(p.contract_until || curSeason + 1) - curSeason);
+    const defYears = Math.min(5, Math.max(curRem + 1, p.age >= 34 ? 2 : p.age >= 30 ? 3 : 4));
+    const defWage = Math.max(2000, Math.round((p.wage * 1.1) / 500) * 500);
+    const defRole = (p.squad_role as 'key' | 'starter' | 'rotation' | 'prospect') || (p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : 'rotation');
+    setRenewModal({ player: p, years: defYears, wage: defWage, role: defRole, preview: null, feedback: null, busy: false });
+    try {
+      const pv = await api.previewContractRenewal(saveId, p.player_id, defWage, defYears, defRole);
+      const suggestedWage = pv?.expected_wage || defWage;
+      setRenewModal((cur) => (cur && cur.player.player_id === p.player_id ? { ...cur, wage: suggestedWage, preview: pv } : cur));
+    } catch {
+      // keep fallback
+    }
+  };
+
+  const handleSubmitRenew = async () => {
+    if (!renewModal) return;
+    setRenewModal((cur) => (cur ? { ...cur, busy: true, feedback: null } : cur));
+    try {
+      const res: any = await api.renewPlayerContract(
+        saveId,
+        renewModal.player.player_id,
+        Math.round(renewModal.wage),
+        renewModal.years,
+        renewModal.role
+      );
+      if (res.accepted) {
+        setRenewModal((cur) => (cur ? { ...cur, busy: false, feedback: { ok: true, text: res.message || '续约成功' } } : cur));
+        await load();
+        onRefreshGlobal();
+        showToast(res.message || '续约成功');
+      } else {
+        setRenewModal((cur) =>
+          cur ? { ...cur, busy: false, feedback: { ok: false, text: res.reason || '球员拒绝了续约报价', expectedWage: res.expected_wage } } : cur
+        );
+      }
+    } catch (e: any) {
+      setRenewModal((cur) => (cur ? { ...cur, busy: false, feedback: { ok: false, text: e.message } } : cur));
+    }
+  };
+
   const loanedOutList: any[] = data.loaned_out || [];
   const activeList = squadTab === 'first' ? data.first_team : squadTab === 'youth' ? data.youth_team : loanedOutList;
   const draggedPlayer = drag?.active ? byId[drag.pid] : null;
@@ -426,6 +485,12 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             <ArrowUpCircle className="w-3 h-3" /> 提拔
           </button>
           <button
+            onClick={() => handleOpenRenew(p)}
+            className="px-2 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+          >
+            <FileText className="w-3 h-3" /> 续约
+          </button>
+          <button
             onClick={() => handleOpenLoanOut(p.player_id)}
             className="px-2 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
           >
@@ -445,6 +510,16 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
         )
       ) : (
         <>
+          <button
+            onClick={() => handleOpenRenew(p)}
+            className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-0.5 cursor-pointer ${
+              Number(p.contract_until) <= Number(data?.season || 2010) + 1
+                ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 font-semibold'
+                : 'bg-white border-emerald-200 text-emerald-800 hover:bg-emerald-50'
+            }`}
+          >
+            <FileText className="w-3 h-3" /> 续约
+          </button>
           <button
             onClick={() => handleOpenLoanOut(p.player_id)}
             className="px-2 py-1 rounded-md text-[11px] font-medium border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-0.5 cursor-pointer"
@@ -1011,7 +1086,12 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                         {squadTab === 'loaned' && <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold">外租·{p.host_club_name}</span>}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span>{p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)}</span>
+                        <span>{p.age}岁 · {p.nationality} · 身价 {fmtEur(p.market_value)} · 合同至 {p.contract_until}</span>
+                        {!p.is_loaned_in && squadTab !== 'loaned' && Number(p.contract_until) <= Number(data.season || 2010) + 1 && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold whitespace-nowrap">
+                            合同剩1年
+                          </span>
+                        )}
                         <span className={`font-semibold ${fitnessStatus(p.fitness).textCls}`}>
                           体力 {Math.round(p.fitness ?? 95)}%
                         </span>
@@ -1134,7 +1214,14 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-400">{p.nationality} · 合同至 {p.contract_until}</div>
+                          <div className="text-[10px] text-slate-400 flex items-center gap-1.5 flex-wrap">
+                            <span>{p.nationality} · 合同至 {p.contract_until}</span>
+                            {!p.is_loaned_in && squadTab !== 'loaned' && Number(p.contract_until) <= Number(data.season || 2010) + 1 && (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold whitespace-nowrap">
+                                合同剩1年
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -1384,6 +1471,161 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   </div>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contract Renewal Modal (1-5 Years) */}
+      {renewModal && (
+        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-lg max-w-md w-full p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2 shrink-0">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold ${posBadgeClass(renewModal.player.pos)}`}>{renewModal.player.pos}</span>
+                  <h3 className="text-base font-bold text-slate-900">合同续约谈判 · {renewModal.player.name}</h3>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {renewModal.player.age}岁 · 能力 {renewModal.player.ovr} / 潜 {renewModal.player.potential} · 现合同至 {renewModal.player.contract_until} 年 · 现周薪 {fmtEur(renewModal.player.wage)}
+                </p>
+              </div>
+              <button onClick={() => setRenewModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3 text-xs">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-slate-600 font-medium">续约年限</span>
+                  <span className="font-bold text-emerald-700 tabular-nums">
+                    {renewModal.years} 年（合同至 {Number(data.season || 2010) + renewModal.years} 年夏窗）
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {[1, 2, 3, 4, 5].map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setRenewModal((cur) => (cur ? { ...cur, years: yr, feedback: null } : cur))}
+                      className={`py-1.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition ${
+                        renewModal.years === yr
+                          ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {yr}年
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 font-medium">新周薪报价</span>
+                  <span className="font-bold text-slate-900 tabular-nums">{fmtEur(renewModal.wage)}/周</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step={500}
+                    value={renewModal.wage}
+                    onChange={(e) => setRenewModal((cur) => (cur ? { ...cur, wage: Number(e.target.value), feedback: null } : cur))}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRenewModal((cur) =>
+                        cur ? { ...cur, wage: cur.preview?.expected_wage || cur.wage, feedback: null } : cur
+                      )
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                  >
+                    心理周薪
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-slate-600 font-medium mb-1">承诺队内定位</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(['key', 'starter', 'rotation', 'prospect'] as const).map((rk) => (
+                    <button
+                      key={rk}
+                      type="button"
+                      onClick={() => setRenewModal((cur) => (cur ? { ...cur, role: rk, feedback: null } : cur))}
+                      className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                        renewModal.role === rk ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {SQUAD_ROLE_META[rk].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {renewModal.preview && !renewModal.feedback?.ok && (
+              <div
+                className={`p-2.5 rounded-lg border text-xs ${
+                  renewModal.preview.score >= 80
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : renewModal.preview.score >= 56
+                    ? 'bg-green-50 border-green-200 text-green-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <div className="font-bold">球员续约态度：{renewModal.preview.label}（{renewModal.preview.score}%）</div>
+                <div className="text-[11px] opacity-85 mt-0.5">{renewModal.preview.reason}</div>
+              </div>
+            )}
+
+            {renewModal.feedback && (
+              <div
+                className={`p-3 rounded-lg text-xs flex items-start gap-2 ${
+                  renewModal.feedback.ok
+                    ? 'bg-green-50 border border-green-200 text-green-800'
+                    : 'bg-amber-50 border border-amber-200 text-amber-900'
+                }`}
+              >
+                {renewModal.feedback.ok ? <Check className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+                <div>
+                  <div>{renewModal.feedback.text}</div>
+                  {renewModal.feedback.expectedWage && !renewModal.feedback.ok && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRenewModal((cur) =>
+                          cur ? { ...cur, wage: Math.round(cur.feedback!.expectedWage! * 1.08), feedback: null } : cur
+                        )
+                      }
+                      className="mt-1 underline font-semibold cursor-pointer"
+                    >
+                      提薪至 {fmtEur(Math.round(renewModal.feedback.expectedWage * 1.08))}/周
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => setRenewModal(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 cursor-pointer"
+              >
+                关闭
+              </button>
+              {!renewModal.feedback?.ok && (
+                <button
+                  onClick={handleSubmitRenew}
+                  disabled={renewModal.busy}
+                  className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {renewModal.busy ? '谈判中...' : '提交续约报价'}
+                </button>
+              )}
             </div>
           </div>
         </div>

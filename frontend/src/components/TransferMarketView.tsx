@@ -41,6 +41,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
   const [dealMode, setDealMode] = useState<'buy' | 'loan'>('buy');
   const [bidFee, setBidFee] = useState<number>(0);
   const [offeredWage, setOfferedWage] = useState<number>(0);
+  const [contractYears, setContractYears] = useState<number>(4);
   const [rolePromise, setRolePromise] = useState<'key' | 'starter' | 'rotation' | 'prospect'>('starter');
   const [consentPreview, setConsentPreview] = useState<any>(null);
   const [loanFee, setLoanFee] = useState<number>(0);
@@ -94,10 +95,12 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
     const dMode = p.club_id === 0 ? 'buy' : mode;
     const defWage = p.expected_wage || Math.round((p.wage || 5000) * 1.15);
     const defRole = p.default_role || (p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : 'rotation');
+    const defYears = p.default_contract_years || (p.age >= 34 ? 2 : p.age >= 30 ? 3 : 4);
     setTarget(p);
     setDealMode(dMode);
     setBidFee(p.asking_price || 0);
     setOfferedWage(defWage);
+    setContractYears(defYears);
     setRolePromise(defRole);
     setConsentPreview(p.willingness_preview || null);
     setLoanFee(p.loan_fee_est || Math.round((p.market_value || 0) * 0.08));
@@ -110,10 +113,10 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
   useEffect(() => {
     if (!target) return;
     api
-      .previewPlayerConsent(saveId, target.player_id, Math.round(offeredWage), rolePromise, dealMode === 'loan')
+      .previewPlayerConsent(saveId, target.player_id, Math.round(offeredWage), rolePromise, dealMode === 'loan', contractYears)
       .then(setConsentPreview)
       .catch(() => {});
-  }, [saveId, target?.player_id, offeredWage, rolePromise, dealMode]);
+  }, [saveId, target?.player_id, offeredWage, rolePromise, dealMode, contractYears]);
 
   const handleSubmitBid = async () => {
     if (!target) return;
@@ -123,7 +126,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
       const res: any =
         dealMode === 'loan'
           ? await api.submitLoanBid(saveId, target.player_id, Math.round(loanFee), wageShare, includeBuyOpt ? Math.round(buyOptionFee) : 0, rolePromise)
-          : await api.submitBid(saveId, target.player_id, Math.round(bidFee), Math.round(offeredWage), rolePromise);
+          : await api.submitBid(saveId, target.player_id, Math.round(bidFee), Math.round(offeredWage), rolePromise, contractYears);
       if (res.accepted) {
         setBidFeedback({ ok: true, text: res.message || '签约成功' });
         onRefreshGlobal();
@@ -539,9 +542,33 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, onRefreshGlobal, o
                   </div>
                 </div>
 
-                {/* Personal Terms: Weekly Wage + Role Promise */}
+                {/* Personal Terms: Contract Years + Weekly Wage + Role Promise */}
                 <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
                   <div className="font-semibold text-slate-800">2. 球员个人条款（需球员同意方可签约）</div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-slate-600">签约年限</span>
+                      <span className="font-bold text-emerald-700 tabular-nums">
+                        {contractYears} 年（合同至 {(consentPreview?.contract_until || (results.season ? results.season + contractYears : 2010 + contractYears))} 年夏窗）
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[1, 2, 3, 4, 5].map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => setContractYears(yr)}
+                          className={`py-1.5 rounded-md border text-[11px] font-bold tabular-nums cursor-pointer transition ${
+                            contractYears === yr
+                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {yr}年
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600">开出周薪（现周薪 {fmtEur(target.wage)}）</span>

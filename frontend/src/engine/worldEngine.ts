@@ -150,10 +150,12 @@ function evaluateIncomingConsent(
   myClub: any,
   offeredWage: number,
   rolePromise: RolePromise = 'starter',
-  isLoan = false
+  isLoan = false,
+  contractYears = 4
 ) {
   const season = Number(save.meta.current_season);
   const age = season - p.birth_year;
+  const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
   const seller = p.club_id > 0 ? save.clubs[String(p.club_id)] : null;
   const sellerRep = seller ? (seller.reputation || 68) : 55;
   const myRep = myClub.reputation || 75;
@@ -191,7 +193,7 @@ function evaluateIncomingConsent(
     reasons.push('不愿前往次级联赛效力');
   }
 
-  // 2. Wage offer competitiveness (only for permanent signings)
+  // 2. Wage offer competitiveness & Contract length (only for permanent signings)
   if (!isLoan) {
     const ratio = offeredWage / Math.max(1000, expectedWage);
     if (ratio >= 1.25) {
@@ -207,6 +209,35 @@ function evaluateIncomingConsent(
     } else {
       score -= 36;
       reasons.push(`周薪报价远低于心理预期（约 ${fmtEurLocal(expectedWage)}）`);
+    }
+
+    // Age-aware contract length psychology (1-5 years)
+    if (age <= 28) {
+      if (yrs === 1) {
+        score -= 12;
+        reasons.push('当打之年希望至少签下 3 年以上长期合同');
+      } else if (yrs === 2) {
+        score -= 4;
+      } else if (yrs >= 4) {
+        score += 4;
+      }
+    } else if (age <= 33) {
+      if (yrs === 1) {
+        score -= 5;
+        reasons.push('更希望获得 2 年以上的稳定合同');
+      } else if (yrs <= 3) {
+        score += 2;
+      } else {
+        score += 7;
+        reasons.push('长约保障对这个年龄段极具吸引力');
+      }
+    } else {
+      if (yrs <= 2) {
+        score += 3;
+      } else {
+        score += 8;
+        reasons.push('老将对多年保障合同非常满意');
+      }
     }
   }
 
@@ -237,7 +268,153 @@ function evaluateIncomingConsent(
   const accepted = clamped >= 56;
   const label = clamped >= 80 ? '非常愿意' : clamped >= 56 ? '基本认同' : clamped >= 40 ? '有些犹豫' : '拒绝加盟';
   const primaryReason = reasons[0] || (accepted ? '对俱乐部规划与个人条款表示认可' : '综合考量后暂不考虑加盟');
-  return { accepted, score: clamped, label, reason: primaryReason, expected_wage: expectedWage, min_role: minRole };
+  return {
+    accepted,
+    score: clamped,
+    label,
+    reason: primaryReason,
+    expected_wage: expectedWage,
+    min_role: minRole,
+    contract_years: yrs,
+    contract_until: season + yrs,
+  };
+}
+
+function evaluateRenewalConsent(
+  save: any,
+  p: any,
+  myClub: any,
+  offeredWage: number,
+  contractYears = 4,
+  rolePromise: RolePromise = 'starter'
+) {
+  const season = Number(save.meta.current_season);
+  const age = season - p.birth_year;
+  const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
+  const newUntil = season + yrs;
+  const curUntil = Number(p.contract_until || season + 1);
+
+  const marketWage = calcWage(p.market_value || 1_000_000, p.ovr || 70);
+  let baseExpected = Math.max(p.wage * 1.08, marketWage * 0.95);
+  if (p.ovr >= 86 && age <= 29) baseExpected = Math.max(p.wage * 1.15, marketWage * 1.05);
+  else if (age >= 33) baseExpected = Math.max(2000, Math.min(p.wage * 0.95, marketWage * 0.95));
+  else if (age <= 21 && p.ovr >= 74) baseExpected = Math.max(p.wage * 1.25, marketWage * 0.9);
+  const expectedWage = Math.max(2000, Math.round(baseExpected / 500) * 500);
+
+  const roleRank: Record<RolePromise, number> = { key: 4, starter: 3, rotation: 2, prospect: 1 };
+  const minRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 77 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
+
+  if (newUntil < curUntil) {
+    return {
+      accepted: false,
+      score: 15,
+      label: '拒绝续约',
+      reason: `新合同到期年份（${newUntil}年）不能早于现有合同（${curUntil}年）`,
+      expected_wage: expectedWage,
+      min_role: minRole,
+      contract_years: yrs,
+      contract_until: newUntil,
+    };
+  }
+  if (newUntil === curUntil && offeredWage <= p.wage) {
+    return {
+      accepted: false,
+      score: 28,
+      label: '拒绝续约',
+      reason: `新合同未延长年限且未涨薪（现有合同已至 ${curUntil} 年）`,
+      expected_wage: expectedWage,
+      min_role: minRole,
+      contract_years: yrs,
+      contract_until: newUntil,
+    };
+  }
+
+  let score = 62;
+  const reasons: string[] = [];
+
+  // 1. Current morale & happiness at club
+  const morale = p.morale ?? 75;
+  score += Math.max(-24, Math.min(18, Math.round((morale - 65) * 0.65)));
+  if (morale < 50) reasons.push('目前在队内心态低迷，对留队有所犹豫');
+  else if (morale >= 82) reasons.push('在球队过得很开心，乐意长留');
+
+  // 2. Club stature & European stage
+  const myRep = myClub?.reputation || 75;
+  if (myClub?.euro_comp === 'UCL') score += 6;
+  if (p.ovr >= 85 && myRep < p.ovr - 4) {
+    score -= 10;
+    reasons.push('实力出众，渴望更高平台或更丰厚薪水补偿');
+  }
+
+  // 3. Wage competitiveness
+  const ratio = offeredWage / Math.max(1000, expectedWage);
+  if (ratio >= 1.2) {
+    score += 18;
+    reasons.push('大幅涨薪展现了俱乐部满满诚意');
+  } else if (ratio >= 1.02) {
+    score += 9;
+  } else if (ratio >= 0.92) {
+    score -= 3;
+  } else if (ratio >= 0.8) {
+    score -= 18;
+    reasons.push(`期望续约周薪至少约 ${fmtEurLocal(expectedWage)}`);
+  } else {
+    score -= 36;
+    reasons.push(`续约周薪报价过低（心理预期约 ${fmtEurLocal(expectedWage)}）`);
+  }
+
+  // 4. Contract length preference by age
+  if (age <= 28) {
+    if (yrs === 1) {
+      score -= 14;
+      reasons.push('处于黄金年龄，希望续签 3 年以上长期合同');
+    } else if (yrs === 2) {
+      score -= 5;
+    } else if (yrs >= 4) {
+      score += 5;
+    }
+  } else if (age <= 33) {
+    if (yrs === 1) {
+      score -= 6;
+      reasons.push('希望获得 2 年以上的稳定续约年限');
+    } else if (yrs <= 3) {
+      score += 3;
+    } else {
+      score += 8;
+      reasons.push('长约保障非常打动球员');
+    }
+  } else {
+    if (yrs <= 2) {
+      score += 4;
+    } else {
+      score += 9;
+      reasons.push('老将非常看重多年合同保障');
+    }
+  }
+
+  // 5. Role promise vs player stature
+  const roleDiff = roleRank[rolePromise] - roleRank[minRole];
+  if (roleDiff < 0) {
+    score += roleDiff * 15;
+    reasons.push(`续约要求至少获得「${ROLE_LABELS[minRole]}」定位`);
+  } else if (roleDiff > 0) {
+    score += 6;
+  }
+
+  const clamped = Math.max(5, Math.min(99, Math.round(score)));
+  const accepted = clamped >= 56;
+  const label = clamped >= 80 ? '欣然同意' : clamped >= 56 ? '基本认同' : clamped >= 40 ? '有些犹豫' : '拒绝续约';
+  const primaryReason = reasons[0] || (accepted ? '对续约年限、薪水与定位表示满意' : '暂不接受这份续约报价');
+  return {
+    accepted,
+    score: clamped,
+    label,
+    reason: primaryReason,
+    expected_wage: expectedWage,
+    min_role: minRole,
+    contract_years: yrs,
+    contract_until: newUntil,
+  };
 }
 
 function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, offeredWage: number, fee = 0) {
@@ -3196,7 +3373,8 @@ export const localApi = {
       const remYrs = Math.max(1, p.contract_until - season);
       const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
       const defRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
-      const initConsent = evaluateIncomingConsent(save, p, myClub, Math.round(p.wage * 1.15), defRole, false);
+      const defYears = age >= 34 ? 2 : age >= 30 ? 3 : 4;
+      const initConsent = evaluateIncomingConsent(save, p, myClub, Math.round(p.wage * 1.15), defRole, false, defYears);
       return {
         ...p,
         age,
@@ -3207,6 +3385,7 @@ export const localApi = {
         buy_option_est: p.club_id === 0 ? 0 : Math.max(200_000, Math.round(p.market_value * potPrem * 1.15)),
         expected_wage: initConsent.expected_wage,
         default_role: defRole,
+        default_contract_years: defYears,
         willingness_preview: initConsent,
         is_already_loaned: Boolean(p.loan_parent_club_id && p.loan_parent_club_id > 0),
       };
@@ -3215,21 +3394,22 @@ export const localApi = {
     return {
       total: filtered.length,
       page,
+      season,
       players: slice,
       club_budget: { transfer_budget: myClub.transfer_budget, wage_budget_weekly: myClub.wage_budget_weekly, reputation: myClub.reputation },
     };
   },
 
-  async previewPlayerConsent(saveId: string, playerId: number, offeredWage: number, rolePromise: RolePromise, isLoan = false) {
+  async previewPlayerConsent(saveId: string, playerId: number, offeredWage: number, rolePromise: RolePromise, isLoan = false, contractYears = 4) {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const myClub = save.clubs[String(cid)];
     const p = save.players.find((x: any) => x.player_id === playerId && !x.retired);
     if (!p) throw new Error('球员不存在');
-    return evaluateIncomingConsent(save, p, myClub, offeredWage, rolePromise, isLoan);
+    return evaluateIncomingConsent(save, p, myClub, offeredWage, rolePromise, isLoan, contractYears);
   },
 
-  async submitBid(saveId: string, playerId: number, fee: number, offeredWage?: number, rolePromise: RolePromise = 'starter') {
+  async submitBid(saveId: string, playerId: number, fee: number, offeredWage?: number, rolePromise: RolePromise = 'starter', contractYears = 4) {
     const save = await loadSave(saveId);
     const cid = Number(save.meta.player_club_id);
     const season = Number(save.meta.current_season);
@@ -3258,29 +3438,30 @@ export const localApi = {
       }
     }
 
-    // Step 2: Player personal terms & consent!
+    // Step 2: Player personal terms & consent (including 1-5 year contract length!)
+    const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
     const finalWage = Math.max(1500, Math.round(offeredWage ?? p.wage * 1.15));
-    const consent = evaluateIncomingConsent(save, p, myClub, finalWage, rolePromise, false);
+    const consent = evaluateIncomingConsent(save, p, myClub, finalWage, rolePromise, false, yrs);
     if (!consent.accepted) {
       return {
         accepted: false,
         stage: 'player',
         expected_wage: consent.expected_wage,
         min_role: consent.min_role,
-        reason: `${seller ? `${sellerName} 已同意转会费，但` : ''}${p.name} 拒绝了个人条款（加盟意愿 ${consent.score}%）：${consent.reason}。可尝试提高周薪或调整定位承诺。`,
+        reason: `${seller ? `${sellerName} 已同意转会费，但` : ''}${p.name} 拒绝了个人条款（加盟意愿 ${consent.score}%）：${consent.reason}。可尝试调整周薪、签约年限或定位承诺。`,
       };
     }
 
     p.club_id = cid;
     p.is_youth = 0;
     p.wage = finalWage;
-    p.contract_until = season + 4;
+    p.contract_until = season + yrs;
     p.transfer_listed = 0;
     p.missed_matches = 0;
     p.squad_role = rolePromise;
     p.last_role_change_month = '';
     p.morale = Math.min(96, Math.max(80, Math.round(74 + consent.score * 0.2)));
-    p.morale_reason = `以「${ROLE_LABELS[rolePromise]}」承诺加盟新东家，干劲十足`;
+    p.morale_reason = `签下 ${yrs} 年合约并以「${ROLE_LABELS[rolePromise]}」承诺加盟新东家，干劲十足`;
 
     myClub.transfer_budget -= fee;
     myClub.balance -= fee;
@@ -3296,10 +3477,75 @@ export const localApi = {
       player_id: p.player_id, player_name: p.name,
       from_club_id: seller?.club_id || 0, from_club_name: sellerName,
       to_club_id: cid, to_club_name: myClub.name, fee,
+      transfer_type: `转会(${yrs}年)`,
     });
-    addInbox(save, curDate, 'transfer', `官宣加盟：${p.name} 加盟 ${myClub.name}`, `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}（周薪 ${fmtEurLocal(finalWage)}，定位「${ROLE_LABELS[rolePromise]}」）。`);
+    addInbox(
+      save, curDate, 'transfer',
+      `官宣加盟：${p.name} 签约 ${yrs} 年加盟 ${myClub.name}`,
+      `${myClub.name} 以 ${fmtEurLocal(fee)} 从 ${sellerName} 签下 ${p.name}，双方签约 ${yrs} 年（合同至 ${p.contract_until} 年夏窗），周薪 ${fmtEurLocal(finalWage)}，队内定位「${ROLE_LABELS[rolePromise]}」。`
+    );
     await persistSave(save);
-    return { accepted: true, message: `签约成功！${p.name} 同意个人条款（周薪 ${fmtEurLocal(finalWage)}），以 ${fmtEurLocal(fee)} 正式加盟！` };
+    return {
+      accepted: true,
+      contract_years: yrs,
+      contract_until: p.contract_until,
+      message: `签约成功！${p.name} 同意个人条款（签约 ${yrs} 年至 ${p.contract_until} 年，周薪 ${fmtEurLocal(finalWage)}），以 ${fmtEurLocal(fee)} 正式加盟！`,
+    };
+  },
+
+  async previewContractRenewal(saveId: string, playerId: number, offeredWage: number, contractYears: number, rolePromise: RolePromise) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    if (p.loan_parent_club_id && p.loan_parent_club_id !== cid) throw new Error('租借球员无法直接续约，请先买断');
+    return evaluateRenewalConsent(save, p, myClub, offeredWage, contractYears, rolePromise);
+  },
+
+  async renewPlayerContract(saveId: string, playerId: number, offeredWage: number, contractYears: number, rolePromise: RolePromise) {
+    const save = await loadSave(saveId);
+    const cid = Number(save.meta.player_club_id);
+    const season = Number(save.meta.current_season);
+    const curDate = save.meta.current_date;
+    const myClub = save.clubs[String(cid)];
+    const p = save.players.find((x: any) => x.player_id === playerId && x.club_id === cid && !x.retired);
+    if (!p) throw new Error('球员不在本队');
+    if (p.loan_parent_club_id && p.loan_parent_club_id !== cid) {
+      return { accepted: false, reason: '租借加盟的球员无法直接续约，请先激活买断条款。' };
+    }
+
+    const yrs = Math.max(1, Math.min(5, Math.round(contractYears || 4)));
+    const finalWage = Math.max(1500, Math.round(offeredWage || p.wage));
+    const consent = evaluateRenewalConsent(save, p, myClub, finalWage, yrs, rolePromise);
+    if (!consent.accepted) {
+      return {
+        accepted: false,
+        expected_wage: consent.expected_wage,
+        min_role: consent.min_role,
+        reason: `${p.name} 拒绝了续约报价（续约意愿 ${consent.score}%）：${consent.reason}。`,
+      };
+    }
+
+    p.wage = finalWage;
+    p.contract_until = season + yrs;
+    p.squad_role = rolePromise;
+    p.morale = Math.min(98, Math.max(78, (p.morale ?? 75) + 6));
+    p.morale_reason = `刚刚签下 ${yrs} 年新约（合同至 ${p.contract_until} 年），军心大振`;
+
+    addInbox(
+      save, curDate, 'transfer',
+      `官宣续约：${p.name} 续约 ${yrs} 年至 ${p.contract_until} 年`,
+      `${myClub.name} 与 ${p.name} 完成续约！新合同签约 ${yrs} 年（至 ${p.contract_until} 年夏窗），新周薪 ${fmtEurLocal(finalWage)}，队内定位「${ROLE_LABELS[rolePromise]}」。`
+    );
+    await persistSave(save);
+    return {
+      accepted: true,
+      contract_years: yrs,
+      contract_until: p.contract_until,
+      wage: finalWage,
+      message: `续约成功！${p.name} 签下 ${yrs} 年新约（合同至 ${p.contract_until} 年，周薪 ${fmtEurLocal(finalWage)}），心态 +6！`,
+    };
   },
 
   async submitLoanBid(saveId: string, playerId: number, loanFee: number, wageShare: number, buyOption: number, rolePromise: RolePromise = 'starter') {
@@ -4600,6 +4846,11 @@ export const localApi = {
     const snapMap = new Map<number, any[]>();
     for (const s of newSnap) snapMap.set(s[0], s);
 
+    const isBeginnerPre = isBeginnerSave(save);
+    const isUnemployedPre = save.meta.is_unemployed === '1';
+    const expiredFreeDepartures: string[] = [];
+    const expiringNextYear: string[] = [];
+
     const existingPids = new Set<number>();
     for (const p of save.players) {
       existingPids.add(p.player_id);
@@ -4647,7 +4898,22 @@ export const localApi = {
           p.transfer_listed = 0;
         }
       }
-      p.contract_until = Math.max(newSeason + 1, p.contract_until);
+      // Contract expiry handling:
+      // Pro Mode: user's non-youth, non-loaned players expire on Bosman free transfer if contract_until <= newSeason,
+      // and players entering their final year (contract_until === newSeason + 1) trigger a summer renewal warning.
+      // Beginner Mode & AI clubs: auto-extend expiring contracts to keep gameplay smooth.
+      if (!isBeginnerPre && !isUnemployedPre && p.club_id === myCid && !p.is_youth && (!p.loan_parent_club_id || p.loan_parent_club_id === 0)) {
+        if (Number(p.contract_until || 0) <= newSeason) {
+          expiredFreeDepartures.push(`${p.name}（${p.pos}，能力 ${p.ovr}）`);
+          p.club_id = 0;
+          p.transfer_listed = 0;
+          p.contract_until = newSeason + 1;
+        } else if (Number(p.contract_until) === newSeason + 1) {
+          expiringNextYear.push(`${p.name}（${p.pos}，能力 ${p.ovr}）`);
+        }
+      } else {
+        p.contract_until = Math.max(newSeason + 1, p.contract_until);
+      }
       p.fitness = 96;
       p.injured_days = 0;
       p.season_apps = 0; p.season_starts = 0; p.season_goals = 0; p.season_assists = 0; p.season_rating_sum = 0; p.season_rating_cnt = 0;
@@ -4773,6 +5039,20 @@ export const localApi = {
         `${oldSeason}/${String(newSeason).slice(-2)} 赛季租借到期汇总`,
         (returnedToMe.length ? `外租锻炼归队：${returnedToMe.join('、')}\n` : '') +
         (departedLoans.length ? `租入期满离队：${departedLoans.join('、')}` : '')
+      );
+    }
+    if (expiredFreeDepartures.length) {
+      addInbox(
+        save, save.meta.current_date, 'transfer',
+        `合同到期自由离队（${expiredFreeDepartures.length} 人）`,
+        `以下球员合同已于 ${newSeason} 年夏窗到期且未完成续约，已按博斯曼法案自由身离队：${expiredFreeDepartures.join('、')}。`
+      );
+    }
+    if (expiringNextYear.length) {
+      addInbox(
+        save, save.meta.current_date, 'transfer',
+        `合同年续约提醒（${expiringNextYear.length} 人明年到期）`,
+        `以下一线队球员的合同将于 ${newSeason + 1} 年夏窗到期，请及时前往「战术与阵容」页面完成续约或提前出售套现：${expiringNextYear.slice(0, 10).join('、')}${expiringNextYear.length > 10 ? ` 等 ${expiringNextYear.length} 人` : ''}。`
       );
     }
     if (newYouthCnt > 0) {
