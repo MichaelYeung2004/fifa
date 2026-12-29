@@ -27,6 +27,7 @@ const ROLE_OPTIONS: { id: 'key' | 'starter' | 'rotation' | 'prospect'; label: st
 export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', onRefreshGlobal, onInspectClub }) => {
   const isPro = gameMode === 'pro';
   const [subTab, setSubTab] = useState<'search' | 'offers' | 'history'>('search');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'mine' | 'world'>('all');
   const [q, setQ] = useState('');
   const [pos, setPos] = useState('');
   const [minOvr, setMinOvr] = useState<string>('');
@@ -756,6 +757,11 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         )}
                         <span>求购</span>
                         <span className="text-green-700">{o.player_name}</span>
+                        {o.offer_tag && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                            {o.offer_tag}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                         {o.pos}（{POS_ZH[o.pos] || o.pos}） · 能力 {o.ovr} / {isPro ? `球探 ${scoutPotentialBadge(o.scout_potential).stars} ${scoutPotentialBadge(o.scout_potential).label}` : `潜力 ${o.potential}`} · 身价 {fmtEur(o.market_value)}
@@ -788,25 +794,95 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
       )}
 
       {subTab === 'history' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <h3 className="text-xs font-bold text-slate-800 mb-3">转会与租借记录</h3>
-          {offersData.history.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">暂无记录</div>
-          ) : (
-            <div className="divide-y divide-slate-100 text-xs">
-              {offersData.history.map((t: any) => (
-                <div key={t.transfer_id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 truncate">
-                      {t.player_name} <span className="text-[10px] font-normal px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 ml-1">{t.transfer_type || '转会'}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 truncate">{t.transfer_date} · {t.from_club_name} → {t.to_club_name}</div>
-                  </div>
-                  <span className="font-bold text-green-700 tabular-nums shrink-0">{fmtEur(t.fee)}</span>
-                </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-slate-800">转会与租借动态</h3>
+            <div className="flex items-center gap-1 text-[11px]">
+              {[
+                { id: 'all', label: '全部交易' },
+                { id: 'mine', label: '本队交易' },
+                { id: 'world', label: '足坛 AI 转会' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setHistoryFilter(f.id as any)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition ${
+                    historyFilter === f.id
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {f.label}
+                </button>
               ))}
             </div>
-          )}
+          </div>
+          {(() => {
+            const myCid = Number(offersData.my_club_id || 0);
+            const list = (offersData.history || []).filter((t: any) => {
+              if (historyFilter === 'mine') return !t.is_ai_deal || t.from_club_id === myCid || t.to_club_id === myCid;
+              if (historyFilter === 'world') return Boolean(t.is_ai_deal);
+              return true;
+            });
+            if (list.length === 0) {
+              return <div className="py-8 text-center text-xs text-slate-400">暂无记录（夏窗/冬窗推进日期后将自动产生全球俱乐部转会动态）</div>;
+            }
+            return (
+              <div className="divide-y divide-slate-100 text-xs">
+                {list.map((t: any) => {
+                  const isMine = !t.is_ai_deal || t.from_club_id === myCid || t.to_club_id === myCid;
+                  const typeTag = t.transfer_type || '转会';
+                  const tagCls =
+                    typeTag.includes('重磅') || typeTag.includes('沙特') || typeTag.includes('中超')
+                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                      : typeTag.includes('新星')
+                      ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                      : isMine
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-100 text-slate-600';
+                  return (
+                    <div key={t.transfer_id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{t.player_name}</span>
+                          {t.player_pos && (
+                            <span className={`px-1 py-0.2 rounded border text-[9px] font-bold ${posBadgeClass(t.player_pos)}`}>
+                              {t.player_pos}
+                            </span>
+                          )}
+                          {t.player_ovr && (
+                            <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                              {t.player_ovr}{t.player_age ? ` · ${t.player_age}岁` : ''}
+                            </span>
+                          )}
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${tagCls}`}>{typeTag}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                          <span className="tabular-nums">{t.transfer_date}</span> ·{' '}
+                          {t.from_club_id > 0 && onInspectClub ? (
+                            <button type="button" onClick={() => onInspectClub(t.from_club_id)} className="hover:text-emerald-700 hover:underline cursor-pointer">
+                              {t.from_club_name}
+                            </button>
+                          ) : (
+                            <span>{t.from_club_name}</span>
+                          )}{' '}
+                          →{' '}
+                          {t.to_club_id > 0 && onInspectClub ? (
+                            <button type="button" onClick={() => onInspectClub(t.to_club_id)} className="font-medium text-slate-600 hover:text-emerald-700 hover:underline cursor-pointer">
+                              {t.to_club_name}
+                            </button>
+                          ) : (
+                            <span className="font-medium text-slate-600">{t.to_club_name}</span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="font-bold text-green-700 tabular-nums shrink-0">{t.fee > 0 ? fmtEur(t.fee) : '免签'}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 

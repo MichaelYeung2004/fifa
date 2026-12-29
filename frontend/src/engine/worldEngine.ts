@@ -59,9 +59,10 @@ const EURO_NON_BIG5_GIANTS = new Set(['294', '720', '336', '1075', '610', '383',
 const KNOWN_WORLD_LEAGUES = new Set(['SA1', 'PO1', 'NL1', 'TR1', 'BE1', 'SC1', 'RU1', 'MLS1', 'BRA1', 'ARG1', 'CSL', 'JAP1']);
 
 const MODERN_CLUB_MIN_SEASON: Record<string, number> = {
-  '69261': 2020, // 迈阿密国际 Inter Miami
-  '51828': 2018, // 洛杉矶FC LAFC
-  '51663': 2017, // 亚特兰大联 Atlanta United
+  '114977': 2025, // 圣地亚哥FC San Diego FC
+  '69261': 2020,  // 迈阿密国际 Inter Miami
+  '51828': 2018,  // 洛杉矶FC LAFC
+  '51663': 2017,  // 亚特兰大联 Atlanta United
 };
 
 const ACTIVE_DIV_FALLBACK: Record<string, string> = {
@@ -1280,6 +1281,35 @@ function buildScoutPotential(save: any, p: any, season: number) {
   return { stars, stars_text: starsText, label, tier, est, uncertainty };
 }
 
+/**
+ * Symmetric potential evaluation used by BOTH AI clubs and the transfer market:
+ * - Pro Mode: strictly uses fog-of-war scout estimate (`buildScoutPotential().est`), never omniscient hidden potential!
+ * - Beginner Mode: uses player's true potential directly.
+ */
+function getTransferEvalPotential(save: any, p: any, season: number): number {
+  if (!isBeginnerSave(save)) {
+    return buildScoutPotential(save, p, season).est;
+  }
+  return Number(p.potential || p.ovr || 70);
+}
+
+/** Smooth realistic wonderkid potential price premium (1.0x .. 1.32x) shared across buyers & sellers. */
+function calcPotentialPremium(save: any, p: any, season: number): number {
+  const age = season - Number(p.birth_year || season - 22);
+  if (age > 22) return 1.0;
+  const evalPot = getTransferEvalPotential(save, p, season);
+  if (age <= 21 && evalPot >= 86) return 1.32;
+  if (age <= 21 && evalPot >= 83) return 1.22;
+  if (age <= 19 && evalPot >= 80) return 1.16;
+  if (age <= 22 && evalPot >= 80 && ((p.season_apps || 0) >= 8 || Number(p.ovr || 0) >= 74)) return 1.12;
+  return 1.0;
+}
+
+// Famous talent-factory / stepping-stone clubs known for scouting & developing high-potential U22 gems
+const TALENT_FACTORY_CLUB_IDS = new Set([
+  '16', '23826', '1237', '162', '294', '720', '336', '610', '383', '1082', '800', '24', '371', '681', '1050',
+]);
+
 function daysBetween(a: string, b: string): number {
   const [ay, am, ad] = a.split('-').map(Number);
   const [by, bm, bd] = b.split('-').map(Number);
@@ -1770,7 +1800,8 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
   const wageRatio = offeredWage / Math.max(1500, p.wage);
   const mv = Math.max(200_000, p.market_value || 1_000_000);
   const feeRatio = fee > 0 ? fee / mv : 1.0;
-  const isGenerational = (p.ovr >= 88 && age <= 27) || (age <= 23 && p.potential >= 89);
+  const evalPot = getTransferEvalPotential(save, p, season);
+  const isGenerational = (p.ovr >= 88 && age <= 27) || (age <= 23 && evalPot >= 88);
   const role: RolePromise = (p.squad_role as RolePromise) || 'rotation';
 
   let score = 56;
@@ -4751,33 +4782,73 @@ function applyWeeklyTraining(save: any, curDate: string) {
 }
 
 function maybeGenerateAiOffer(save: any, curDate: string) {
-  const m = Number(curDate.slice(5, 7));
-  if (![7, 8, 1].includes(m) || Math.random() > 0.24) return;
+  const tw = getTransferWindowStatus(curDate);
+  if (!tw.is_open || Math.random() > 0.26) return;
   const myCid = Number(save.meta.player_club_id);
   const season = Number(save.meta.current_season);
   const myClub = save.clubs[String(myCid)];
   const pending = save.transfer_offers.filter((o: any) => o.status === 'PENDING');
   if (pending.length >= 3) return;
-  const cands = save.players
-    .filter((p: any) => p.club_id === myCid && !p.retired && !p.is_youth && (!p.loan_parent_club_id || p.loan_parent_club_id === 0))
+  const alreadyBidIds = new Set(pending.map((o: any) => o.player_id));
+
+  // Senior targets (transfer-listed or top-OVR regulars)
+  const seniorCands = save.players
+    .filter(
+      (p: any) =>
+        p.club_id === myCid &&
+        !p.retired &&
+        !p.is_youth &&
+        !alreadyBidIds.has(p.player_id) &&
+        (!p.loan_parent_club_id || p.loan_parent_club_id === 0)
+    )
     .sort((a: any, b: any) => (b.transfer_listed - a.transfer_listed) || (b.ovr - a.ovr))
     .slice(0, 6);
-  if (!cands.length) return;
-  const target = cands[Math.floor(Math.random() * Math.min(4, cands.length))];
+
+  // Wonderkid targets (high scouted potential U21/U19 prospects — even in U19 academy!)
+  const wonderkidCands = save.players
+    .filter((p: any) => {
+      if (p.club_id !== myCid || p.retired || alreadyBidIds.has(p.player_id)) return false;
+      if (p.loan_parent_club_id && p.loan_parent_club_id > 0) return false;
+      const a = season - Number(p.birth_year || season - 20);
+      if (a > 21) return false;
+      const ep = getTransferEvalPotential(save, p, season);
+      return ep >= 81 && (Number(p.ovr || 0) >= 65 || ep >= 85);
+    })
+    .sort((a: any, b: any) => getTransferEvalPotential(save, b, season) - getTransferEvalPotential(save, a, season) || b.ovr - a.ovr)
+    .slice(0, 4);
+
+  const pickWonderkid = wonderkidCands.length > 0 && (seniorCands.length === 0 || Math.random() < 0.34);
+  const pool = pickWonderkid ? wonderkidCands : seniorCands;
+  if (!pool.length) return;
+  const target = pool[Math.floor(Math.random() * Math.min(4, pool.length))];
   const age = season - target.birth_year;
+  const evalPot = getTransferEvalPotential(save, target, season);
+  const potPrem = calcPotentialPremium(save, target, season);
+  const isWonderkidBid = age <= 21 && evalPot >= 81;
 
   // Global buyer pool: Big 5 + Saudi (2023+) + CSL (2014-2019) + MLS + Portugal/Netherlands/Turkey/Brazil/Argentina
   const allowedLeagues = new Set([...BIG5_CODES, 'PO1', 'NL1', 'TR1', 'MLS1', 'BRA1', 'ARG1', 'SC1', 'BE1']);
   if (season >= 2023) allowedLeagues.add('SA1');
   if (season >= 2014 && season <= 2019) allowedLeagues.add('CSL');
 
+  const estVal = Math.max(200_000, Math.round(target.market_value * potPrem));
   const buyers = (Object.values(save.clubs) as any[]).filter(
-    (c) => c.club_id !== myCid && allowedLeagues.has(c.league_code) && c.transfer_budget >= target.market_value * 0.72
+    (c) =>
+      c.club_id !== myCid &&
+      allowedLeagues.has(c.league_code) &&
+      !MANAGER_RIVAL_PAIRS.has(`${myCid}:${c.club_id}`) &&
+      c.transfer_budget >= estVal * 0.72
   );
   if (!buyers.length) return;
-  // Slightly boost Saudi (2023+) or CSL (2014-19) probability for famous/26+ players
+
   let buyer = buyers[Math.floor(Math.random() * buyers.length)];
-  if (season >= 2023 && target.ovr >= 78 && age >= 25 && Math.random() < 0.25) {
+  if (isWonderkidBid) {
+    // Talent factories (Dortmund, Brighton, Benfica, Ajax, Monaco, RB Leipzig...) & top giants aggressively scout U21 gems!
+    const youthHunters = buyers.filter(
+      (b) => TALENT_FACTORY_CLUB_IDS.has(String(b.club_id)) || (BIG5_CODES.includes(b.league_code) && b.reputation >= 82)
+    );
+    if (youthHunters.length) buyer = youthHunters[Math.floor(Math.random() * youthHunters.length)];
+  } else if (season >= 2023 && target.ovr >= 78 && age >= 25 && Math.random() < 0.25) {
     const saList = buyers.filter((b) => b.league_code === 'SA1');
     if (saList.length) buyer = saList[Math.floor(Math.random() * saList.length)];
   } else if (season >= 2014 && season <= 2019 && target.ovr >= 76 && Math.random() < 0.2) {
@@ -4785,15 +4856,27 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
     if (cslList.length) buyer = cslList[Math.floor(Math.random() * cslList.length)];
   }
 
-  let feeMult = 0.94 + Math.random() * 0.30;
+  let feeMult = 0.96 + Math.random() * 0.28;
   let wageMult = 1.15;
-  if (buyer.league_code === 'SA1' && season >= 2023) { feeMult = 1.25 + Math.random() * 0.35; wageMult = 2.8; }
-  else if (buyer.league_code === 'CSL' && season >= 2014 && season <= 2019) { feeMult = 1.18 + Math.random() * 0.28; wageMult = 2.3; }
-  else if (buyer.league_code === 'GB1') { feeMult = 1.02 + Math.random() * 0.24; wageMult = 1.25; }
+  if (isWonderkidBid) {
+    feeMult = 1.05 + Math.random() * 0.25;
+    wageMult = target.is_youth ? 2.4 : 1.35;
+  } else if (buyer.league_code === 'SA1' && season >= 2023) {
+    feeMult = 1.25 + Math.random() * 0.35;
+    wageMult = 2.8;
+  } else if (buyer.league_code === 'CSL' && season >= 2014 && season <= 2019) {
+    feeMult = 1.18 + Math.random() * 0.28;
+    wageMult = 2.3;
+  } else if (buyer.league_code === 'GB1') {
+    feeMult = 1.02 + Math.random() * 0.24;
+    wageMult = 1.25;
+  }
 
-  const fee = Math.min(Math.round(buyer.transfer_budget * 0.92), Math.round(target.market_value * feeMult));
-  if (fee < 500_000) return;
-  const offeredWage = Math.round(target.wage * wageMult);
+  const rawBid = Math.round((estVal * feeMult) / 50_000) * 50_000;
+  const fee = Math.min(Math.round(buyer.transfer_budget * 0.90), rawBid);
+  const minFloor = isWonderkidBid ? 250_000 : 500_000;
+  if (fee < minFloor) return;
+  const offeredWage = Math.max(2500, Math.round((target.wage * wageMult) / 500) * 500);
   const consent = evaluateOutgoingConsent(save, target, myClub, buyer, offeredWage, fee);
 
   save.next_offer_id = (save.next_offer_id || 0) + 1;
@@ -4811,13 +4894,415 @@ function maybeGenerateAiOffer(save: any, curDate: string) {
     willingness_pct: consent.willingness_pct,
     willingness_label: consent.willingness_label,
     player_stance: consent.player_stance,
+    offer_tag: isWonderkidBid ? '新星潜力挖角' : buyer.league_code === 'SA1' && season >= 2023 ? '沙特金元报价' : '',
     status: 'PENDING',
   });
   addInbox(
     save, curDate, 'transfer',
-    `转会报价：${buyer.name} 报价求购 ${target.name}`,
-    `${buyer.name} 提交了 ${fmtEurLocal(fee)} 报价（开出周薪 ${fmtEurLocal(offeredWage)}）求购 ${target.name}。球员态度：${consent.willingness_label}（${consent.player_stance}）。`
+    isWonderkidBid
+      ? `新星挖角：${buyer.name} 重金求购潜力小将 ${target.name}`
+      : `转会报价：${buyer.name} 报价求购 ${target.name}`,
+    `${buyer.name} 看中 ${target.name}（${age}岁，能力 ${target.ovr}${isWonderkidBid ? '，极具成长潜力' : ''}），提交了 ${fmtEurLocal(fee)} 报价（开出周薪 ${fmtEurLocal(offeredWage)}）。球员态度：${consent.willingness_label}（${consent.player_stance}）。`
   );
+}
+
+const POS_GROUP_MAP: Record<string, string> = {
+  GK: 'GK',
+  CB: 'CB',
+  LB: 'FB',
+  RB: 'FB',
+  DM: 'MID',
+  CM: 'MID',
+  AM: 'MID',
+  LW: 'WING',
+  RW: 'WING',
+  ST: 'ST',
+};
+
+const POS_GROUP_MIN_DEPTH: Record<string, number> = {
+  GK: 2,
+  CB: 3,
+  FB: 3,
+  MID: 4,
+  WING: 3,
+  ST: 2,
+};
+
+/**
+ * Realistic Global AI-to-AI Transfer Market Engine.
+ * Runs weekly during open transfer windows (July–Aug Summer, Jan Winter).
+ * - Evaluates each buyer's positional needs, budget, club archetype (Super Giant / Talent Factory / Saudi / CSL / MLS / Mid-table)
+ * - Uses symmetric fog-of-war scouted potential (`getTransferEvalPotential`) + potential premiums
+ * - Protects every AI seller's roster depth (>= 18 senior players, >= 2 GKs, >= 2 at sold position), bans direct bitter-rival deals,
+ *   prevents double-transfers in the same season, enforces personal-terms consent & financial conservation, and announces blockbusters!
+ */
+function runAiTransferMarketCycle(save: any, curDate: string) {
+  const tw = getTransferWindowStatus(curDate);
+  if (!tw.is_open) return;
+
+  const season = Number(save.meta.current_season);
+  const myCid = Number(save.meta.player_club_id);
+  const month = Number(curDate.slice(5, 7));
+  const day = Number(curDate.slice(8, 10));
+  const isSummer = month === 7 || month === 8;
+  const isDeadlineWeek = (month === 8 && day >= 22) || (month === 1 && day >= 23);
+
+  // Target realistic weekly transfer volume (~36-46/summer, ~10-14/winter globally)
+  const targetDeals = isSummer
+    ? (isDeadlineWeek ? 6 : 4) + (Math.random() < 0.45 ? 1 : 0)
+    : (isDeadlineWeek ? 4 : 2) + (Math.random() < 0.4 ? 1 : 0);
+
+  const eraM = Math.min(1.08, 0.42 + Math.max(0, season - 2010) * 0.045);
+  const blockbusterFee = Math.round(35_000_000 * eraM);
+
+  const activeBuyLeagues = new Set<string>([
+    ...BIG5_CODES,
+    ...Object.values(SECOND_TIER_MAP),
+    'PO1', 'NL1', 'TR1', 'BE1', 'MLS1', 'BRA1', 'ARG1',
+  ]);
+  if (season >= 2023) activeBuyLeagues.add('SA1');
+  if (season >= 2014 && season <= 2019) activeBuyLeagues.add('CSL');
+
+  // Index active players by club & pre-partition into Star / Wonderkid / General pools for fast, realistic scouting!
+  const seniorByClub = new Map<number, any[]>();
+  const clubPosCnt = new Map<number, Record<string, number>>();
+  const transferPool: any[] = [];
+  const starPool: any[] = [];
+  const wonderkidPool: any[] = [];
+
+  for (const p of save.players) {
+    if (p.retired) continue;
+    const cid = Number(p.club_id || 0);
+    if (cid > 0 && !p.is_youth) {
+      let arr = seniorByClub.get(cid);
+      if (!arr) { arr = []; seniorByClub.set(cid, arr); }
+      arr.push(p);
+      let pc = clubPosCnt.get(cid);
+      if (!pc) { pc = {}; clubPosCnt.set(cid, pc); }
+      const grp = POS_GROUP_MAP[p.pos] || 'MID';
+      pc[grp] = (pc[grp] || 0) + 1;
+    }
+    // Candidate pool for AI-to-AI moves: exclude user club, loaned players, already transferred this season, retiring elders
+    if (cid === myCid) continue;
+    if (p.loan_parent_club_id && p.loan_parent_club_id > 0) continue;
+    if (Number(p.last_transfer_season || 0) === season) continue;
+    const age = season - Number(p.birth_year || season - 24);
+    if (age < 17 || age > 35) continue;
+    const ovr = Number(p.ovr || 0);
+    if (ovr < 62) continue;
+    transferPool.push(p);
+    if (ovr >= 78) starPool.push(p);
+    if (age <= 22 && ovr >= 64) wonderkidPool.push(p);
+  }
+  if (!transferPool.length) return;
+
+  // Sort each club's senior squad by OVR descending for quick starter/core-star checks
+  for (const arr of seniorByClub.values()) {
+    arr.sort((a, b) => b.ovr - a.ovr);
+  }
+
+  // Pick candidate AI buyers weighted by budget, league prominence, and squad need
+  const buyerCands = (Object.values(save.clubs) as any[]).filter((c) => {
+    const cid = Number(c?.club_id || 0);
+    if (!c || cid <= 0 || cid === myCid) return false;
+    if (!activeBuyLeagues.has(c.league_code)) return false;
+    const minYr = MODERN_CLUB_MIN_SEASON[String(cid)];
+    if (minYr && season < minYr) return false;
+    const sqLen = seniorByClub.get(cid)?.length || 0;
+    if (sqLen >= 32) return false;
+    return Number(c.transfer_budget || 0) >= 2_000_000 && Number(c.balance || 0) >= 3_500_000;
+  });
+  if (!buyerCands.length) return;
+
+  const buyerWeights = buyerCands.map((c) => {
+    let w = BIG5_CODES.includes(c.league_code) ? 4.5 : Object.values(SECOND_TIER_MAP).includes(c.league_code) ? 1.5 : 1.2;
+    if (c.league_code === 'GB1') w *= 1.35;
+    if (c.league_code === 'SA1' && season >= 2023) w = SAUDI_CLUBS[String(c.club_id)]?.big4 ? 6.5 : 2.8;
+    if (c.league_code === 'CSL' && season >= 2014 && season <= 2019) w = 3.2;
+    if (TALENT_FACTORY_CLUB_IDS.has(String(c.club_id))) w *= 1.4;
+    if ((c.reputation || 70) >= 85) w *= 1.35;
+    if ((c.transfer_budget || 0) >= 50_000_000 * eraM) w *= 1.3;
+    return w;
+  });
+
+  const findWeakestGroup = (cid: number): string => {
+    const sq = seniorByClub.get(cid) || [];
+    const xiAvg = sq.length >= 11 ? sq.slice(0, 11).reduce((s, p) => s + p.ovr, 0) / 11 : 72;
+    const groups = ['GK', 'CB', 'FB', 'MID', 'WING', 'ST'];
+    let bestGrp = 'ST';
+    let highestNeed = -999;
+    for (const grp of groups) {
+      const members = sq.filter((p) => (POS_GROUP_MAP[p.pos] || 'MID') === grp);
+      const topOvr = members[0]?.ovr ?? (xiAvg - 10);
+      const topAge = members[0] ? season - members[0].birth_year : 30;
+      const minNeed = POS_GROUP_MIN_DEPTH[grp] || 2;
+      const depthShort = Math.max(0, minNeed - members.length) * 6;
+      const qualityGap = xiAvg - topOvr;
+      const ageNeed = topAge >= 32 ? (topAge - 31) * 2.2 : 0;
+      const score = qualityGap + depthShort + ageNeed + Math.random() * 4.5;
+      if (score > highestNeed) {
+        highestNeed = score;
+        bestGrp = grp;
+      }
+    }
+    return bestGrp;
+  };
+
+  let dealsDone = 0;
+  let newsCount = 0;
+  const usedBuyers = new Set<number>();
+  const movedPlayerIds = new Set<number>();
+  const maxAttempts = targetDeals * 5;
+
+  for (let attempt = 0; attempt < maxAttempts && dealsDone < targetDeals; attempt++) {
+    const buyer = pickByWeight(buyerCands, buyerWeights);
+    if (!buyer || usedBuyers.has(buyer.club_id)) continue;
+
+    const bId = buyer.club_id;
+    const bRep = Number(buyer.reputation || 72);
+    const bLg = buyer.league_code;
+    const maxSpend = Math.min(
+      Math.round((buyer.transfer_budget || 0) * 0.72),
+      Math.max(0, Math.round((buyer.balance || 0) - 2_000_000))
+    );
+    if (maxSpend < 1_200_000) continue;
+
+    const isTalentFactory = TALENT_FACTORY_CLUB_IDS.has(String(bId));
+    const isSaudi = bLg === 'SA1' && season >= 2023;
+    const isCsl = bLg === 'CSL' && season >= 2014 && season <= 2019;
+    const isMls = bLg === 'MLS1';
+    const isGiant = BIG5_CODES.includes(bLg) && bRep >= 84;
+
+    const modeRoll = Math.random();
+    const archetype: 'wonderkid' | 'saudi_csl' | 'mls_vet' | 'upgrade' =
+      isSaudi || isCsl
+        ? 'saudi_csl'
+        : isMls
+        ? 'mls_vet'
+        : (isTalentFactory && modeRoll < 0.72) || (isGiant && modeRoll < 0.34)
+        ? 'wonderkid'
+        : 'upgrade';
+
+    const needGrp = findWeakestGroup(bId);
+    const bSquad = seniorByClub.get(bId) || [];
+    const bXiAvg = bSquad.length >= 11 ? bSquad.slice(0, 11).reduce((s, p) => s + p.ovr, 0) / 11 : Math.max(66, bRep - 4);
+
+    // Pick targeted scouting pool so Super Giants & Saudi actually scout global stars, Talent Factories scout U22 wonderkids!
+    const sourcePool =
+      archetype === 'wonderkid' && wonderkidPool.length > 0
+        ? wonderkidPool
+        : (archetype === 'saudi_csl' || (isGiant && archetype === 'upgrade')) && starPool.length > 0
+        ? starPool
+        : BIG5_CODES.includes(bLg) && starPool.length > 0 && Math.random() < 0.55
+        ? starPool
+        : transferPool;
+
+    const matches: any[] = [];
+    const startIdx = Math.floor(Math.random() * sourcePool.length);
+    const scanLen = Math.min(sourcePool.length, 650);
+
+    for (let k = 0; k < scanLen && matches.length < 24; k++) {
+      const p = sourcePool[(startIdx + k) % sourcePool.length];
+      if (movedPlayerIds.has(p.player_id)) continue;
+      const sId = Number(p.club_id || 0);
+      if (sId === bId || sId === myCid) continue;
+
+      const isFree = sId === 0;
+      const seller = isFree ? null : save.clubs[String(sId)];
+      if (!isFree) {
+        if (!seller) continue;
+        if (MANAGER_RIVAL_PAIRS.has(`${sId}:${bId}`)) continue;
+        // Seller squad depth protection (never strip a club below 18 senior players or < 2 at position!)
+        const sSq = seniorByClub.get(sId);
+        if (!p.is_youth) {
+          if (!sSq || sSq.length <= 18) continue;
+          const grp = POS_GROUP_MAP[p.pos] || 'MID';
+          const cntAtPos = clubPosCnt.get(sId)?.[grp] || 0;
+          if (cntAtPos <= (grp === 'GK' ? 2 : 1)) continue;
+        }
+      }
+
+      const age = season - Number(p.birth_year || season - 24);
+      const ovr = Number(p.ovr || 65);
+      const grp = POS_GROUP_MAP[p.pos] || 'MID';
+      const mv = Math.max(150_000, Number(p.market_value || 500_000));
+
+      if (archetype === 'wonderkid') {
+        if (age > 22) continue;
+        if (ovr < Math.max(63, bXiAvg - 14) || ovr > bXiAvg + 4) continue;
+        const evalPot = getTransferEvalPotential(save, p, season);
+        if (evalPot < Math.max(77, bRep - 3)) continue;
+        if (seller && seller.reputation > bRep + 2) continue;
+      } else if (archetype === 'saudi_csl') {
+        if (isSaudi && (ovr < 77 || age < 23 || age > 34)) continue;
+        if (isCsl && (ovr < 74 || age < 23 || age > 34)) continue;
+      } else if (archetype === 'mls_vet') {
+        if (age < 28 || ovr < 72 || ovr > 86) continue;
+      } else {
+        // Positional upgrade / free-agent signing
+        if (grp !== needGrp && Math.random() < 0.72) continue;
+        if (ovr < Math.max(65, bXiAvg - 3) || ovr > bXiAvg + 7) continue;
+        if (age > 32 && !isFree) continue;
+        if (seller && seller.reputation > bRep + 5 && (p.contract_until - season) > 1) continue;
+      }
+
+      const potPrem = calcPotentialPremium(save, p, season);
+      const remYrs = Math.max(1, Number(p.contract_until || season + 2) - season);
+      const cMult = isFree ? 0 : remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.06;
+      const eraPrem = isSaudi ? 1.35 : isCsl ? 1.24 : bLg === 'GB1' ? 1.12 : 1.0;
+      const estFee = isFree ? 0 : Math.round((mv * potPrem * cMult * eraPrem) / 50_000) * 50_000;
+      if (estFee > maxSpend) continue;
+      if (!isFree && estFee < 300_000) continue;
+
+      // Protect top clubs' #1-#3 untouchable superstars unless mega-fee / expiring / peer giant / Saudi veteran
+      if (seller && seller.reputation >= 84 && !p.is_youth) {
+        const sSq = seniorByClub.get(sId) || [];
+        const rankInClub = sSq.findIndex((x) => x.player_id === p.player_id);
+        if (rankInClub >= 0 && rankInClub < 3) {
+          const allowCoreExit =
+            remYrs <= 1 ||
+            (bRep >= seller.reputation - 2 && estFee >= mv * 1.18 && Math.random() < 0.35) ||
+            ((isSaudi || isCsl) && age >= 29 && estFee >= mv * 1.25);
+          if (!allowCoreExit) continue;
+        }
+      }
+
+      matches.push({ p, seller, isFree, estFee, age, potPrem });
+    }
+
+    if (!matches.length) continue;
+
+    // Score candidates by fit (need match + scouted potential upside + value)
+    matches.sort((a, b) => {
+      const scoreOf = (x: any) => {
+        const ep = getTransferEvalPotential(save, x.p, season);
+        const grpMatch = (POS_GROUP_MAP[x.p.pos] || 'MID') === needGrp ? 8 : 0;
+        const potBonus = archetype === 'wonderkid' ? (ep - x.p.ovr) * 1.4 + ep * 0.6 : Math.max(0, ep - x.p.ovr) * 0.45;
+        const freeBonus = x.isFree ? 6 : 0;
+        return x.p.ovr + grpMatch + potBonus + freeBonus + Math.random() * 5;
+      };
+      return scoreOf(b) - scoreOf(a);
+    });
+
+    // Try top 3 candidates until one passes personal-terms consent
+    for (const cand of matches.slice(0, 3)) {
+      const { p, seller, isFree, estFee, age } = cand;
+      const wageMult = isSaudi ? 2.9 : isCsl ? 2.3 : isMls ? 1.35 : p.is_youth ? 2.2 : 1.18;
+      const offeredWage = Math.max(2500, Math.min(450_000, Math.round((Number(p.wage || 5000) * wageMult) / 500) * 500));
+
+      if (seller) {
+        const consent = evaluateOutgoingConsent(save, p, seller, buyer, offeredWage, estFee);
+        if (consent.willingness_pct < 42) continue;
+        if (consent.willingness_pct < 66 && Math.random() * 100 >= consent.willingness_pct) continue;
+      }
+
+      // Execute AI-to-AI Transfer!
+      const fee = isFree ? 0 : Math.min(maxSpend, Math.max(100_000, estFee));
+      const oldCid = Number(p.club_id || 0);
+      const oldGrp = POS_GROUP_MAP[p.pos] || 'MID';
+      const wasYouth = Boolean(p.is_youth);
+
+      if (fee > 0) {
+        buyer.transfer_budget = Math.max(0, (buyer.transfer_budget || 0) - fee);
+        buyer.balance = Math.max(0, (buyer.balance || 0) - fee);
+        buyer.season_transfer_spend = (buyer.season_transfer_spend || 0) + fee;
+        if (seller) {
+          seller.transfer_budget = (seller.transfer_budget || 0) + Math.round(fee * 0.80);
+          seller.balance = (seller.balance || 0) + fee;
+          seller.season_transfer_income = (seller.season_transfer_income || 0) + fee;
+        }
+      }
+
+      // Update local indices so subsequent deals in this same tick respect updated depth!
+      if (oldCid > 0 && !wasYouth) {
+        const sArr = seniorByClub.get(oldCid);
+        if (sArr) {
+          const idx = sArr.findIndex((x) => x.player_id === p.player_id);
+          if (idx >= 0) sArr.splice(idx, 1);
+        }
+        const spc = clubPosCnt.get(oldCid);
+        if (spc && spc[oldGrp]) spc[oldGrp] = Math.max(0, spc[oldGrp] - 1);
+      }
+
+      const yrs = age >= 32 ? 2 : age >= 29 ? 3 : 4;
+      p.club_id = bId;
+      p.is_youth = 0;
+      p.wage = offeredWage;
+      p.contract_until = season + yrs;
+      p.transfer_listed = 0;
+      p.missed_matches = 0;
+      p.last_transfer_season = season;
+      p.morale = 80;
+
+      if (!seniorByClub.has(bId)) seniorByClub.set(bId, []);
+      seniorByClub.get(bId)!.push(p);
+      if (!clubPosCnt.has(bId)) clubPosCnt.set(bId, {});
+      clubPosCnt.get(bId)![oldGrp] = (clubPosCnt.get(bId)![oldGrp] || 0) + 1;
+
+      ensureClubLineup(save, bId);
+      if (seller) ensureClubLineup(save, seller.club_id);
+
+      const transferType = isFree
+        ? '自由免签'
+        : isSaudi
+        ? '沙特豪购'
+        : isCsl
+        ? '中超豪购'
+        : archetype === 'wonderkid'
+        ? '新星挖角'
+        : fee >= blockbusterFee
+        ? '重磅转会'
+        : '转会';
+
+      save.next_transfer_id = (save.next_transfer_id || 0) + 1;
+      save.transfers.unshift({
+        transfer_id: save.next_transfer_id,
+        season,
+        transfer_date: curDate,
+        player_id: p.player_id,
+        player_name: p.name,
+        player_pos: p.pos,
+        player_ovr: p.ovr,
+        player_age: age,
+        from_club_id: oldCid,
+        from_club_name: seller?.name || '自由球员',
+        to_club_id: bId,
+        to_club_name: buyer.name,
+        fee,
+        transfer_type: transferType,
+        is_ai_deal: true,
+      });
+      if (save.transfers.length > 180) save.transfers.length = 180;
+
+      // Broadcast major global headlines to user's inbox (capped at 2 per week so inbox stays clean!)
+      const evalPot = getTransferEvalPotential(save, p, season);
+      const isHeadline =
+        fee >= blockbusterFee ||
+        p.ovr >= 85 ||
+        (archetype === 'wonderkid' && evalPot >= 86 && fee >= Math.round(16_000_000 * eraM)) ||
+        (isSaudi && p.ovr >= 82 && fee >= Math.round(25_000_000 * eraM));
+      if (isHeadline && newsCount < 2) {
+        newsCount++;
+        const headlinePrefix = isSaudi
+          ? '沙特豪购官宣'
+          : archetype === 'wonderkid'
+          ? '超级新星转会'
+          : isFree
+          ? '重磅免签官宣'
+          : '足坛重磅官宣';
+        addInbox(
+          save, curDate, 'transfer',
+          `${headlinePrefix}：${buyer.name} ${isFree ? '免签' : `${fmtEurLocal(fee)} 签下`} ${p.name}`,
+          `${buyer.name} 正式从 ${seller?.name || '自由市场'} 引进 ${p.name}（${age}岁，${POS_ZH_ENGINE[p.pos] || p.pos}，能力 ${p.ovr}），双方签约 ${yrs} 年${isFree ? '' : `，转会费 ${fmtEurLocal(fee)}`}。`
+        );
+      }
+
+      movedPlayerIds.add(p.player_id);
+      usedBuyers.add(bId);
+      dealsDone++;
+      break;
+    }
+  }
 }
 
 // -------------------- Board Confidence, Ultimatum, Sacking & Manager Job Market --------------------
@@ -6207,8 +6692,12 @@ export const localApi = {
       });
     }
 
-    // Ensure every active Tier-2 club has at least 18 players (fills rare historical Transfermarkt gaps like 2020 Monza/Pordenone)
+    // Ensure every active Big-5 & Tier-2 club has at least 18 players (fills rare historical Transfermarkt gaps like 2024 Atalanta/Monza)
     const tmpSaveForSquads = { clubs, players };
+    for (const topLg of BIG5_CODES) {
+      const topClubs = (Object.values(clubs) as any[]).filter((c) => c.league_code === topLg).map((c) => c.club_id);
+      for (const tcid of topClubs) ensurePromotedClubSquad(tmpSaveForSquads, tcid, season);
+    }
     for (const sec of Object.values(SECOND_TIER_MAP)) {
       const secClubs = (Object.values(clubs) as any[]).filter((c) => c.league_code === sec).map((c) => c.club_id);
       for (const scid of secClubs) ensurePromotedClubSquad(tmpSaveForSquads, scid, season);
@@ -6708,8 +7197,7 @@ export const localApi = {
         askingCache.set(p.player_id, 0);
         return 0;
       }
-      const scoutPot = getScout(p);
-      const potPrem = age <= 21 && (isProMode ? scoutPot.est >= 84 : p.potential >= 85) ? 1.25 : 1.0;
+      const potPrem = calcPotentialPremium(save, p, season);
       const remYrs = Math.max(1, p.contract_until - season);
       const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
       const ask = Math.max(100_000, Math.round(p.market_value * potPrem * cMult * 1.12));
@@ -6779,7 +7267,7 @@ export const localApi = {
       const cl = save.clubs[String(p.club_id)];
       const age = season - p.birth_year;
       const scoutPot = getScout(p);
-      const potPrem = age <= 21 && (isProMode ? scoutPot.est >= 84 : p.potential >= 85) ? 1.25 : 1.0;
+      const potPrem = calcPotentialPremium(save, p, season);
       const askPrice = getAsking(p, age);
       const defRole: RolePromise = p.ovr >= 84 ? 'key' : p.ovr >= 76 ? 'starter' : age <= 20 ? 'prospect' : 'rotation';
       const defYears = age >= 34 ? 2 : age >= 30 ? 3 : 4;
@@ -6854,10 +7342,9 @@ export const localApi = {
     const seller = p.club_id > 0 ? save.clubs[String(p.club_id)] : null;
     const sellerName = seller?.name || '自由球员';
 
-    // Step 1: Selling club fee negotiation
+    // Step 1: Selling club fee negotiation (uses symmetric fog-of-war potential in Pro Mode!)
     if (seller) {
-      const age = season - p.birth_year;
-      const potPrem = age <= 21 && p.potential >= 85 ? 1.25 : 1.0;
+      const potPrem = calcPotentialPremium(save, p, season);
       const remYrs = Math.max(1, p.contract_until - season);
       const cMult = remYrs <= 1 ? 0.72 : 1 + (remYrs - 2) * 0.08;
       const sameLg = seller.league_code === myClub.league_code ? 1.12 : 1.0;
@@ -6895,6 +7382,7 @@ export const localApi = {
     p.contract_until = season + yrs;
     p.transfer_listed = 0;
     p.missed_matches = 0;
+    p.last_transfer_season = season;
     p.squad_role = rolePromise;
     p.last_role_change_month = String(curDate || '').slice(0, 7);
     p.morale = Math.min(96, Math.max(80, Math.round(74 + consent.score * 0.2)));
@@ -7422,7 +7910,7 @@ export const localApi = {
           scout_potential: p ? buildScoutPotential(save, p, season) : null,
         };
       });
-    return { offers, history: save.transfers.slice(0, 25), transfer_window: getTransferWindowStatus(save.meta.current_date) };
+    return { offers, history: save.transfers.slice(0, 60), my_club_id: Number(save.meta.player_club_id), transfer_window: getTransferWindowStatus(save.meta.current_date) };
   },
 
   async respondOffer(saveId: string, offerId: number, action: 'accept' | 'reject') {
@@ -7497,7 +7985,9 @@ export const localApi = {
     if (Number(p.loan_parent_club_id || 0) > 0 && Number(p.loan_parent_club_id) !== cid) throw new Error('租入球员所有权归原俱乐部，无法出售');
 
     const age = season - p.birth_year;
-    const mv = Math.max(200_000, p.market_value);
+    const evalPot = getTransferEvalPotential(save, p, season);
+    const potPrem = calcPotentialPremium(save, p, season);
+    const mv = Math.max(200_000, Math.round(p.market_value * potPrem));
     const allClubs = (Object.values(save.clubs) as any[]).filter((c) => {
       if (c.club_id === cid || c.club_id <= 0) return false;
       const minYr = MODERN_CLUB_MIN_SEASON[String(c.club_id)];
@@ -7528,6 +8018,22 @@ export const localApi = {
         ...consent,
       });
     };
+
+    // 0. Talent-Factory / Giant Youth Scout bid for high-potential U22/U19 prospects!
+    if (age <= 22 && evalPot >= 80) {
+      const scoutHunters = shuffle(
+        allClubs.filter(
+          (c) =>
+            (TALENT_FACTORY_CLUB_IDS.has(String(c.club_id)) || (BIG5_CODES.includes(c.league_code) && c.reputation >= 83)) &&
+            c.transfer_budget >= mv * 0.72
+        )
+      );
+      if (scoutHunters.length) {
+        const hb = scoutHunters[0];
+        const isFactory = TALENT_FACTORY_CLUB_IDS.has(String(hb.club_id));
+        pushOffer(hb, evalPot >= 85 ? 1.18 : 1.08, p.is_youth ? 2.2 : 1.28, isFactory ? '球探潜力挖角' : '豪门新星求购');
+      }
+    }
 
     // 1. Saudi Pro League high-money bid (2023+ boom for stars/known players; PIF Big-4 lead €35M+ mega-deals!)
     if (season >= 2023 && (p.ovr >= 75 || age >= 25)) {
@@ -7667,6 +8173,7 @@ export const localApi = {
     p.loan_until_season = 0;
     p.transfer_listed = 0;
     p.missed_matches = 0;
+    p.last_transfer_season = season;
     if (offer.offered_wage) p.wage = offer.offered_wage;
     p.morale = Math.min(92, Math.max(72, Math.round(68 + consent.willingness_pct * 0.24)));
 
@@ -7968,6 +8475,7 @@ export const localApi = {
           maybeGenerateAiOffer(save, curDate);
           maybeGeneratePoachingOffer(save, curDate, false);
         }
+        runAiTransferMarketCycle(save, curDate);
         maybeGenerateAiManagerNews(save, curDate);
       }
 

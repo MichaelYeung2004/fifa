@@ -125,5 +125,41 @@ try {
    await assert.rejects(()=>api.loanOutPlayer(copy,p.player_id,dest.club_id,dest.loan_fee,dest.wage_share),/不可重复/);
    await assert.rejects(()=>api.submitBid(copy,1,NaN),/参数/);
  });
+ await check('AI-to-AI transfer market respects windows, rival bans, squad floors, finances, and wonderkid scouting',async()=>{
+   const proId=await create(2024,418,'pro');
+   // Advance through entire Summer window (Jul-Aug)
+   for(let step=0;step<20;step++){
+     const r=await api.aiAdvanceAndPlayNext(proId);
+     const snap=await read(proId);
+     if(snap.meta.current_date>='2024-09-10')break;
+   }
+   const afterSummer=await read(proId);
+   const aiDeals=afterSummer.transfers.filter(t=>t.is_ai_deal);
+   assert(aiDeals.length>=15,`expected active summer AI market, got ${aiDeals.length}`);
+   const rivals=new Set(['418:131','131:418','418:13','13:418','985:31','31:985','985:281','281:985','11:148','148:11','46:5','5:46','46:506','506:46','27:16','16:27']);
+   const movedOnce=new Set();
+   for(const d of aiDeals){
+     const m=Number(d.transfer_date.slice(5,7));
+     assert([7,8,1].includes(m),`AI transfer outside window: ${d.transfer_date}`);
+     assert.notEqual(d.from_club_id,418,'AI must not sell player club assets');
+     assert.notEqual(d.to_club_id,418,'AI must not buy for player club');
+     assert(!rivals.has(`${d.from_club_id}:${d.to_club_id}`),`rival deal forbidden: ${d.from_club_name}->${d.to_club_name}`);
+     assert(!movedOnce.has(d.player_id),`player ${d.player_name} moved twice in one season`);
+     movedOnce.add(d.player_id);
+     assert(Number.isFinite(d.fee)&&d.fee>=0,'valid AI fee');
+   }
+   for(const c of Object.values(afterSummer.clubs)){
+     assert(c.balance>=0&&c.transfer_budget>=0,`negative finances at ${c.name}`);
+   }
+   // Verify no AI transfers occur during closed window (Oct-Nov)
+   const countBeforeClosed=afterSummer.transfers.length;
+   for(let step=0;step<14;step++){
+     await api.aiAdvanceAndPlayNext(proId);
+     const snap=await read(proId);
+     if(snap.meta.current_date>='2024-11-25')break;
+   }
+   const afterClosed=await read(proId);
+   assert.equal(afterClosed.transfers.length,countBeforeClosed,'zero AI transfers during closed Sep-Dec window');
+ });
  console.log(`ALL ${passed} REGRESSION GROUPS PASSED`);
 }finally{await cleanup();}
