@@ -959,7 +959,7 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
     : isPoorSeason
     ? `SEASON REVIEW · ${fmtSeason(sum.season)} 赛季反思`
     : wonDivisionTitle && sum.promoted
-    ? `CHAMPIONS & PROMOTED · ${fmtSeason(sum.season)} ${LEAGUE_ZH[sum.old_league] || sum.old_league}`
+    ? `CHAMPIONS · ${oldLgShort}夺冠升级`
     : `${fmtSeason(sum.season)} 赛季官方年鉴 · ${LEAGUE_ZH[sum.old_league] || sum.old_league}`;
 
   const headline = isRelegated
@@ -1236,84 +1236,132 @@ export const CeremonyOverlay: React.FC<Props> = ({ ceremony, onClose }) => {
               </div>
               <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-xs">
                 {sum.awards?.top_scorer && (
-                  <div className="bg-white border border-amber-200/80 rounded-2xl p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 sm:gap-2.5 shadow-2xs">
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                      <div className="hidden sm:flex w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 items-center justify-center shrink-0">
-                        <Target className="w-4 h-4 text-amber-600" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-amber-700">队内金靴</div>
-                        <div className="font-extrabold text-slate-900 text-[11px] sm:text-xs truncate mt-0.5">{sum.awards.top_scorer.name}</div>
-                      </div>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <div className="font-black text-amber-600 text-base sm:text-lg font-display leading-none">
+                  <div className="bg-white border border-amber-200/80 rounded-2xl p-2.5 sm:p-3.5 shadow-2xs">
+                    <div className="flex sm:hidden items-baseline justify-between gap-1">
+                      <span className="text-[10px] font-bold text-amber-700">队内金靴</span>
+                      <span className="font-black text-amber-600 text-base font-display leading-none tabular-nums">
                         {sum.awards.top_scorer.goals} 球
+                      </span>
+                    </div>
+                    <div className="flex sm:hidden items-baseline justify-between gap-1 mt-1">
+                      <span className="font-extrabold text-slate-900 text-[11px] truncate">{sum.awards.top_scorer.name}</span>
+                      <span className="text-[9px] text-slate-400 shrink-0 tabular-nums">{sum.awards.top_scorer.assists}助</span>
+                    </div>
+                    <div className="hidden sm:flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                          <Target className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold text-amber-700">队内金靴</div>
+                          <div className="font-extrabold text-slate-900 truncate mt-0.5">{sum.awards.top_scorer.name}</div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{sum.awards.top_scorer.assists} 助攻</div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="font-black text-amber-600 text-lg font-display leading-none">
+                          {sum.awards.top_scorer.goals} 球
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{sum.awards.top_scorer.assists} 助攻</div>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {sum.awards?.top_assister && (
-                  <div className="bg-white border border-sky-200/80 rounded-2xl p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 sm:gap-2.5 shadow-2xs">
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                      <div className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 items-center justify-center shrink-0">
-                        <Sparkles className="w-4 h-4 text-sky-600" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-sky-700">队内助攻王</div>
-                        <div className="font-extrabold text-slate-900 text-[11px] sm:text-xs truncate mt-0.5">{sum.awards.top_assister.name}</div>
-                      </div>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <div className="font-black text-sky-600 text-base sm:text-lg font-display leading-none">
+                  <div className="bg-white border border-sky-200/80 rounded-2xl p-2.5 sm:p-3.5 shadow-2xs">
+                    <div className="flex sm:hidden items-baseline justify-between gap-1">
+                      <span className="text-[10px] font-bold text-sky-700">队内助攻王</span>
+                      <span className="font-black text-sky-600 text-base font-display leading-none tabular-nums">
                         {sum.awards.top_assister.assists} 助
+                      </span>
+                    </div>
+                    <div className="flex sm:hidden items-baseline justify-between gap-1 mt-1">
+                      <span className="font-extrabold text-slate-900 text-[11px] truncate">{sum.awards.top_assister.name}</span>
+                      <span className="text-[9px] text-slate-400 shrink-0 tabular-nums">{sum.awards.top_assister.goals}球</span>
+                    </div>
+                    <div className="hidden sm:flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
+                          <Sparkles className="w-4 h-4 text-sky-600" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold text-sky-700">队内助攻王</div>
+                          <div className="font-extrabold text-slate-900 truncate mt-0.5">{sum.awards.top_assister.name}</div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{sum.awards.top_assister.goals} 进球</div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="font-black text-sky-600 text-lg font-display leading-none">
+                          {sum.awards.top_assister.assists} 助
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{sum.awards.top_assister.goals} 进球</div>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {sum.awards?.mvp && (
-                  <div className="bg-white border border-emerald-200/80 rounded-2xl p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 sm:gap-2.5 shadow-2xs">
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                      <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 items-center justify-center shrink-0">
-                        <Star className="w-4 h-4 text-emerald-600" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-emerald-700">赛季最佳 MVP</div>
-                        <div className="font-extrabold text-slate-900 text-[11px] sm:text-xs truncate mt-0.5">{sum.awards.mvp.name}</div>
-                      </div>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <div className="font-black text-emerald-700 text-base sm:text-lg font-display leading-none">
+                  <div className="bg-white border border-emerald-200/80 rounded-2xl p-2.5 sm:p-3.5 shadow-2xs">
+                    <div className="flex sm:hidden items-baseline justify-between gap-1">
+                      <span className="text-[10px] font-bold text-emerald-700">赛季最佳 MVP</span>
+                      <span className="font-black text-emerald-700 text-base font-display leading-none tabular-nums">
                         {sum.awards.mvp.avg_rating} 分
+                      </span>
+                    </div>
+                    <div className="flex sm:hidden items-baseline justify-between gap-1 mt-1">
+                      <span className="font-extrabold text-slate-900 text-[11px] truncate">{sum.awards.mvp.name}</span>
+                      <span className="text-[9px] text-slate-400 shrink-0 tabular-nums">{sum.awards.mvp.apps}场</span>
+                    </div>
+                    <div className="hidden sm:flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                          <Star className="w-4 h-4 text-emerald-600" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold text-emerald-700">赛季最佳 MVP</div>
+                          <div className="font-extrabold text-slate-900 truncate mt-0.5">{sum.awards.mvp.name}</div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">出战 {sum.awards.mvp.apps} 场</div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="font-black text-emerald-700 text-lg font-display leading-none">
+                          {sum.awards.mvp.avg_rating} 分
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">出战 {sum.awards.mvp.apps} 场</div>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {sum.awards?.most_improved && (
-                  <div className="bg-white border border-teal-200/80 rounded-2xl p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 sm:gap-2.5 shadow-2xs">
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                      <div className="hidden sm:flex w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 items-center justify-center shrink-0">
-                        <Zap className="w-4 h-4 text-teal-600" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-teal-700">最佳进步球员</div>
-                        <div className="font-extrabold text-slate-900 text-[11px] sm:text-xs truncate mt-0.5">
-                          {sum.awards.most_improved.name}{' '}
-                          <span className="text-slate-400 font-normal">({sum.awards.most_improved.age}岁)</span>
+                  <div className="bg-white border border-teal-200/80 rounded-2xl p-2.5 sm:p-3.5 shadow-2xs">
+                    <div className="flex sm:hidden items-baseline justify-between gap-1">
+                      <span className="text-[10px] font-bold text-teal-700">最佳进步球员</span>
+                      <span className="font-black text-teal-700 text-base font-display leading-none tabular-nums">
+                        +{sum.awards.most_improved.delta}
+                      </span>
+                    </div>
+                    <div className="flex sm:hidden items-baseline justify-between gap-1 mt-1">
+                      <span className="font-extrabold text-slate-900 text-[11px] truncate">{sum.awards.most_improved.name}</span>
+                      <span className="text-[9px] text-slate-400 shrink-0 tabular-nums">能力{sum.awards.most_improved.ovr}</span>
+                    </div>
+                    <div className="hidden sm:flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
+                          <Zap className="w-4 h-4 text-teal-600" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold text-teal-700">最佳进步球员</div>
+                          <div className="font-extrabold text-slate-900 truncate mt-0.5">
+                            {sum.awards.most_improved.name}{' '}
+                            <span className="text-slate-400 font-normal">({sum.awards.most_improved.age}岁)</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <div className="font-black text-teal-700 text-base sm:text-lg font-display leading-none">
-                        +{sum.awards.most_improved.delta}
+                      <div className="text-right tabular-nums shrink-0">
+                        <div className="font-black text-teal-700 text-lg font-display leading-none">
+                          +{sum.awards.most_improved.delta}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">现能力 {sum.awards.most_improved.ovr}</div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">现能力 {sum.awards.most_improved.ovr}</div>
                     </div>
                   </div>
                 )}
