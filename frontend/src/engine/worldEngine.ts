@@ -4793,6 +4793,23 @@ function evaluateBoardAfterMatch(save: any, m: any, res: number, goalDiff: numbe
   }
 }
 
+const LEAGUE_NAMES_ZH_LOCAL: Record<string, string> = {
+  GB1: '英超联赛', GB2: '英冠联赛', GB3: '英甲联赛', GB4: '英乙联赛',
+  ES1: '西甲联赛', ES2: '西乙联赛', ES3: '西协甲联赛', ES4: '西协乙联赛',
+  IT1: '意甲联赛', IT2: '意乙联赛', IT3: '意丙联赛', IT4: '意丁联赛',
+  L1: '德甲联赛', L2: '德乙联赛', L3: '德丙联赛', L4: '德国地区联赛',
+  FR1: '法甲联赛', FR2: '法乙联赛', FR3: '法丙联赛', FR4: '法丁联赛',
+};
+
+function getLeagueTierLocal(lg: string): number {
+  if (!lg) return 9;
+  if (BIG5_CODES.includes(lg)) return 1;
+  if (/^(GB|ES|IT|FR)2$|^L2$/.test(lg)) return 2;
+  if (/^(GB|ES|IT|FR)3$|^L3$/.test(lg)) return 3;
+  if (/^(GB|ES|IT|FR)4$|^L4$/.test(lg)) return 4;
+  return 5;
+}
+
 function evaluateEndOfSeasonBoard(
   save: any,
   oldSeason: number,
@@ -4809,14 +4826,23 @@ function evaluateEndOfSeasonBoard(
   const b = save.board;
   const career = save.manager_career;
   const obj = b.objective || computeBoardObjective(save, cid, oldSeason);
-  const wonLeague = BIG5_CODES.includes(oldLg) && oldRank === 1;
+  const wonTopLeague = BIG5_CODES.includes(oldLg) && oldRank === 1;
+  const wonDivisionTitle = !wonTopLeague && oldRank === 1;
+  const wonLeague = wonTopLeague || wonDivisionTitle;
+  const wonUCL = eComp === 'UCL' && eStage === 'WINNER';
   const wonMajorEuro = (eComp === 'UCL' || eComp === 'UEL') && eStage === 'WINNER';
-  const wonAnyTrophy = wonLeague || wonMajorEuro || Boolean(b.season_won_cup);
-  const relegated = BIG5_CODES.includes(oldLg) && !BIG5_CODES.includes(newLg);
-  const promoted = !BIG5_CODES.includes(oldLg) && BIG5_CODES.includes(newLg);
+  const seasonTrophiesArr: any[] = Array.isArray(save.season_trophies_won) ? save.season_trophies_won : [];
+  const cupWinsCount = seasonTrophiesArr.filter((t) => t?.comp === 'CUP' || t?.comp === 'LCUP').length;
+  const totalSeasonTrophies = (wonLeague ? 1 : 0) + seasonTrophiesArr.length;
+  const wonAnyTrophy = wonLeague || wonMajorEuro || Boolean(b.season_won_cup) || seasonTrophiesArr.length > 0;
+  const oldTier = getLeagueTierLocal(oldLg);
+  const newTier = getLeagueTierLocal(newLg);
+  const relegated = newTier > oldTier;
+  const promoted = newTier < oldTier;
+  const oldLgName = LEAGUE_NAMES_ZH_LOCAL[oldLg] || oldLg;
 
   if (wonLeague) {
-    career.trophies_league += 1;
+    if (wonTopLeague) career.trophies_league += 1;
     const curStint = career.history[0];
     if (curStint && curStint.club_id === cid) curStint.trophies += 1;
   }
@@ -4824,9 +4850,26 @@ function evaluateEndOfSeasonBoard(
   // Grade S / A / B / C / D / F
   let grade: 'S' | 'A' | 'B' | 'C' | 'D' | 'F' = 'B';
   let summary = '';
-  if (wonLeague || (eComp === 'UCL' && eStage === 'WINNER') || promoted) {
+  if (wonTopLeague && wonUCL && cupWinsCount >= 2) {
     grade = 'S';
-    summary = wonLeague ? '勇夺顶级联赛冠军，缔造辉煌赛季！' : promoted ? '成功带队冲上顶级联赛，圆满超额完成任务！' : '登顶欧洲之巅，俱乐部历史上浓墨重彩的一季！';
+    summary = `包揽${oldLgName}、欧冠及国内双杯共 ${totalSeasonTrophies} 座桂冠，铸就史诗级赛季大满贯王朝，载入世界足坛史册！`;
+  } else if (wonTopLeague && wonUCL && cupWinsCount >= 1) {
+    grade = 'S';
+    summary = `加冕${oldLgName}、欧冠与国内杯赛三冠王伟业，缔造震古烁今的赛季大满贯传奇！`;
+  } else if (wonTopLeague && wonUCL) {
+    grade = 'S';
+    summary = `同时问鼎${oldLgName}与欧洲冠军联赛双冠王，统治国内与欧洲足坛的完美赛季！`;
+  } else if (wonTopLeague || wonUCL || promoted || wonDivisionTitle) {
+    grade = 'S';
+    summary = wonTopLeague
+      ? `勇夺${oldLgName}冠军，缔造辉煌赛季！`
+      : wonDivisionTitle && promoted
+      ? `以王者之姿勇夺${oldLgName}冠军并成功升级，圆满超额完成任务！`
+      : promoted
+      ? '成功带队实现升级，圆满超额完成任务！'
+      : wonDivisionTitle
+      ? `强势问鼎${oldLgName}冠军，表现令董事会与球迷沸腾！`
+      : '登顶欧洲之巅，俱乐部历史上浓墨重彩的一季！';
   } else if (oldRank <= obj.target_rank || wonMajorEuro) {
     grade = 'A';
     summary = `圆满完成「${obj.label}」目标（联赛第 ${oldRank} 名），董事会高度认可。`;
@@ -8738,12 +8781,18 @@ export const localApi = {
       );
     }
 
-    const wonLeagueSummary = BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && (playerFinReport.old_rank || 99) === 1;
-    const relegatedSummary = BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && !BIG5_CODES.includes(playerFinReport.new_lg || myNewLg);
-    const promotedSummary = !BIG5_CODES.includes(playerFinReport.old_lg || myOldLgPre) && BIG5_CODES.includes(playerFinReport.new_lg || myNewLg);
+    const oldLgSummary = playerFinReport.old_lg || myOldLgPre;
+    const newLgSummary = playerFinReport.new_lg || myNewLg;
+    const finalRankSummary = playerFinReport.old_rank || myPreRow?.rank || 10;
+    const wonTopLeagueSummary = BIG5_CODES.includes(oldLgSummary) && finalRankSummary === 1;
+    const wonDivisionTitleSummary = !wonTopLeagueSummary && finalRankSummary === 1;
+    const wonLeagueSummary = wonTopLeagueSummary || wonDivisionTitleSummary;
+    const relegatedSummary = getLeagueTierLocal(newLgSummary) > getLeagueTierLocal(oldLgSummary);
+    const promotedSummary = getLeagueTierLocal(newLgSummary) < getLeagueTierLocal(oldLgSummary);
+    const leagueTrophyName = `${LEAGUE_NAMES_ZH_LOCAL[oldLgSummary] || '联赛'}冠军`;
     const allSeasonTrophies = [
       ...(wonLeagueSummary
-        ? [{ comp: playerFinReport.old_lg || myOldLgPre, comp_name: '顶级联赛冠军', prize_money: playerFinReport.prize_money || 0 }]
+        ? [{ comp: oldLgSummary, comp_name: leagueTrophyName, prize_money: playerFinReport.prize_money || 0 }]
         : []),
       ...preTrophies,
     ];
@@ -8753,9 +8802,9 @@ export const localApi = {
       club_id: myCid,
       club_name: myClubPre?.name || '',
       club_logo: myClubPre?.logo_url || '',
-      old_league: playerFinReport.old_lg || myOldLgPre,
-      new_league: playerFinReport.new_lg || myNewLg,
-      rank: playerFinReport.old_rank || myPreRow?.rank || 10,
+      old_league: oldLgSummary,
+      new_league: newLgSummary,
+      rank: finalRankSummary,
       total_teams: playerFinReport.n_teams || myPreTable.length || 20,
       pts: myPreRow?.pts || 0,
       w: myPreRow?.w || 0,
@@ -8764,6 +8813,8 @@ export const localApi = {
       gf: myPreRow?.gf || 0,
       ga: myPreRow?.ga || 0,
       won_league: wonLeagueSummary,
+      won_top_league: wonTopLeagueSummary,
+      won_division_title: wonDivisionTitleSummary,
       relegated: relegatedSummary,
       promoted: promotedSummary,
       next_euro: uclFinal.includes(myCid) ? 'UCL' : uelFinal.includes(myCid) ? 'UEL' : ueclFinal.includes(myCid) ? 'UECL' : 'NONE',
@@ -8777,7 +8828,7 @@ export const localApi = {
     save.season_trophies_won = [];
 
     ensureClubLineup(save, myCid);
-    await persistSave(save);
+    await persistSave(save, true);
     return {
       new_season: newSeason,
       current_date: save.meta.current_date,
