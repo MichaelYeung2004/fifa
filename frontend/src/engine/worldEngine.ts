@@ -769,9 +769,11 @@ function checkWageBudgetCap(save: any, cid: number, addedWeeklyWage: number, new
     return `董事会薪资结构限制：单名球员周薪报价 ${fmtEurLocal(newPlayerWage)} 超过本队顶薪红线（${fmtEurLocal(singleCap)}/周），请降低周薪报价。`;
   }
   const curWages = calcClubWeeklyWages(save, cid);
-  const totalCap = Math.max(Math.round(budget * 1.25), curWages + Math.round(budget * 0.08));
+  // Strict fixed board redline (110% of wage_budget_weekly): NEVER shifts upward when already over budget!
+  const totalCap = Math.round(budget * 1.10);
   if (addedWeeklyWage > 0 && curWages + addedWeeklyWage > totalCap) {
-    return `周薪预算不足！签约后全队周薪将达 ${fmtEurLocal(curWages + addedWeeklyWage)}/周，超出董事会容忍上限（${fmtEurLocal(totalCap)}/周，基准预算 ${fmtEurLocal(budget)}/周）。请先出售/外租高薪球员或降低周薪报价。`;
+    const overBy = curWages + addedWeeklyWage - totalCap;
+    return `周薪预算不足！当前全队周薪 ${fmtEurLocal(curWages)}，签约后将达 ${fmtEurLocal(curWages + addedWeeklyWage)}/周，超出董事会红线 ${fmtEurLocal(overBy)}（红线 ${fmtEurLocal(totalCap)}/周，基准预算 ${fmtEurLocal(budget)}/周）。请先出售或外租球员释放周薪空间！`;
   }
   return null;
 }
@@ -4473,6 +4475,11 @@ export const localApi = {
     ensureSimplifiedNamesIfNeeded(save);
     ensureCuratedLegendsIfNeeded(save);
     ensureClubYouthAcademies(save, false);
+    // Ensure starting club's Day-1 wage budget reflects its real starting roster (avoids Day-1 deadlock while strictly enforcing the 110% hard cap thereafter)
+    const initClubWages = calcClubWeeklyWages(save, clubId);
+    if (initClubWages > 0 && myClub.wage_budget_weekly < Math.round(initClubWages * 1.06)) {
+      myClub.wage_budget_weekly = Math.round(initClubWages * 1.06);
+    }
     if (gameMode === 'beginner') {
       aiAutoManageLineup(save, clubId);
       aiAutoManageTraining(save);
@@ -4939,6 +4946,7 @@ export const localApi = {
       club_budget: {
         transfer_budget: myClub.transfer_budget,
         wage_budget_weekly: myClub.wage_budget_weekly,
+        wage_cap_weekly: Math.round(Math.max(80_000, Number(myClub.wage_budget_weekly || 150_000)) * 1.10),
         weekly_wages: calcClubWeeklyWages(save, cid),
         reputation: myClub.reputation,
       },
@@ -5177,6 +5185,13 @@ export const localApi = {
       };
     }
 
+    // Board wage-cap check for loan-in wage share
+    const addedLoanWage = Math.round((p.wage || 0) * share);
+    const loanWageErr = checkWageBudgetCap(save, cid, addedLoanWage, addedLoanWage);
+    if (loanWageErr) {
+      return { accepted: false, stage: 'wage_cap', reason: loanWageErr };
+    }
+
     // Player consent check for loan move
     const loanConsent = evaluateIncomingConsent(save, p, myClub, p.wage, rolePromise, true);
     if (!loanConsent.accepted) {
@@ -5248,6 +5263,11 @@ export const localApi = {
     const fee = p.loan_buy_option;
     if (fee > myClub.transfer_budget) {
       throw new Error(`转会预算不足！激活买断条款需要 ${fmtEurLocal(fee)}，当前预算 ${fmtEurLocal(myClub.transfer_budget)}。`);
+    }
+    const addedBuyOptWage = Math.round((p.wage || 0) * Math.max(0, 1 - (p.loan_wage_share ?? 1)));
+    const buyOptWageErr = checkWageBudgetCap(save, cid, addedBuyOptWage, p.wage || 0);
+    if (buyOptWageErr) {
+      throw new Error(buyOptWageErr);
     }
     const parent = save.clubs[String(p.loan_parent_club_id)];
     myClub.transfer_budget -= fee;

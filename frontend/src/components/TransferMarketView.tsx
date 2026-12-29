@@ -279,13 +279,30 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
           </button>
         </div>
 
-        <div className="text-xs tabular-nums flex items-center gap-3 flex-wrap">
+        <div className="text-xs tabular-nums flex items-center gap-2.5 flex-wrap">
           <span className="font-bold text-green-700">预算 {fmtEur(results.club_budget?.transfer_budget)}</span>
-          {results.club_budget?.wage_budget_weekly > 0 && (
-            <span className="text-slate-500">
-              周薪 {fmtEur(results.club_budget?.weekly_wages)} / {fmtEur(results.club_budget?.wage_budget_weekly)}
-            </span>
-          )}
+          {results.club_budget?.wage_budget_weekly > 0 && (() => {
+            const curW = Number(results.club_budget?.weekly_wages || 0);
+            const budW = Number(results.club_budget?.wage_budget_weekly || 0);
+            const capW = Number(results.club_budget?.wage_cap_weekly || Math.round(budW * 1.1));
+            const overCap = curW > capW;
+            const overBud = curW > budW;
+            return (
+              <span
+                title={`基准周薪预算 ${fmtEur(budW)}/周，董事会红线 ${fmtEur(capW)}/周（超出红线后无法继续引援或加薪续约）`}
+                className={`px-1.5 py-0.5 rounded border ${
+                  overCap
+                    ? 'bg-rose-50 border-rose-200 text-rose-700 font-bold'
+                    : overBud
+                    ? 'bg-amber-50 border-amber-200 text-amber-800 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                周薪 {fmtEur(curW)} / {fmtEur(budW)}
+                {overCap ? ' · 已超红线' : overBud ? ' · 缓冲中' : ''}
+              </span>
+            );
+          })()}
           <span className="text-slate-400">声望 {results.club_budget?.reputation}</span>
         </div>
       </div>
@@ -1012,6 +1029,26 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 </div>
               </div>
             )}
+
+            {/* Live Board Wage Redline Check */}
+            {!bidFeedback?.ok && results.club_budget?.wage_budget_weekly > 0 && (() => {
+              const curW = Number(results.club_budget?.weekly_wages || 0);
+              const budW = Number(results.club_budget?.wage_budget_weekly || 0);
+              const capW = Number(results.club_budget?.wage_cap_weekly || Math.round(budW * 1.1));
+              const addedW = dealMode === 'loan' ? Math.round((target.wage || 0) * wageShare) : Math.max(0, Math.round(offeredWage || 0));
+              if (curW + addedW <= capW) return null;
+              return (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                  <div>
+                    <div className="font-bold">周薪将超董事会红线，无法完成签约</div>
+                    <div className="text-[11px] mt-0.5 tabular-nums">
+                      当前周薪 {fmtEur(curW)} + 新增 {fmtEur(addedW)} = {fmtEur(curW + addedW)}/周（红线 {fmtEur(capW)}/周，基准预算 {fmtEur(budW)}/周）。需先出售或外租高薪球员释放至少 {fmtEur(curW + addedW - capW)}/周空间。
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Live Player Consent Preview */}
             {consentPreview && !bidFeedback?.ok && (
