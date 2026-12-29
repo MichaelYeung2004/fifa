@@ -52,6 +52,11 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
 
   const totalTeams = data.standings.length;
   const isTopTier = ['GB1', 'ES1', 'IT1', 'L1', 'FR1'].includes(data.selected_league);
+  const promoEligibleIds = new Set(
+    isTopTier
+      ? []
+      : data.standings.filter((r: any) => !r.is_reserve_team).slice(0, 3).map((r: any) => r.club_id)
+  );
   const uclCut = ['GB1', 'ES1'].includes(data.selected_league) ? 4 : ['IT1', 'L1'].includes(data.selected_league) ? 3 : 2;
   const uelCut = uclCut + (data.selected_league === 'FR1' ? 4 : 3);
   const ueclCut = uelCut + (data.selected_league === 'FR1' ? 4 : 3);
@@ -149,7 +154,7 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                         else if (r.rank <= uelCut) rankCls = 'bg-amber-100 text-amber-800';
                         else if (r.rank <= ueclCut) rankCls = 'bg-emerald-100 text-emerald-800';
                         else if (r.rank > totalTeams - 3) rankCls = 'bg-rose-100 text-rose-700';
-                      } else if (r.rank <= 3) {
+                      } else if (promoEligibleIds.has(r.club_id)) {
                         rankCls = 'bg-emerald-100 text-emerald-800';
                       }
                       return (
@@ -165,6 +170,9 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
                             >
                               {r.name}
                             </button>
+                            {!isTopTier && r.is_reserve_team && (
+                              <span className="ml-1.5 text-[9px] font-semibold px-1 py-0.5 rounded bg-slate-100 text-slate-500">B队不可升级</span>
+                            )}
                           </td>
                           <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.p}</td>
                           <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.w}</td>

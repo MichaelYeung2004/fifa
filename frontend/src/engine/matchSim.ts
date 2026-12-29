@@ -1,5 +1,27 @@
 import { FORMATIONS, posFit } from './formations';
 
+export const LEAGUE_GOAL_MULT: Record<string, number> = {
+  L1: 1.19,   // 德甲真实场均 ~3.05
+  L2: 1.09,   // 德乙
+  GB1: 1.07,  // 英超真实场均 ~2.85
+  GB2: 0.99,
+  IT1: 1.04,  // 意甲真实场均 ~2.75
+  IT2: 0.96,
+  FR1: 1.03,  // 法甲真实场均 ~2.70
+  FR2: 0.96,
+  ES1: 1.01,  // 西甲真实场均 ~2.65
+  ES2: 0.94,
+  UCL: 1.08,
+  UEL: 1.06,
+  UECL: 1.05,
+  CUP: 1.05,
+  LCUP: 1.04,
+};
+
+export function getLeagueGoalMult(comp?: string): number {
+  return (comp && LEAGUE_GOAL_MULT[comp]) || 1.02;
+}
+
 export const MENTALITY_LABELS: Record<number, string> = {
   [-2]: '铁桶阵',
   [-1]: '稳守反击',
@@ -279,8 +301,15 @@ export class LiveMatchSession {
     this.events.push({ minute: 0, type: 'kickoff', side: 'home', text: this.last_event_text });
   }
 
-  private pickPlayer(players: PitchPlayer[], roleW: Record<string, number>, stat: keyof PitchPlayer): PitchPlayer {
-    const ws = players.map((p) => (roleW[p.slot_pos] ?? 1.0) * Math.max(10, Number(p[stat] ?? p.ovr)));
+  private pickPlayer(players: PitchPlayer[], roleW: Record<string, number>, stat: keyof PitchPlayer, statPow = 1, statFloor = 0): PitchPlayer {
+    const ws = players.map((p) => {
+      const rw = roleW[p.slot_pos] ?? 1.0;
+      if (rw <= 0) return 0;
+      const sv = Math.max(10, Number(p[stat] ?? p.ovr) - statFloor);
+      return rw * (statPow === 1 ? sv : Math.pow(sv, statPow));
+    });
+    const total = ws.reduce((a, b) => a + b, 0);
+    if (total <= 0) return players[0];
     return pickWeighted(players, ws);
   }
 
@@ -568,9 +597,10 @@ export class LiveMatchSession {
     const attPlayers = attTeam.starters.filter((p) => p.red === 0);
     const defPlayers = defTeam.starters.filter((p) => p.red === 0);
 
+    const lgMult = getLeagueGoalMult(this.competition);
     const tempoBoost = 1 + (attTeam.tempo - 1) * 0.05 + attTeam.mentality * 0.035;
     const edge = Math.max(-12, Math.min(12, attStr - defStr));
-    const chanceProb = Math.max(0.15, Math.min(0.30, (0.228 + edge * 0.0026) * tempoBoost));
+    const chanceProb = Math.max(0.16, Math.min(0.34, (0.244 + edge * 0.0032) * tempoBoost * Math.sqrt(lgMult)));
     const foulProb = 0.042 + defTeam.pressing * 0.011;
 
     const roll = Math.random();
@@ -582,15 +612,17 @@ export class LiveMatchSession {
     let playGoalY = 50;
 
     if (roll < chanceProb && attPlayers.length) {
-      // Balanced realistic goal distribution across front 3, midfielders & set-piece defenders
+      // Realistic goal distribution: main ST ~30-42% of team goals, wingers/AM ~40%, midfielders/set-piece CBs ~18-22%
       const shooter = this.pickPlayer(
         attPlayers,
-        { ST: 2.7, LW: 2.2, RW: 2.2, AM: 2.0, CM: 1.5, DM: 0.8, LB: 0.7, RB: 0.7, CB: 0.65, GK: 0 },
-        'sho'
+        { ST: 3.4, LW: 2.35, RW: 2.35, AM: 1.85, CM: 1.15, DM: 0.55, CB: 0.58, LB: 0.40, RB: 0.40, GK: 0 },
+        'sho',
+        1.25,
+        25
       );
       const assCands = attPlayers.filter((p) => p.player_id !== shooter.player_id && p.slot_pos !== 'GK');
       const assister = assCands.length
-        ? this.pickPlayer(assCands, { AM: 3.0, CM: 2.8, LW: 2.6, RW: 2.6, LB: 2.0, RB: 2.0, DM: 1.5, ST: 1.4, CB: 0.6 }, 'pas')
+        ? this.pickPlayer(assCands, { AM: 3.0, LW: 2.6, RW: 2.6, CM: 2.4, LB: 1.85, RB: 1.85, ST: 1.35, DM: 1.1, CB: 0.35 }, 'pas', 1.25, 25)
         : shooter;
       playShooterId = shooter.player_id;
       playAssisterId = assister.player_id;
@@ -602,20 +634,21 @@ export class LiveMatchSession {
 
       attTeam.shots += 1;
       const shotQ = Math.max(
-        0.05,
-        Math.min(0.32, 0.12 + (shooter.sho - gkStr) * 0.0015 + edge * 0.0014 + ((shooter.morale - 72) * 0.00045) + randRange(-0.025, 0.045))
+        0.055,
+        Math.min(0.36, 0.132 + (shooter.sho - gkStr) * 0.0018 + edge * 0.0018 + ((shooter.morale - 72) * 0.00045) + randRange(-0.025, 0.048))
       );
       attTeam.xg += shotQ;
 
-      const onTargetProb = Math.max(0.33, Math.min(0.54, 0.41 + (shooter.sho - 78) * 0.0022));
+      const onTargetProb = Math.max(0.35, Math.min(0.56, 0.425 + (shooter.sho - 77) * 0.0024));
       if (Math.random() < onTargetProb) {
         attTeam.sot += 1;
-        const goalProb = Math.max(0.14, Math.min(0.40, shotQ * 1.72 * (1 - (gkStr - 78) * 0.004)));
+        const goalProb = Math.max(0.15, Math.min(0.46, shotQ * 1.84 * Math.sqrt(lgMult) * (1 - (gkStr - 78) * 0.004)));
         if (Math.random() < goalProb) {
           attTeam.goals += 1;
           shooter.goals += 1;
           shooter.rating = Math.min(10, shooter.rating + 1.1);
-          if (assister && assister.player_id !== shooter.player_id) {
+          const hasAssist = Boolean(assister && assister.player_id !== shooter.player_id && Math.random() < 0.78);
+          if (hasAssist) {
             assister.assists += 1;
             assister.rating = Math.min(10, assister.rating + 0.6);
           }
@@ -625,7 +658,7 @@ export class LiveMatchSession {
           this.ball_x = attackDir > 0 ? 97.5 : 2.5;
           this.ball_y = playGoalY;
           eventType = 'goal';
-          const assistTxt = assister && assister.player_id !== shooter.player_id ? `（${assister.name} 送出精准助攻）` : '';
+          const assistTxt = hasAssist ? `（${assister.name} 送出精准助攻）` : '';
           eventText = `【进球】第 ${this.minute} 分钟，${attTeam.club_name} 的 ${shooter.name} 冷静破门${assistTxt}，比分 ${this.home.goals}-${this.away.goals}！`;
           this.goal_scorers.push({
             minute: this.minute,
@@ -633,6 +666,8 @@ export class LiveMatchSession {
             club_id: attTeam.club_id,
             player_id: shooter.player_id,
             player_name: shooter.name,
+            assister_id: hasAssist ? assister.player_id : 0,
+            assister_name: hasAssist ? assister.name : '',
           });
           this.momentum = this.poss_side === 'home' ? 70 : -70;
         } else {
@@ -851,10 +886,11 @@ export class LiveMatchSession {
   }
 }
 
-export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false): [number, number] {
+export function quickSimulateMatch(homeOvr: number, awayOvr: number, isKnockout = false, competition = ''): [number, number] {
+  const lgMult = getLeagueGoalMult(competition);
   const diff = Math.max(-13, Math.min(13, homeOvr + 1.5 - awayOvr));
-  const lamH = Math.max(0.38, Math.min(3.0, 1.36 * Math.exp(diff * 0.044)));
-  const lamA = Math.max(0.34, Math.min(2.75, 1.14 * Math.exp(-diff * 0.044)));
+  const lamH = Math.max(0.38, Math.min(3.55, 1.37 * lgMult * Math.exp(diff * 0.049)));
+  const lamA = Math.max(0.34, Math.min(3.25, 1.15 * lgMult * Math.exp(-diff * 0.049)));
   const pois = (lam: number) => {
     const L = Math.exp(-lam);
     let k = 0;
