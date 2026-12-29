@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar
+  LayoutDashboard, Users, ShoppingBag, Dumbbell, Trophy, Wallet, LogOut, Calendar, Save, FolderOpen, Check
 } from 'lucide-react';
 import { api, fmtEur, fmtSeason, LEAGUE_ZH } from './api';
 import { AuthUser, getActiveAuthUser, logoutUser, subscribeAuthChanges, updateAccountProfile } from './engine/authStore';
@@ -17,6 +17,7 @@ import { JobMarketView } from './components/JobMarketView';
 import { CoachingMobilityModal } from './components/CoachingMobilityModal';
 import { ClubProfileModal } from './components/ClubProfileModal';
 import { CeremonyOverlay, CeremonyPayload } from './components/CeremonyOverlay';
+import { SaveLoadModal } from './components/SaveLoadModal';
 
 type NavTab = 'dashboard' | 'squad' | 'transfers' | 'training' | 'competitions' | 'finances';
 
@@ -38,6 +39,10 @@ export function App() {
   const [showMobility, setShowMobility] = useState(false);
   const [inspectClubId, setInspectClubId] = useState<number | null>(null);
   const [ceremonies, setCeremonies] = useState<CeremonyPayload[]>([]);
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [saveToast, setSaveToast] = useState<string>('');
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [refreshTick, setRefreshTick] = useState<number>(0);
 
   const enqueueCeremonies = (items: CeremonyPayload[]) => {
     if (!items.length) return;
@@ -111,6 +116,34 @@ export function App() {
     } else {
       localStorage.removeItem('fm_active_save');
     }
+  }, [saveId]);
+
+  const handleQuickSaveNow = async () => {
+    if (!saveId) return;
+    try {
+      const res = await api.quickSave(saveId);
+      setLastSavedAt(res.saved_at);
+      const t = new Date(res.saved_at);
+      const hhmmss = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+      setSaveToast(`已存档 · ${res.current_date} (${hhmmss})`);
+      setTimeout(() => setSaveToast(''), 2800);
+    } catch {
+      setSaveToast('存档失败，请重试');
+      setTimeout(() => setSaveToast(''), 2800);
+    }
+  };
+
+  // Global Ctrl+S / Cmd+S quick save shortcut while inside a career
+  useEffect(() => {
+    if (!saveId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleQuickSaveNow();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [saveId]);
 
   const handleAdvance = async () => {
@@ -368,6 +401,28 @@ export function App() {
               </span>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={handleQuickSaveNow}
+              title="立即保存当前进度（快捷键 Ctrl+S）"
+              className="py-2 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+            >
+              <Save className="w-3.5 h-3.5" /> 随时存档
+            </button>
+            <button
+              onClick={() => setShowSaveModal(true)}
+              title="新建快照存档位、读档回滚或导出备份"
+              className="py-2 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer transition"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-emerald-700" /> 读档管理
+            </button>
+          </div>
+          {lastSavedAt && (
+            <div className="text-[10px] text-emerald-700 font-medium px-1 flex items-center gap-1 tabular-nums">
+              <Check className="w-3 h-3 shrink-0" />
+              最近存档：{new Date(lastSavedAt).toTimeString().slice(0, 8)}
+            </div>
+          )}
           <div className="text-[11px] text-slate-400 truncate px-1">{user.email}</div>
           <button
             onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
@@ -408,10 +463,10 @@ export function App() {
               {isBeginner ? '新手版' : '专业版'}
             </span>
             <button
-              onClick={() => { setActiveMatchId(null); setAiReport(null); setShowMobility(false); setSaveId(null); }}
-              className="px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-medium text-slate-600"
+              onClick={() => setShowSaveModal(true)}
+              className="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
             >
-              存档
+              <Save className="w-3 h-3" /> 存/读档
             </button>
           </div>
         </header>
@@ -431,9 +486,6 @@ export function App() {
                 <div className="text-slate-600">
                   {rolloverBanner.board_review?.summary && <>{rolloverBanner.board_review.summary} · </>}
                   新赛季预算 <strong>{fmtEur(rolloverBanner.finance_report?.new_budget)}</strong>（历史基准 {fmtEur(rolloverBanner.finance_report?.hist_base_budget)}）
-                  {rolloverBanner.notable_wonderkids?.length > 0 && (
-                    <> · 新星：{rolloverBanner.notable_wonderkids.slice(0, 4).map((w: any) => `${w.name}(${w.club})`).join('、')}</>
-                  )}
                 </div>
               </div>
               <button
@@ -494,6 +546,7 @@ export function App() {
             />
           ) : tab === 'squad' ? (
             <SquadTacticsView
+              key={`sq-${saveId}-${refreshTick}`}
               saveId={saveId}
               gameMode={gameMode}
               onRefreshGlobal={() => loadDashboard(saveId)}
@@ -501,22 +554,24 @@ export function App() {
             />
           ) : tab === 'transfers' ? (
             <TransferMarketView
+              key={`tr-${saveId}-${refreshTick}`}
               saveId={saveId}
               gameMode={gameMode}
               onRefreshGlobal={() => loadDashboard(saveId)}
               onInspectClub={(cid) => setInspectClubId(cid)}
             />
           ) : tab === 'training' && !isBeginner ? (
-            <TrainingView saveId={saveId} />
+            <TrainingView key={`tn-${saveId}-${refreshTick}`} saveId={saveId} />
           ) : tab === 'competitions' ? (
             <CompetitionsView
+              key={`cp-${saveId}-${refreshTick}`}
               saveId={saveId}
               myClubId={dash.club.club_id}
               initialTab={compSubTab}
               onInspectClub={(cid) => setInspectClubId(cid)}
             />
           ) : (
-            <FinancesView saveId={saveId} onInspectClub={(cid) => setInspectClubId(cid)} />
+            <FinancesView key={`fn-${saveId}-${refreshTick}`} saveId={saveId} onInspectClub={(cid) => setInspectClubId(cid)} />
           )}
         </main>
       </div>
@@ -547,6 +602,47 @@ export function App() {
           onClose={() => setInspectClubId(null)}
           onInspectClub={(cid) => setInspectClubId(cid)}
         />
+      )}
+
+      {showSaveModal && saveId && (
+        <SaveLoadModal
+          activeSaveId={saveId}
+          ownerEmail={user.email}
+          currentClubName={dash.club.name}
+          currentSeason={Number(dash.meta.current_season)}
+          currentDate={dash.meta.current_date}
+          currentBudget={dash.club.transfer_budget}
+          inLiveMatch={Boolean(activeMatchId)}
+          onClose={() => setShowSaveModal(false)}
+          onQuickSaved={(ts) => setLastSavedAt(ts)}
+          onLoadedSave={async (loadedId) => {
+            setActiveMatchId(null);
+            setAiReport(null);
+            setTrainingBrief(null);
+            setShowMobility(false);
+            if (loadedId !== saveId) {
+              setSaveId(loadedId);
+            } else {
+              await loadDashboard(loadedId);
+            }
+            setRefreshTick((t) => t + 1);
+            setSaveToast('已读档恢复至所选进度');
+            setTimeout(() => setSaveToast(''), 2800);
+          }}
+          onSwitchToStartScreen={() => {
+            setActiveMatchId(null);
+            setAiReport(null);
+            setShowMobility(false);
+            setSaveId(null);
+          }}
+        />
+      )}
+
+      {saveToast && (
+        <div className="fixed bottom-18 md:bottom-5 right-4 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 text-xs font-bold flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{saveToast}</span>
+        </div>
       )}
 
       {ceremonies.length > 0 && (

@@ -3251,11 +3251,87 @@ export const localApi = {
           game_mode: s.meta.game_mode || 'pro',
           transfer_budget: club?.transfer_budget || 0,
           reputation: club?.reputation || 75,
+          save_slot_name: s.meta.save_slot_name || '',
+          is_manual_slot: Boolean(s.meta.is_manual_slot),
+          saved_from_id: s.meta.saved_from_id || '',
           updated_at: s.updated_at || 0,
         };
       })
       .sort((a, b) => b.updated_at - a.updated_at);
     return { saves };
+  },
+
+  async quickSave(saveId: string, note?: string) {
+    const save = await loadSave(saveId);
+    if (typeof note === 'string' && note.trim()) {
+      save.meta.save_slot_name = note.trim().slice(0, 40);
+    }
+    save.updated_at = Date.now();
+    save.last_manual_save_at = save.updated_at;
+    await persistSave(save);
+    const cid = Number(save.meta.player_club_id);
+    const club = save.clubs[String(cid)];
+    return {
+      ok: true,
+      save_id: saveId,
+      saved_at: save.updated_at,
+      current_date: save.meta.current_date,
+      club_name: club?.name || '',
+    };
+  },
+
+  async saveAsSlot(saveId: string, slotName: string, overwriteSlotId?: string) {
+    const save = await loadSave(saveId);
+    const clone = structuredClone(save);
+    const newId =
+      overwriteSlotId && overwriteSlotId !== saveId
+        ? overwriteSlotId
+        : `save_slot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    clone.save_id = newId;
+    clone.meta.save_id = newId;
+    clone.meta.is_manual_slot = true;
+    clone.meta.saved_from_id = save.meta.saved_from_id || saveId;
+    clone.meta.save_slot_name = (slotName || '').trim().slice(0, 40) || `手动存档 ${save.meta.current_date}`;
+    clone.updated_at = Date.now();
+    clone.last_manual_save_at = clone.updated_at;
+    await persistSave(clone);
+    return {
+      ok: true,
+      save_id: newId,
+      save_slot_name: clone.meta.save_slot_name,
+      saved_at: clone.updated_at,
+    };
+  },
+
+  async restoreFromSlot(targetSaveId: string, sourceSlotId: string) {
+    const targetPrev = await loadSave(targetSaveId).catch(() => null);
+    const source = await loadSave(sourceSlotId);
+    const clone = structuredClone(source);
+    // Preserve target save_id & main save identity while snapshots stay intact
+    clone.save_id = targetSaveId;
+    clone.meta.save_id = targetSaveId;
+    clone.meta.is_manual_slot = false;
+    clone.meta.save_slot_name = targetPrev?.meta?.is_manual_slot ? (targetPrev.meta.save_slot_name || '') : '';
+    clone.updated_at = Date.now();
+    // Clear any in-flight live match sessions for targetSaveId
+    for (const k of Array.from(activeMatches.keys())) {
+      if (String(k).startsWith(`${targetSaveId}:`)) activeMatches.delete(k);
+    }
+    await persistSave(clone);
+    return {
+      ok: true,
+      save_id: targetSaveId,
+      restored_date: clone.meta.current_date,
+      restored_season: Number(clone.meta.current_season),
+    };
+  },
+
+  async renameSaveSlot(saveId: string, newName: string) {
+    const save = await loadSave(saveId);
+    save.meta.save_slot_name = (newName || '').trim().slice(0, 40);
+    save.updated_at = Date.now();
+    await persistSave(save);
+    return { ok: true, save_slot_name: save.meta.save_slot_name };
   },
 
   async exportSaveJson(saveId: string): Promise<string> {

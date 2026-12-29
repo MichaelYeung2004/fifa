@@ -1021,14 +1021,36 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                       调整为 {fmtEur(bidFeedback.counter)}
                     </button>
                   )}
-                  {bidFeedback.expectedWage && (
-                    <button
-                      onClick={() => setOfferedWage(Math.round(bidFeedback.expectedWage! * 1.1))}
-                      className="mt-1 underline font-semibold cursor-pointer"
-                    >
-                      提薪至 {fmtEur(Math.round(bidFeedback.expectedWage * 1.1))}/周
-                    </button>
-                  )}
+                  {dealMode === 'buy' && bidFeedback.expectedWage && (() => {
+                    const baseTarget = Math.round(bidFeedback.expectedWage * 1.15);
+                    const nextWage = baseTarget > offeredWage
+                      ? baseTarget
+                      : offeredWage < bidFeedback.expectedWage * 3.5
+                      ? Math.max(offeredWage + 1000, Math.round(offeredWage * 1.25))
+                      : 0;
+                    return (
+                      <div className="flex flex-wrap items-center gap-3 mt-1">
+                        {nextWage > offeredWage && (
+                          <button
+                            type="button"
+                            onClick={() => setOfferedWage(nextWage)}
+                            className="underline font-semibold cursor-pointer"
+                          >
+                            提薪至 {fmtEur(nextWage)}/周
+                          </button>
+                        )}
+                        {rolePromise !== 'key' && (
+                          <button
+                            type="button"
+                            onClick={() => setRolePromise('key')}
+                            className="underline font-semibold cursor-pointer"
+                          >
+                            提高定位至「绝对主力」
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}

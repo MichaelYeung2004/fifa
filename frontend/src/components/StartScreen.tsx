@@ -193,7 +193,12 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-sm text-slate-900 flex items-center gap-1.5 truncate">
-                      <span>{s.club_name}</span>
+                      <span>{s.save_slot_name || s.club_name}</span>
+                      {s.is_manual_slot && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                          快照
+                        </span>
+                      )}
                       <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                         {LEAGUE_ZH[s.league_code] || s.league_code}
                       </span>
@@ -203,7 +208,8 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
                         {s.game_mode === 'beginner' ? '新手版' : '专业版'}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 tabular-nums">
+                    <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 tabular-nums flex-wrap">
+                      {s.save_slot_name && <span className="text-slate-700 font-medium">{s.club_name}</span>}
                       <span>{fmtSeason(s.season)}</span>
                       <span>{s.current_date}</span>
                       <span className="text-green-700 font-semibold">{fmtEur(s.transfer_budget)}</span>
