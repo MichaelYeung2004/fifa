@@ -120,6 +120,19 @@ function seededUnit(seed: number, pid: number, salt = 1): number {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
+function parseFifaSecondaryPositions(cm: any[] | undefined, pObj: any): string[] {
+  const raw = cm && typeof cm[11] === 'string' ? cm[11].trim() : '';
+  if (raw) {
+    const parsed = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((pos) => pos && pos !== pObj.pos && pos !== 'GK')
+      .slice(0, 3);
+    if (parsed.length > 0) return parsed;
+  }
+  return computeSecondaryPositions(pObj);
+}
+
 function initPlayerDestiny(p: any, season: number, saveSeed: number) {
   if (typeof p.destiny_offset === 'number') return;
   const age = season - Number(p.birth_year || season - 20);
@@ -131,19 +144,19 @@ function initPlayerDestiny(p: any, season: number, saveSeed: number) {
   }
   const r = seededUnit(saveSeed, p.player_id, 17);
   const r2 = seededUnit(saveSeed, p.player_id, 31);
-  if (r < 0.17) {
-    // 17% Stalled / Unfulfilled wonderkid (bottleneck, poor adaptation, injuries)
-    p.destiny_offset = -(5 + Math.floor(r2 * 7)); // -5 to -11
-    if (r2 > 0.55) p.injury_proneness = Math.min(10, (p.injury_proneness || 6) + 1);
-  } else if (r < 0.30) {
-    // 13% Parallel-universe Breakout / Late Bloomer
-    p.destiny_offset = 5 + Math.floor(r2 * 7); // +5 to +11
+  if (r < 0.22) {
+    // 22% Stalled / Unfulfilled wonderkid (cannot predict every future superstar by hindsight!)
+    p.destiny_offset = -(6 + Math.floor(r2 * 7)); // -6 to -12
+    if (r2 > 0.5) p.injury_proneness = Math.min(10, (p.injury_proneness || 6) + 1);
   } else if (r < 0.38) {
-    // 8% Injury-prone fragile trajectory
-    p.destiny_offset = -(2 + Math.floor(r2 * 4)); // -2 to -5
+    // 16% Parallel-universe Breakout / Late Bloomer (unexpected sleeper gems!)
+    p.destiny_offset = 6 + Math.floor(r2 * 7); // +6 to +12
+  } else if (r < 0.47) {
+    // 9% Injury-prone fragile trajectory
+    p.destiny_offset = -(2 + Math.floor(r2 * 5)); // -2 to -6
     p.injury_proneness = Math.min(10, (p.injury_proneness || 6) + 2);
   } else {
-    // 62% Near-historical trajectory with mild +/-2 variance
+    // 53% Near-historical trajectory with mild +/-2 variance
     p.destiny_offset = Math.round((r2 - 0.5) * 4);
   }
 }
@@ -2301,6 +2314,52 @@ function ensureCleanLoanStates(save: any): boolean {
   return dirty;
 }
 
+async function ensureFifaCalibratedIfNeeded(save: any): Promise<boolean> {
+  if (save.fifa_fused_v1) return false;
+  try {
+    const season = Math.max(2010, Math.min(2025, Number(save.meta?.current_season || 2010)));
+    const [core, snap] = await Promise.all([
+      fetchGzipJson('players_core.json.gz'),
+      fetchGzipJson(`season_${season}.json.gz`),
+    ]);
+    const coreMap = new Map<number, any[]>();
+    for (const r of core.rows || []) coreMap.set(r[0], r);
+    const snapMap = new Map<number, any[]>();
+    for (const s of snap || []) snapMap.set(s[0], s);
+
+    for (const p of save.players || []) {
+      if (p.retired) continue;
+      const cm = coreMap.get(p.player_id);
+      if (cm) {
+        if (typeof cm[9] === 'number' && cm[9] > 45) p.potential = cm[9];
+        if (typeof cm[11] === 'string' && cm[11].trim()) {
+          const fifaSec = parseFifaSecondaryPositions(cm, p);
+          // Preserve any extra positions the user already trained in Pro Mode
+          const merged = Array.from(new Set([...fifaSec, ...(Array.isArray(p.secondary_positions) ? p.secondary_positions : [])])).filter(
+            (pos) => pos !== p.pos && pos !== 'GK'
+          );
+          p.secondary_positions = merged.slice(0, 4);
+        }
+      }
+      const hs = snapMap.get(p.player_id);
+      if (hs) {
+        // Sync 6-axis FIFA archetype cleanly while preserving the player's current earned dynamic_delta & exp_ceiling_delta
+        const diff = Math.round((p.ovr || hs[3]) - hs[3]);
+        p.pac = Math.max(25, Math.min(99, hs[4] + Math.round(diff * 0.75) + Math.round(p.d_pac || 0)));
+        p.sho = Math.max(25, Math.min(99, hs[5] + Math.round(diff * 0.75) + Math.round(p.d_sho || 0)));
+        p.pas = Math.max(25, Math.min(99, hs[6] + Math.round(diff * 0.75) + Math.round(p.d_pas || 0)));
+        p.dri = Math.max(25, Math.min(99, hs[7] + Math.round(diff * 0.75) + Math.round(p.d_dri || 0)));
+        p.def = Math.max(25, Math.min(99, hs[8] + Math.round(diff * 0.75) + Math.round(p.d_def || 0)));
+        p.phy = Math.max(25, Math.min(99, hs[9] + Math.round(diff * 0.75) + Math.round(p.d_phy || 0)));
+      }
+    }
+    save.fifa_fused_v1 = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
@@ -2315,8 +2374,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b8 = ensureCuratedLegendsIfNeeded(cached);
     const b9 = ensureCleanLoanStates(cached);
     const b10 = ensureClubYouthAcademies(cached, false) > 0;
+    const b11 = await ensureFifaCalibratedIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -2333,8 +2393,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b8 = ensureCuratedLegendsIfNeeded(s);
   const b9 = ensureCleanLoanStates(s);
   const b10 = ensureClubYouthAcademies(s, false) > 0;
+  const b11 = await ensureFifaCalibratedIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11) await persistSave(s);
   return s;
 }
 
@@ -4172,7 +4233,7 @@ export const localApi = {
         season_rating_cnt: 0,
         retired: 0,
       };
-      pObj.secondary_positions = computeSecondaryPositions(pObj);
+      pObj.secondary_positions = parseFifaSecondaryPositions(cm, pObj);
       initPlayerDestiny(pObj, season, destinySeed);
       players.push(pObj);
     }
@@ -6374,10 +6435,12 @@ export const localApi = {
     // 2.5 End-of-season automatic Loan Returns!
     const returnedToMe: string[] = [];
     const departedLoans: string[] = [];
+    const loanedOutReturnedIds = new Set<number>();
     for (const p of save.players) {
       if (p.retired || !p.loan_parent_club_id || p.loan_parent_club_id <= 0) continue;
       if (p.loan_until_season <= oldSeason) {
         if (p.loan_parent_club_id === myCid && p.club_id !== myCid) {
+          loanedOutReturnedIds.add(p.player_id);
           returnedToMe.push(`${p.name}（现能力 ${p.ovr}，${p.season_apps}场 ${p.season_goals}球）`);
         } else if (p.club_id === myCid && p.loan_parent_club_id !== myCid) {
           departedLoans.push(`${p.name}（返回 ${save.clubs[String(p.loan_parent_club_id)]?.name || '原俱乐部'}）`);
@@ -6390,11 +6453,14 @@ export const localApi = {
       }
     }
 
-    // 3. Evolve existing players (Alternate-Universe Destiny + Lived Experience + Historical Anchor!)
+    // 3. Evolve existing players (Alternate-Universe Destiny + Pro Development Quality + Historical Anchor!)
     const snapMap = new Map<number, any[]>();
     for (const s of newSnap) snapMap.set(s[0], s);
 
     const isUnemployedPre = save.meta.is_unemployed === '1';
+    const isProModeRoll = !isBeginnerSave(save);
+    const coachLv = Number(save.training_plan?.coach_level ?? 3);
+    const teamFocusRoll = String(save.training_plan?.team_focus || 'balanced');
     const destinySeed = Number(save.destiny_seed || 12345);
     const expiredFreeDepartures: string[] = [];
     const expiringNextYear: string[] = [];
@@ -6412,28 +6478,67 @@ export const localApi = {
         continue;
       }
 
-      // Lived-experience career trajectory impact for user's players (playing time, form, injuries & hoarding!)
+      // Lived-experience career trajectory impact for user's players (playing time, training, form, morale, injuries & anti-hoarding!)
       const wasMyPlayer = p.club_id === myCid;
+      const wasLoanedOut = loanedOutReturnedIds.has(p.player_id);
       const avgR = p.season_rating_cnt > 0 ? p.season_rating_sum / p.season_rating_cnt : 6.5;
       const prevBase = p.base_ovr;
+      let proDevMult = 1.0;
+
       if (wasMyPlayer) {
-        if (age <= 24 && p.season_apps >= 22 && (avgR >= 7.25 || (p.season_goals || 0) >= 14)) {
-          const boost = avgR >= 7.5 || (p.season_goals || 0) >= 18 ? 2.6 : 1.6;
-          p.exp_ceiling_delta = Math.min(9, (p.exp_ceiling_delta || 0) + boost);
-          if (boost >= 2.0 || (p.exp_ceiling_delta || 0) >= 3.0) {
-            breakoutNotes.push(`${p.name}（${p.season_apps}场，均分 ${avgR.toFixed(2)}，上限突破）`);
+        if (wasLoanedOut) {
+          // Productive loan spell counts as real match development (rewards loaning out wonderkids instead of bench hoarding!)
+          proDevMult = p.season_apps >= 20 ? 1.04 : p.season_apps >= 10 ? 0.88 : 0.72;
+          if (age <= 23 && p.season_apps >= 22 && avgR >= 7.0) {
+            p.exp_ceiling_delta = Math.min(10, (p.exp_ceiling_delta || 0) + 1.2);
           }
-        } else if (age <= 24 && p.season_apps >= 16 && avgR >= 6.85) {
-          p.exp_ceiling_delta = Math.min(9, (p.exp_ceiling_delta || 0) + 0.7);
-        } else if (age <= 23 && !p.is_youth && p.season_apps < 8) {
-          // Hoarding wonderkids on the bench permanently erodes their development!
-          const drop = p.season_apps < 4 ? 2.8 : 1.6;
-          p.exp_ceiling_delta = Math.max(-10, (p.exp_ceiling_delta || 0) - drop);
-          stalledNotes.push(`${p.name}（仅出场 ${p.season_apps} 次，缺乏实战锻炼导致成长受阻）`);
-        }
-        if ((p.season_injury_days || 0) >= 42) {
-          p.exp_ceiling_delta = Math.max(-10, (p.exp_ceiling_delta || 0) - 1.6);
-          stalledNotes.push(`${p.name}（赛季累计伤缺 ${p.season_injury_days} 天，身体机能受损）`);
+        } else {
+          // Compute true Pro Mode coaching & playing-time development multiplier for U24 players
+          if (isProModeRoll && age <= 24) {
+            const apps = p.season_apps || 0;
+            const starts = p.season_starts || 0;
+            let ptMult = 1.0;
+            if (p.is_youth) {
+              // Academy U19 gets steady youth-team matches, scaled by coach quality & youth focus
+              ptMult = 0.68;
+            } else if (apps < 6) {
+              ptMult = 0.0; // Hoarded on bench: zero breakout!
+            } else if (apps < 14) {
+              ptMult = 0.35; // Sparse sub appearances: loses most of historical leap
+            } else if (apps < 22 || starts < 12) {
+              ptMult = 0.68; // Rotation player: moderate growth
+            } else {
+              ptMult = 1.0; // Regular starter: full growth potential unlocked
+            }
+            const coachMod = (coachLv - 3) * 0.07; // Lv5 +0.14, Lv1 -0.14
+            const focusMod = (teamFocusRoll === 'youth' ? 0.1 : 0) + (p.individual_focus ? 0.06 : 0);
+            const formMod = apps >= 14 ? (avgR >= 7.25 ? 0.2 : avgR < 6.45 ? -0.22 : 0) : 0;
+            const moraleMod = (p.morale ?? 75) < 52 ? -0.16 : (p.morale ?? 75) >= 84 ? 0.06 : 0;
+            const injMod = (p.season_injury_days || 0) >= 42 ? -0.24 : 0;
+            proDevMult = Math.max(0, Math.min(1.28, ptMult + coachMod + focusMod + formMod + moraleMod + injMod));
+          }
+
+          if (age <= 24 && p.season_apps >= 22 && (avgR >= 7.25 || (p.season_goals || 0) >= 14)) {
+            const boost = avgR >= 7.5 || (p.season_goals || 0) >= 18 ? 2.8 : 1.7;
+            p.exp_ceiling_delta = Math.min(10, (p.exp_ceiling_delta || 0) + boost);
+            if (boost >= 2.0 || (p.exp_ceiling_delta || 0) >= 3.0) {
+              breakoutNotes.push(`${p.name}（${p.season_apps}场，均分 ${avgR.toFixed(2)}，实战与培养驱动上限突破）`);
+            }
+          } else if (age <= 24 && p.season_apps >= 16 && avgR >= 6.85) {
+            p.exp_ceiling_delta = Math.min(10, (p.exp_ceiling_delta || 0) + 0.8);
+          } else if (age <= 23 && !p.is_youth && p.season_apps < 10) {
+            // Hoarding wonderkids on the bench permanently erodes their ceiling!
+            const drop = p.season_apps < 4 ? 3.2 : p.season_apps < 7 ? 2.0 : 1.1;
+            p.exp_ceiling_delta = Math.max(-12, (p.exp_ceiling_delta || 0) - drop);
+            stalledNotes.push(`${p.name}（仅出场 ${p.season_apps} 次，囤积缺乏实战导致成长停滞）`);
+          }
+          if (age <= 24 && !p.is_youth && p.season_apps >= 12 && avgR < 6.45) {
+            p.exp_ceiling_delta = Math.max(-12, (p.exp_ceiling_delta || 0) - 1.3);
+          }
+          if ((p.season_injury_days || 0) >= 42) {
+            p.exp_ceiling_delta = Math.max(-12, (p.exp_ceiling_delta || 0) - 1.8);
+            stalledNotes.push(`${p.name}（赛季累计伤缺 ${p.season_injury_days} 天，身体机能受损）`);
+          }
         }
       }
 
@@ -6447,19 +6552,34 @@ export const localApi = {
       if (hs && newSeason <= 2025) {
         histOvrAnchor = hs[3];
         let appliedDiv = Math.round(totalDiv * divProgress);
+        let targetBase: number;
         // Smooth diminishing returns above 86 OVR so breakout stars peak realistically around 87-91 rather than flooding 95+!
         if (appliedDiv > 0 && hs[3] + appliedDiv > 86) {
-          const baseOver = Math.max(0, hs[3] - 86);
           const extraOver = Math.max(0, hs[3] + appliedDiv - Math.max(86, hs[3]));
           const maxCap = hs[3] >= 90 ? 95 : 91;
-          newBase = Math.min(maxCap, Math.max(86, hs[3]) + Math.round(extraOver * 0.42) - (baseOver > 0 ? 0 : 0));
+          targetBase = Math.min(maxCap, Math.max(86, hs[3]) + Math.round(extraOver * 0.42));
         } else {
-          newBase = Math.max(48, Math.min(95, hs[3] + appliedDiv));
+          targetBase = Math.max(48, Math.min(95, hs[3] + appliedDiv));
         }
-        // Anti-hoarding guard: benched U23 at user's club cannot magically gain +5 OVR from real-life history!
-        if (wasMyPlayer && age <= 23 && !p.is_youth && p.season_apps < 8) {
-          const maxGain = p.season_apps < 3 ? -1 : 1;
-          newBase = Math.min(newBase, Math.max(48, prevBase + maxGain));
+
+        if (wasMyPlayer && isProModeRoll && age <= 24) {
+          // Pro Mode: young players must EARN upward leaps through actual playing time, training & form (or productive loans)!
+          if (targetBase > prevBase) {
+            const earnedStep = Math.round((targetBase - prevBase) * proDevMult);
+            newBase = Math.max(48, Math.min(95, prevBase + earnedStep));
+            if (!wasLoanedOut && !p.is_youth && (p.season_apps || 0) < 4) {
+              newBase = Math.max(48, prevBase - 1);
+            }
+          } else {
+            newBase = targetBase;
+          }
+        } else {
+          newBase = targetBase;
+          // Anti-hoarding guard even in Beginner Mode
+          if (wasMyPlayer && !wasLoanedOut && age <= 23 && !p.is_youth && p.season_apps < 8) {
+            const maxGain = p.season_apps < 3 ? -1 : 1;
+            newBase = Math.min(newBase, Math.max(48, prevBase + maxGain));
+          }
         }
         const attrShift = Math.round((newBase - hs[3]) * 0.85);
         p.pac = Math.min(99, Math.max(25, hs[4] + attrShift + Math.round(p.d_pac || 0)));
@@ -6548,7 +6668,7 @@ export const localApi = {
           position_train_progress: 0,
           season_apps: 0, season_starts: 0, season_goals: 0, season_assists: 0, season_rating_sum: 0, season_rating_cnt: 0, retired: 0,
         };
-        newY.secondary_positions = computeSecondaryPositions(newY);
+        newY.secondary_positions = parseFifaSecondaryPositions(cm, newY);
         initPlayerDestiny(newY, newSeason, destinySeed);
         save.players.push(newY);
         newYouthCnt++;
