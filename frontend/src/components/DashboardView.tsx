@@ -179,7 +179,7 @@ export const DashboardView: React.FC<Props> = ({
               {trainingBrief.new_offers > 0 && (
                 <span className="font-semibold text-amber-800">收到 {trainingBrief.new_offers} 份新转会报价</span>
               )}
-              <span className="text-emerald-700">可在开赛前先去「阵容战术」查看对手首发并微调部署</span>
+              <span className="text-emerald-700">可在开赛前先去「阵容战术」参考对手近期情报并布置阵型</span>
             </div>
           </div>
           {onDismissTraining && (
@@ -412,7 +412,8 @@ export const DashboardView: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50/70 border border-slate-100 text-[11px]">
                   <div className="text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span>
-                      对手情报：<strong className="text-slate-900">{next_match.opponent_formation}</strong>（{next_match.opponent_style}）
+                      {next_match.opponent_from_last_match ? '对手上场情报' : '对手惯用情报'}：
+                      <strong className="text-slate-900">{next_match.opponent_formation}</strong>（{next_match.opponent_style} · 临场可变阵）
                     </span>
                     {next_match.opponent_rank && <span className="text-slate-400">· 第{next_match.opponent_rank}名</span>}
                     {next_match.opponent_avg_ovr && <span className="text-slate-400 tabular-nums">· 首发均分 {next_match.opponent_avg_ovr}</span>}

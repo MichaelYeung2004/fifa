@@ -1,4 +1,11 @@
 import { FORMATIONS, posFit } from './formations';
+import {
+  computeTacticalMatchupMod,
+  selectRlInMatchAction,
+  scoreFormationFit,
+  TacticalSetup,
+  InMatchActionId,
+} from './aiTacticsBrain';
 
 export const LEAGUE_GOAL_MULT: Record<string, number> = {
   L1: 1.19,   // 德甲真实场均 ~3.05
@@ -86,6 +93,10 @@ interface TeamMatchState {
   shout_att: number;
   shout_def: number;
   shout_until_min: number;
+  last_ai_action?: string;
+  last_ai_eval_min?: number;
+  last_known_reds?: number;
+  last_shout_min?: number;
   goals: number;
   shots: number;
   sot: number;
@@ -120,7 +131,7 @@ const POS_DRAIN_RATE: Record<string, number> = {
   RB: 0.46,
 };
 
-function strengthProfile(team: TeamMatchState, minute: number): [number, number, number, number] {
+function strengthProfile(team: TeamMatchState, opp: TeamMatchState, minute: number): [number, number, number, number] {
   const act = team.starters.filter((p) => p.red === 0);
   if (!act.length) return [50, 50, 50, 50];
   const attP: number[] = [];
@@ -128,15 +139,22 @@ function strengthProfile(team: TeamMatchState, minute: number): [number, number,
   const defP: number[] = [];
   const gkP: number[] = [];
   let sumAll = 0;
+  let outfieldStamSum = 0;
+  let outfieldCount = 0;
   for (const p of act) {
     const e = effOvr(p);
     sumAll += e;
     if (p.slot_pos === 'GK') gkP.push(e);
-    else if (['CB', 'LB', 'RB'].includes(p.slot_pos)) defP.push(e);
-    else if (['DM', 'CM', 'AM'].includes(p.slot_pos)) midP.push(e);
-    else attP.push(e);
+    else {
+      outfieldStamSum += p.stamina;
+      outfieldCount += 1;
+      if (['CB', 'LB', 'RB'].includes(p.slot_pos)) defP.push(e);
+      else if (['DM', 'CM', 'AM'].includes(p.slot_pos)) midP.push(e);
+      else attP.push(e);
+    }
   }
   const avgAll = sumAll / act.length;
+  const avgOutStam = outfieldCount > 0 ? outfieldStamSum / outfieldCount : 80;
   let att = attP.length ? attP.reduce((a, b) => a + b, 0) / attP.length : avgAll * 0.9;
   let mid = midP.length ? midP.reduce((a, b) => a + b, 0) / midP.length : avgAll;
   let dfn = defP.length ? defP.reduce((a, b) => a + b, 0) / defP.length : avgAll * 0.9;
@@ -150,9 +168,30 @@ function strengthProfile(team: TeamMatchState, minute: number): [number, number,
     dfn *= pen;
   }
 
-  att *= 1 + team.mentality * 0.045 + (team.tempo - 1) * 0.015 + (team.pressing - 1) * 0.02;
-  dfn *= 1 - team.mentality * 0.04 + (team.pressing - 1) * 0.015;
-  mid *= 1 + (team.pressing - 1) * 0.025;
+  // Base tactical stance trade-offs (no strictly dominant free lunch: high press pushes line up & risks counters!)
+  att *= 1 + team.mentality * 0.044 + (team.tempo - 1) * 0.012 + (team.pressing - 1) * 0.012;
+  dfn *= 1 - team.mentality * 0.040 - (team.pressing - 1) * 0.012;
+  mid *= 1 + (team.pressing - 1) * 0.016 - (team.tempo - 1) * 0.012;
+
+  // Real tactical rock-paper-scissors matchup & high-press fatigue decay
+  const mySetup: TacticalSetup = {
+    formation: team.formation,
+    mentality: team.mentality,
+    pressing: team.pressing,
+    tempo: team.tempo,
+    width: team.width,
+  };
+  const oppSetup: TacticalSetup = {
+    formation: opp.formation,
+    mentality: opp.mentality,
+    pressing: opp.pressing,
+    tempo: opp.tempo,
+    width: opp.width,
+  };
+  const matchup = computeTacticalMatchupMod(mySetup, oppSetup, avgOutStam);
+  att *= 1 + matchup.attMod;
+  mid *= 1 + matchup.midMod;
+  dfn *= 1 + matchup.defMod;
 
   if (minute <= team.shout_until_min) {
     att *= 1 + team.shout_att;
@@ -259,7 +298,15 @@ export class LiveMatchSession {
   player_side: 'home' | 'away';
   is_knockout: boolean;
   ai_coach_both: boolean;
+  ai_mode: { home: 'rl' | 'legacy'; away: 'rl' | 'legacy' } = { home: 'rl', away: 'rl' };
+  rl_action_override?: {
+    home?: (stateKey: string, defaultAction: InMatchActionId) => InMatchActionId;
+    away?: (stateKey: string, defaultAction: InMatchActionId) => InMatchActionId;
+  };
   ai_decisions: string[] = [];
+  opp_scouted_formation = '';
+  opp_surprise_note = '';
+  opp_surprise_switched = false;
   match_form_h = 0;
   match_form_a = 0;
   minute = 0;
@@ -327,7 +374,7 @@ export class LiveMatchSession {
     return pickWeighted(players, ws);
   }
 
-  private aiManage(team: TeamMatchState, opp: TeamMatchState) {
+  private aiManageLegacy(team: TeamMatchState, opp: TeamMatchState) {
     const side: 'home' | 'away' = team === this.home ? 'home' : 'away';
     const subCap = this.extra_time ? Math.min(team.max_subs, 5) : 4;
     if (this.minute >= 58 && team.subs_used < subCap && team.bench.length > 0) {
@@ -382,6 +429,258 @@ export class LiveMatchSession {
     }
   }
 
+  private aiManage(team: TeamMatchState, opp: TeamMatchState) {
+    const side: 'home' | 'away' = team === this.home ? 'home' : 'away';
+    if (this.ai_mode[side] === 'legacy') {
+      this.aiManageLegacy(team, opp);
+      return;
+    }
+
+    const logAi = (msg: string) => {
+      if (this.ai_coach_both && side === this.player_side) {
+        this.ai_decisions.push(`${this.minute}' ${msg}`);
+      }
+    };
+
+    const aggSelf = side === 'home' ? this.aggregate_before.home : this.aggregate_before.away;
+    const aggOpp = side === 'home' ? this.aggregate_before.away : this.aggregate_before.home;
+    const diff = (team.goals + aggSelf) - (opp.goals + aggOpp);
+    const activeOut = team.starters.filter((p) => p.red === 0 && p.slot_pos !== 'GK');
+    const myReds = team.starters.filter((p) => p.red > 0).length;
+    const oppReds = opp.starters.filter((p) => p.red > 0).length;
+    const avgStam = activeOut.length ? activeOut.reduce((s, p) => s + p.stamina, 0) / activeOut.length : 80;
+    const subCap = this.extra_time ? Math.min(team.max_subs, 6) : Math.min(team.max_subs, 5);
+
+    // 1. Smart Substitutions (Anti-Red-Card, Chasing Attack, Closing Defense, Fatigue/Form)
+    if (team.subs_used < subCap && team.bench.length > 0) {
+      const findBestBenchForSlot = (slotPos: string, minFit = 0.72) => {
+        let bestB: any = null;
+        let bestSc = -1;
+        for (const b of team.bench) {
+          if (b.pos === 'GK' && slotPos !== 'GK') continue;
+          const fit = posFit(b.pos, slotPos, b.secondary_positions);
+          if (fit < minFit) continue;
+          const sc = fit * Number(b.ovr || 65) * (0.9 + Math.min(100, Number(b.fitness ?? 95)) / 1000);
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestB = b;
+          }
+        }
+        return bestB;
+      };
+
+      let subbed = false;
+
+      // 1a. Anti-Red-Card Sub: protect booked defenders/midfielders from a costly 2nd yellow!
+      if (this.minute >= 48 && !subbed) {
+        const bookedRisk = activeOut
+          .filter((p) => p.yellow >= 1 && ['CB', 'DM', 'LB', 'RB', 'CM'].includes(p.slot_pos))
+          .sort((a, b) => a.stamina - b.stamina);
+        for (const outP of bookedRisk) {
+          const bestB = findBestBenchForSlot(outP.slot_pos, 0.78);
+          if (bestB && Number(bestB.ovr || 65) >= outP.ovr - 7 && (this.minute >= 54 || outP.stamina < 76 || diff >= 0)) {
+            if (this.makeSubstitution(side, outP.player_id, bestB.player_id)) {
+              logAi(`防红牌换人：${bestB.name} 换下背黄的 ${outP.name}`);
+              subbed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // 1b. Chasing-Goal Attacking Sub (trailing after 58'): inject fresh firepower!
+      if (!subbed && this.minute >= 58 && diff < 0) {
+        const freshAtt = team.bench
+          .filter((b) => ['ST', 'LW', 'RW', 'AM'].includes(b.pos))
+          .sort((a, b) => Number(b.ovr || 65) - Number(a.ovr || 65))[0];
+        if (freshAtt) {
+          // Prefer subbing tired/low-rated attacker or extra DM when chasing
+          const targets = activeOut
+            .filter((p) => ['ST', 'LW', 'RW', 'AM', 'DM', 'CM'].includes(p.slot_pos))
+            .sort((a, b) => {
+              const scoreA = a.stamina + (a.rating - 6.3) * 16 + (['ST', 'LW', 'RW', 'AM'].includes(a.slot_pos) ? 0 : -4);
+              const scoreB = b.stamina + (b.rating - 6.3) * 16 + (['ST', 'LW', 'RW', 'AM'].includes(b.slot_pos) ? 0 : -4);
+              return scoreA - scoreB;
+            });
+          const outP = targets[0];
+          if (outP && (outP.stamina < 73 || outP.rating < 6.3 || (this.minute >= 68 && outP.stamina < 80))) {
+            const fit = posFit(freshAtt.pos, outP.slot_pos, freshAtt.secondary_positions);
+            if (fit >= 0.65 || (['DM', 'CM'].includes(outP.slot_pos) && this.minute >= 66)) {
+              if (this.makeSubstitution(side, outP.player_id, freshAtt.player_id)) {
+                logAi(`加强进攻换人：${freshAtt.name} 换下 ${outP.name}`);
+                subbed = true;
+              }
+            }
+          }
+        }
+      }
+
+      // 1c. Closing-Out Defensive Sub (leading by 1 after 73'): bring on fresh defensive steel!
+      if (!subbed && this.minute >= 73 && diff === 1) {
+        const freshDef = team.bench
+          .filter((b) => ['DM', 'CB', 'LB', 'RB', 'CM'].includes(b.pos))
+          .sort((a, b) => Number(b.ovr || 65) - Number(a.ovr || 65))[0];
+        if (freshDef) {
+          const tiredTarget = activeOut
+            .filter((p) => ['CB', 'DM', 'LB', 'RB', 'CM', 'LW', 'RW', 'AM'].includes(p.slot_pos))
+            .sort((a, b) => a.stamina - b.stamina)[0];
+          if (tiredTarget && tiredTarget.stamina < 75) {
+            const fit = posFit(freshDef.pos, tiredTarget.slot_pos, freshDef.secondary_positions);
+            if (fit >= 0.68 || (['LW', 'RW', 'AM'].includes(tiredTarget.slot_pos) && this.minute >= 78)) {
+              if (this.makeSubstitution(side, tiredTarget.player_id, freshDef.player_id)) {
+                logAi(`守胜换人：${freshDef.name} 换下 ${tiredTarget.name}`);
+                subbed = true;
+              }
+            }
+          }
+        }
+      }
+
+      // 1d. Standard Fatigue & Underperformance Sub
+      if (!subbed && this.minute >= 55) {
+        const cands = [...activeOut].sort((a, b) => (a.stamina + (a.rating - 6.2) * 16) - (b.stamina + (b.rating - 6.2) * 16));
+        const outP = cands[0];
+        const stamThreshold = this.extra_time ? 78 : this.minute >= 72 ? 73 : 64;
+        if (outP && (outP.stamina < stamThreshold || (this.minute >= 64 && outP.rating < 6.05))) {
+          const bestB = findBestBenchForSlot(outP.slot_pos, 0.72);
+          if (bestB) {
+            if (this.makeSubstitution(side, outP.player_id, bestB.player_id)) {
+              logAi(`体能轮换：${bestB.name} 换下 ${outP.name}`);
+              subbed = true;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. RL-Driven Tactical & Formation Decisions (at halftime, red card, or key intervals from 50' onward)
+    const redChanged = myReds !== (team.last_known_reds ?? 0);
+    team.last_known_reds = myReds;
+    const dueForEval =
+      redChanged ||
+      this.minute === 46 ||
+      (this.minute >= 52 && (this.minute - (team.last_ai_eval_min ?? 0) >= 8 || this.minute === 78 || this.minute === 91 || this.minute === 106));
+
+    if (!dueForEval) {
+      // Lightweight continuous guard: drop high press when squad stamina dips into fatigue penalty zone!
+      if (team.pressing === 2 && avgStam < 60 && !(diff < 0 && this.minute >= 78)) {
+        team.pressing = 1;
+        logAi(`体能下降，主动降低高位逼抢强度以稳固防线`);
+      }
+      return;
+    }
+    team.last_ai_eval_min = this.minute;
+
+    const defaultAction = selectRlInMatchAction(this.minute, this.extra_time, diff, myReds, oppReds);
+    const phaseKey = this.extra_time || this.minute > 90 ? 'et' : this.minute >= 80 ? 'crunch' : this.minute >= 65 ? 'late' : 'mid';
+    const diffKey = diff <= -2 ? 'trail_2plus' : diff === -1 ? 'trail_1' : diff === 0 ? 'level' : diff === 1 ? 'lead_1' : 'lead_2plus';
+    const manKey = myReds > oppReds ? 'down_men' : oppReds > myReds ? 'up_men' : 'even_men';
+    const stateKey = `${phaseKey}|${diffKey}|${manKey}`;
+    const overrideFn = this.rl_action_override?.[side];
+    const action: InMatchActionId = overrideFn ? overrideFn(stateKey, defaultAction) : defaultAction;
+
+    const oppThreeAtb = opp.formation === '3-5-2' || opp.formation === '3-4-2-1' || opp.formation === '5-3-2';
+    // Choose best formation from candidate list for active players
+    const pickBestLiveFormation = (candidates: string[]): string | undefined => {
+      const actRaw = team.starters.filter((p) => p.red === 0);
+      if (actRaw.length < 10) return undefined;
+      let bestF = team.formation;
+      let bestS = scoreFormationFit(actRaw, team.formation) + 1.2;
+      for (const f of candidates) {
+        if (f === team.formation) continue;
+        const sc = scoreFormationFit(actRaw, f) + 0.8;
+        if (sc > bestS) {
+          bestS = sc;
+          bestF = f;
+        }
+      }
+      return bestF !== team.formation ? bestF : undefined;
+    };
+
+    let nextForm: string | undefined = undefined;
+    let nextM = team.mentality;
+    let nextP = team.pressing;
+    let nextT = team.tempo;
+    let nextW = team.width;
+    let wantShout: string | null = null;
+
+    if (action === 'all_out_blitz') {
+      nextM = 2;
+      nextP = avgStam >= 56 ? 2 : 1;
+      nextT = opp.pressing === 2 ? 2 : opp.pressing === 0 ? 0 : 2;
+      nextW = oppThreeAtb ? 2 : opp.width === 2 ? 0 : 2;
+      if (['5-3-2', '4-1-4-1', '4-4-2'].includes(team.formation)) {
+        nextForm = pickBestLiveFormation(['4-3-3', '3-4-2-1', '4-2-3-1']);
+      }
+      wantShout = 'attack';
+    } else if (action === 'push_attack') {
+      nextM = 1;
+      nextP = avgStam >= 62 ? 2 : 1;
+      nextT = opp.pressing === 2 ? 2 : opp.pressing === 0 ? 0 : 1;
+      nextW = oppThreeAtb ? 2 : opp.width === 2 ? 0 : 1;
+      if (team.formation === '5-3-2') {
+        nextForm = pickBestLiveFormation(['4-2-3-1', '4-3-3', '3-4-2-1']);
+      }
+      wantShout = diff < 0 ? 'encourage' : null;
+    } else if (action === 'exploit_man_adv') {
+      nextM = Math.max(1, team.mentality);
+      nextP = avgStam >= 62 ? 2 : 1;
+      nextT = 0; // Patient possession stretches & exhausts 10-man opponent
+      nextW = 2;
+      wantShout = diff <= 0 ? 'attack' : 'encourage';
+    } else if (action === 'tight_counter') {
+      nextM = -1;
+      nextP = opp.tempo === 0 && avgStam >= 66 ? 2 : 1;
+      nextT = opp.pressing === 2 ? 2 : opp.pressing === 0 ? 0 : 2;
+      nextW = oppThreeAtb ? 2 : 0;
+      wantShout = this.minute >= 74 && diff > 0 ? 'focus' : null;
+    } else if (action === 'park_the_bus') {
+      nextM = this.minute >= 78 || this.extra_time ? -2 : -1;
+      nextP = 0;
+      nextT = 2;
+      nextW = 0;
+      if (!['5-3-2', '4-1-4-1'].includes(team.formation)) {
+        nextForm = pickBestLiveFormation(['5-3-2', '4-1-4-1']);
+      }
+      wantShout = 'tighten';
+    } else if (action === 'protect_10_men') {
+      nextM = -1;
+      nextP = 0;
+      nextT = 2;
+      nextW = 0;
+      if (!['4-1-4-1', '5-3-2'].includes(team.formation)) {
+        nextForm = pickBestLiveFormation(['4-1-4-1', '5-3-2']);
+      }
+      wantShout = 'focus';
+    } else {
+      // hold_steady: preserve base plan while live-countering opponent's tempo/width & protecting tired pressers
+      if (avgStam < 63 && nextP === 2) nextP = 1;
+      if (opp.pressing === 2) nextT = 2;
+      else if (opp.pressing <= 1 && opp.tempo !== 0) nextT = 0;
+      if (oppThreeAtb) nextW = 2;
+      else if (opp.width === 2) nextW = 0;
+    }
+
+    const changedTactics =
+      Boolean(nextForm) || nextM !== team.mentality || nextP !== team.pressing || nextT !== team.tempo || nextW !== team.width;
+    if (changedTactics) {
+      const prevM = team.mentality;
+      this.updateTactics(side, nextForm, nextM, nextP, nextT, nextW);
+      if (nextForm) {
+        logAi(`临场变阵为 ${nextForm}（${MENTALITY_LABELS[nextM]}）`);
+      } else if (nextM !== prevM) {
+        logAi(`临场调整心态为「${MENTALITY_LABELS[nextM]}」`);
+      }
+    }
+
+    if (wantShout && this.minute >= 55 && this.minute - (team.last_shout_min ?? -20) >= 16) {
+      team.last_shout_min = this.minute;
+      this.applyShout(side, wantShout);
+      logAi(`场边喊话：${SHOUT_EFFECTS[wantShout]?.[0] || wantShout}`);
+    }
+    team.last_ai_action = action;
+  }
+
   updateTactics(side: 'home' | 'away', formation: string | undefined, mentality: number, pressing: number, tempo: number, width: number) {
     const team = side === 'home' ? this.home : this.away;
     const isAway = side === 'away';
@@ -392,13 +691,36 @@ export class LiveMatchSession {
     if (formation && FORMATIONS[formation] && formation !== team.formation) {
       team.formation = formation;
       const slots = FORMATIONS[formation];
-      team.starters.slice(0, 11).forEach((p, idx) => {
-        const sl = slots[idx];
-        p.slot_label = sl.label;
-        p.slot_pos = sl.pos;
-        p.base_x = isAway ? 100 - sl.x : sl.x;
-        p.base_y = isAway ? 100 - sl.y : sl.y;
-      });
+      // Optimally assign on-pitch players to the new formation slots (keeping GK at GK and maximizing posFit * ovr!)
+      const pool = [...team.starters.slice(0, 11)];
+      const reassigned: PitchPlayer[] = new Array(Math.min(11, pool.length));
+      const usedIdx = new Set<number>();
+      for (let sIdx = 0; sIdx < Math.min(11, slots.length); sIdx++) {
+        const sl = slots[sIdx];
+        let bestIdx = -1;
+        let bestVal = -1;
+        for (let pIdx = 0; pIdx < pool.length; pIdx++) {
+          if (usedIdx.has(pIdx)) continue;
+          const p = pool[pIdx];
+          // Sent-off players keep lowest priority so active players take key roles
+          const activeBonus = p.red > 0 ? 0.05 : 1.0;
+          const val = p.ovr * posFit(p.pos, sl.pos, p.secondary_positions) * activeBonus;
+          if (val > bestVal) {
+            bestVal = val;
+            bestIdx = pIdx;
+          }
+        }
+        if (bestIdx >= 0) {
+          usedIdx.add(bestIdx);
+          const p = pool[bestIdx];
+          p.slot_label = sl.label;
+          p.slot_pos = sl.pos;
+          p.base_x = isAway ? 100 - sl.x : sl.x;
+          p.base_y = isAway ? 100 - sl.y : sl.y;
+          reassigned[sIdx] = p;
+        }
+      }
+      team.starters = reassigned.filter(Boolean);
       this.events.push({
         minute: this.minute,
         type: 'tactic',
@@ -495,6 +817,16 @@ export class LiveMatchSession {
     if (this.finished) return this.getState();
     this.minute += 1;
 
+    if (this.minute === 1 && this.opp_surprise_note) {
+      const oppSide: 'home' | 'away' = this.player_side === 'home' ? 'away' : 'home';
+      this.events.push({
+        minute: 1,
+        type: 'tactic',
+        side: oppSide,
+        text: this.opp_surprise_note,
+      });
+    }
+
     if (this.ai_coach_both) {
       this.aiManage(this.home, this.away);
       this.aiManage(this.away, this.home);
@@ -569,8 +901,8 @@ export class LiveMatchSession {
       return this.getState();
     }
 
-    let [hAtt, hMid, hDef, hGk] = strengthProfile(this.home, this.minute);
-    let [aAtt, aMid, aDef, aGk] = strengthProfile(this.away, this.minute);
+    let [hAtt, hMid, hDef, hGk] = strengthProfile(this.home, this.away, this.minute);
+    let [aAtt, aMid, aDef, aGk] = strengthProfile(this.away, this.home, this.minute);
     hAtt += 1.1 + this.match_form_h;
     hMid += 1.1 + this.match_form_h;
     hDef += 0.9 + this.match_form_h * 0.8;
@@ -888,6 +1220,8 @@ export class LiveMatchSession {
       goal_scorers: this.goal_scorers,
       penalties: this.penalties,
       extra_time: this.extra_time,
+      opp_scouted_formation: this.opp_scouted_formation,
+      opp_surprise_switched: this.opp_surprise_switched,
       aggregate: { home: this.home.goals + this.aggregate_before.home, away: this.away.goals + this.aggregate_before.away },
       home: {
         club_id: this.home.club_id,

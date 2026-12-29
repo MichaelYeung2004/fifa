@@ -136,7 +136,7 @@ try {
    const afterSummer=await read(proId);
    const aiDeals=afterSummer.transfers.filter(t=>t.is_ai_deal);
    assert(aiDeals.length>=15,`expected active summer AI market, got ${aiDeals.length}`);
-   const rivals=new Set(['418:131','131:418','418:13','13:418','985:31','31:985','985:281','281:985','11:148','148:11','46:5','5:46','46:506','506:46','27:16','16:27']);
+   const rivals=new Set(['418:131','131:418','418:13','13:418','985:31','31:985','985:281','281:985','11:148','148:11','46:5','5:46','46:506','506:46','27:16','16:27','16:33','33:16']);
    const movedOnce=new Set();
    for(const d of aiDeals){
      const m=Number(d.transfer_date.slice(5,7));
@@ -160,6 +160,34 @@ try {
    }
    const afterClosed=await read(proId);
    assert.equal(afterClosed.transfers.length,countBeforeClosed,'zero AI transfers during closed Sep-Dec window');
+ });
+ await check('Pre-match scouting reflects previous matches only, records last_match_setup, and Beginner RL AI coaches smartly',async()=>{
+   const begId=await create(2024,985,'beginner');
+   // Advance & play 3 matches in Beginner Mode (pre-season jul->mid-aug may take 1 advance step)
+   let sawPrePlan=false, playedCnt=0;
+   for(let i=0;i<10&&playedCnt<3;i++){
+     const res=await api.aiAdvanceAndPlayNext(begId);
+     if(res.status==='played'){
+       playedCnt++;
+       if((res.report.ai_decisions||[]).some(d=>d.includes('赛前针对部署'))) sawPrePlan=true;
+     }
+   }
+   assert.equal(playedCnt,3,'should play 3 matches in Beginner Mode');
+   assert(sawPrePlan,'Beginner AI assistant should run RL pre-match counter-tactical planning');
+   const snap=await read(begId);
+   assert(snap.clubs['985']?.last_match_setup?.formation,'player club records last_match_setup after playing');
+   const aiWithHistory=Object.values(snap.clubs).filter(c=>c.club_id!==985&&c.last_match_setup?.formation).length;
+   assert(aiWithHistory>=15,`AI clubs should record last_match_setup in background matches, got ${aiWithHistory}`);
+   // Check next match preview only exposes historical scouting intel with clear disclaimer
+   const pv=await api.getMatchPreview(begId);
+   assert(pv&&pv.opponent,'next match preview exists');
+   assert(typeof pv.opponent.scout_source_label==='string'&&pv.opponent.scout_source_label.includes('变阵'),'scout disclaimer present');
+   assert.equal(pv.opponent.from_last_match,true,'after Matchday 3, opponent scout should come from their actual previous match');
+   // Advance to matchday & verify matchStart exposes opp_scouted_formation matching historical preview
+   await api.advance(begId,30);
+   const pvOnDay=await api.getMatchPreview(begId);
+   const st=await api.matchStart(begId,pvOnDay.match.match_id);
+   assert.equal(st.opp_scouted_formation,pvOnDay.opponent.formation,'matchStart opp_scouted_formation matches pre-match historical scout');
  });
  console.log(`ALL ${passed} REGRESSION GROUPS PASSED`);
 }finally{await cleanup();}

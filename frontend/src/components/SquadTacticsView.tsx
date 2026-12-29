@@ -633,7 +633,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             </div>
             <div className="flex items-center gap-2 text-[11px] shrink-0">
               <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-                阵型 {preview.opponent.formation} · {preview.opponent.style_label}
+                {preview.opponent.from_last_match ? '上场阵型' : '惯用阵型'} {preview.opponent.formation} · {preview.opponent.style_label}
               </span>
               <span className="hidden sm:inline text-slate-500 tabular-nums">
                 首发均分 {preview.opponent.avg_ovr} vs 我方 {preview.my_team.avg_ovr}
@@ -646,9 +646,14 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* Left: Opponent Projected Starting XI */}
               <div className="lg:col-span-7 space-y-2">
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    {preview.opponent.scout_source_label || '基于对手近期比赛情报（双方临场均可能变阵或轮换）'}
+                  </span>
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-bold text-slate-800">
-                    对手预计首发 11 人（{preview.opponent.formation} · 排名第 {preview.opponent.rank || '-'} / {preview.opponent.pts}分）
+                    对手预计首发 11 人（参考阵型 {preview.opponent.formation} · 排名第 {preview.opponent.rank || '-'} / {preview.opponent.pts}分）
                   </span>
                   <div className="flex items-center gap-1">
                     <span className="text-slate-400 mr-1">近5场</span>

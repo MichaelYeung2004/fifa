@@ -18,6 +18,13 @@ import { FORMATIONS, OUTFIELD_POSITIONS, autoPickLineup, computeSecondaryPositio
 import { fetchGzipJson, idbDeleteSave, idbGetSave, idbListSaves, idbPutSave } from './idbStore';
 import { LiveMatchSession, MENTALITY_LABELS, buildTeamMatchState, quickSimulateMatch } from './matchSim';
 import {
+  calcTacticalStyleAffinity,
+  computeTacticalMatchupMod,
+  findClubFormationNeed,
+  getClubScoutedSetup,
+  prepareAiMatchPlan,
+} from './aiTacticsBrain';
+import {
   deleteCloudSave,
   downloadCloudSave,
   flushPendingCloudUploads,
@@ -1934,6 +1941,7 @@ function evaluateOutgoingConsent(save: any, p: any, myClub: any, buyer: any, off
     '11:148', '148:11', // Arsenal <-> Tottenham
     '46:5', '5:46', '46:506', '506:46', // Inter <-> AC Milan / Juventus
     '27:16', '16:27', // Bayern <-> Dortmund
+    '16:33', '33:16', // Dortmund <-> Schalke 04 (Ruhr Derby)
   ]);
   if (RIVAL_PAIRS.has(`${myClub.club_id}:${buyer.club_id}`) && !p.transfer_listed) {
     score -= 38;
@@ -3847,16 +3855,64 @@ function ensureClubLineup(save: any, clubId: number) {
   return { formation, tactics, starters, bench };
 }
 
-function aiAutoManageLineup(save: any, clubId: number) {
+function getDaysToNextClubMatch(save: any, clubId: number, curDate: string, excludeMatchId = -1): number {
+  const season = Number(save.meta.current_season);
+  let bestDate = '';
+  for (const f of save.fixtures) {
+    if (f.season !== season || f.played || f.match_id === excludeMatchId) continue;
+    if (f.home_club_id !== clubId && f.away_club_id !== clubId) continue;
+    if (f.match_date <= curDate) continue;
+    if (!bestDate || f.match_date < bestDate) bestDate = f.match_date;
+  }
+  if (!bestDate) return 7;
+  const d0 = new Date(`${curDate}T00:00:00Z`).getTime();
+  const d1 = new Date(`${bestDate}T00:00:00Z`).getTime();
+  return Math.max(1, Math.min(14, Math.round((d1 - d0) / 86_400_000)));
+}
+
+function pickProjectedLineupForFormation(save: any, clubId: number, formation: string, tactics: any) {
+  const squad = save.players.filter((p: any) => p.club_id === clubId && !p.retired);
+  const byId = new Map<number, any>(squad.map((p: any) => [p.player_id, p]));
+  const picked = autoPickLineup(squad, formation);
+  return {
+    formation,
+    tactics,
+    starters: picked.starters.map((id) => byId.get(id)).filter(Boolean),
+    bench: picked.bench.map((id) => byId.get(id)).filter(Boolean),
+  };
+}
+
+function aiAutoManageLineup(
+  save: any,
+  clubId: number,
+  opts?: { formationOverride?: string; tacticsOverride?: any; rotationLevel?: 0 | 1 | 2; persist?: boolean }
+) {
   const club = save.clubs[String(clubId)];
   if (!club) return ensureClubLineup(save, clubId);
-  const formation = club.formation || '4-3-3';
+  const formation = opts?.formationOverride || club.formation || '4-3-3';
+  const tactics = opts?.tacticsOverride || club.tactics || { mentality: 0, pressing: 1, tempo: 1, width: 1 };
+  const rotationLevel = opts?.rotationLevel ?? 0;
+  const persist = opts?.persist ?? true;
   const squad = save.players.filter((p: any) => p.club_id === clubId && !p.retired);
-  // Realistic fatigue & morale rotation: rest exhausted players (<72% fitness) when close subs exist
+  const byId = new Map<number, any>(squad.map((p: any) => [p.player_id, p]));
+
+  // Identify top core outfield stars for strategic early-cup rotation
+  const topStarIds = new Set<number>();
+  if (rotationLevel === 2) {
+    squad
+      .filter((p: any) => !p.is_youth && !p.injured_days && p.pos !== 'GK')
+      .sort((a: any, b: any) => b.ovr - a.ovr)
+      .slice(0, 4)
+      .forEach((p: any) => topStarIds.add(p.player_id));
+  }
+
+  // Realistic fatigue, morale & schedule-aware rotation
   const weighted = squad.map((p: any) => {
     const f = p.fitness ?? 95;
     const m = p.morale ?? 75;
-    const fitW = f < 60 ? 0.78 : f < 72 ? 0.89 : f < 80 ? 0.96 : 1.0;
+    let fitW = f < 60 ? 0.78 : f < 72 ? 0.89 : f < 80 ? 0.96 : 1.0;
+    if (rotationLevel === 1 && f < 82) fitW *= 0.91;
+    if (rotationLevel === 2 && topStarIds.has(p.player_id)) fitW *= 0.86;
     const morW = m < 45 ? 0.94 : m >= 85 ? 1.02 : 1.0;
     return {
       ...p,
@@ -3864,8 +3920,16 @@ function aiAutoManageLineup(save: any, clubId: number) {
     };
   });
   const picked = autoPickLineup(weighted, formation);
-  club.lineup = { starters: picked.starters, bench: picked.bench };
-  return ensureClubLineup(save, clubId);
+  if (persist) {
+    club.lineup = { starters: picked.starters, bench: picked.bench };
+    return ensureClubLineup(save, clubId);
+  }
+  return {
+    formation,
+    tactics,
+    starters: picked.starters.map((id) => byId.get(id)).filter(Boolean),
+    bench: picked.bench.map((id) => byId.get(id)).filter(Boolean),
+  };
 }
 
 function aiAutoManageTraining(save: any) {
@@ -4520,7 +4584,57 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
     return eff;
   };
 
-  let [regH, regA] = quickSimulateMatch(getOvr(m.home_club_id), getOvr(m.away_club_id), false, m.competition);
+  const hOvrBase = getOvr(m.home_club_id);
+  const aOvrBase = getOvr(m.away_club_id);
+  const hClub = save.clubs[String(m.home_club_id)];
+  const aClub = save.clubs[String(m.away_club_id)];
+
+  // Smart AI-vs-AI Tactical Counter-Planning & Cup Rotation (symmetric fog-of-war: scouts opponent's previous match!)
+  let hEffOvr = hOvrBase;
+  let aEffOvr = aOvrBase;
+  if (hClub && aClub) {
+    const hPrev = getClubScoutedSetup(hClub).setup;
+    const aPrev = getClubScoutedSetup(aClub).setup;
+    const hPlan = prepareAiMatchPlan({
+      mySquad: [],
+      myClub: hClub,
+      oppSetup: aPrev,
+      myXiOvr: hOvrBase,
+      oppXiOvr: aOvrBase,
+      isHome: true,
+      competition: m.competition,
+      roundNum: Number(m.round_num || 1),
+      isKnockout: Boolean(m.is_knockout),
+      daysToNextMatch: 5,
+      fastMode: true,
+    });
+    const aPlan = prepareAiMatchPlan({
+      mySquad: [],
+      myClub: aClub,
+      oppSetup: hPrev,
+      myXiOvr: aOvrBase,
+      oppXiOvr: hOvrBase,
+      isHome: false,
+      competition: m.competition,
+      roundNum: Number(m.round_num || 1),
+      isKnockout: Boolean(m.is_knockout),
+      daysToNextMatch: 5,
+      fastMode: true,
+    });
+    const hMod = computeTacticalMatchupMod(hPlan.setup, aPlan.setup, 82);
+    const aMod = computeTacticalMatchupMod(aPlan.setup, hPlan.setup, 82);
+    const hTacSwing = Math.max(-1.8, Math.min(1.8, (hMod.attMod + hMod.midMod * 0.6 + hMod.defMod) * 14));
+    const aTacSwing = Math.max(-1.8, Math.min(1.8, (aMod.attMod + aMod.midMod * 0.6 + aMod.defMod) * 14));
+    const hRotDelta = hPlan.rotationLevel === 2 ? -1.8 : hPlan.rotationLevel === 1 ? -0.7 : 0;
+    const aRotDelta = aPlan.rotationLevel === 2 ? -1.8 : aPlan.rotationLevel === 1 ? -0.7 : 0;
+    hEffOvr = hOvrBase + hTacSwing + hRotDelta;
+    aEffOvr = aOvrBase + aTacSwing + aRotDelta;
+    // Record what each AI club ACTUALLY played in this match so future pre-match scouts see real history!
+    hClub.last_match_setup = { ...hPlan.setup, match_date: m.match_date };
+    aClub.last_match_setup = { ...aPlan.setup, match_date: m.match_date };
+  }
+
+  let [regH, regA] = quickSimulateMatch(hEffOvr, aEffOvr, false, m.competition);
   let hg = regH;
   let ag = regA;
   let eh = 0;
@@ -4528,7 +4642,7 @@ function simAiFixture(save: any, m: any, ovrCache: Map<number, number>, attCache
   const first = m.leg === 2 ? findFirstLeg(save, m) : null;
   const tied = hg + Number(first?.away_goals || 0) === ag + Number(first?.home_goals || 0);
   if (m.is_knockout && tied) {
-    [eh, ea] = quickSimulateMatch(getOvr(m.home_club_id), getOvr(m.away_club_id), false, m.competition, 1 / 3);
+    [eh, ea] = quickSimulateMatch(hEffOvr, aEffOvr, false, m.competition, 1 / 3);
     hg += eh; ag += ea; m.extra_time = true;
   }
   m.played = 1;
@@ -5083,9 +5197,11 @@ function runAiTransferMarketCycle(save: any, curDate: string) {
         ? 'wonderkid'
         : 'upgrade';
 
-    const needGrp = findWeakestGroup(bId);
     const bSquad = seniorByClub.get(bId) || [];
-    const bXiAvg = bSquad.length >= 11 ? bSquad.slice(0, 11).reduce((s, p) => s + p.ovr, 0) / 11 : Math.max(66, bRep - 4);
+    const formNeed = findClubFormationNeed(buyer, bSquad, season);
+    const needPosSet = new Set(formNeed.neededPositions);
+    const needGrp = POS_GROUP_MAP[formNeed.neededPositions[0]] || findWeakestGroup(bId);
+    const bXiAvg = formNeed.xiAvg;
 
     // Pick targeted scouting pool so Super Giants & Saudi actually scout global stars, Talent Factories scout U22 wonderkids!
     const sourcePool =
@@ -5139,8 +5255,11 @@ function runAiTransferMarketCycle(save: any, curDate: string) {
       } else if (archetype === 'mls_vet') {
         if (age < 28 || ovr < 72 || ovr > 86) continue;
       } else {
-        // Positional upgrade / free-agent signing
-        if (grp !== needGrp && Math.random() < 0.72) continue;
+        // Positional upgrade / free-agent signing: prioritize exact formation-slot need!
+        const matchesExactSlot =
+          needPosSet.has(p.pos) ||
+          (Array.isArray(p.secondary_positions) && p.secondary_positions.some((sp: string) => needPosSet.has(sp)));
+        if (!matchesExactSlot && grp !== needGrp && Math.random() < 0.78) continue;
         if (ovr < Math.max(65, bXiAvg - 3) || ovr > bXiAvg + 7) continue;
         if (age > 32 && !isFree) continue;
         if (seller && seller.reputation > bRep + 5 && (p.contract_until - season) > 1) continue;
@@ -5172,14 +5291,21 @@ function runAiTransferMarketCycle(save: any, curDate: string) {
 
     if (!matches.length) continue;
 
-    // Score candidates by fit (need match + scouted potential upside + value)
+    // Score candidates by fit (exact formation-slot need + tactical DNA affinity + scouted potential upside + value)
     matches.sort((a, b) => {
       const scoreOf = (x: any) => {
         const ep = getTransferEvalPotential(save, x.p, season);
-        const grpMatch = (POS_GROUP_MAP[x.p.pos] || 'MID') === needGrp ? 8 : 0;
+        const exactSlotBonus = needPosSet.has(x.p.pos)
+          ? 10
+          : Array.isArray(x.p.secondary_positions) && x.p.secondary_positions.some((sp: string) => needPosSet.has(sp))
+          ? 6
+          : (POS_GROUP_MAP[x.p.pos] || 'MID') === needGrp
+          ? 4
+          : 0;
+        const styleAffinity = calcTacticalStyleAffinity(buyer, x.p);
         const potBonus = archetype === 'wonderkid' ? (ep - x.p.ovr) * 1.4 + ep * 0.6 : Math.max(0, ep - x.p.ovr) * 0.45;
         const freeBonus = x.isFree ? 6 : 0;
-        return x.p.ovr + grpMatch + potBonus + freeBonus + Math.random() * 5;
+        return x.p.ovr + exactSlotBonus + styleAffinity + potBonus + freeBonus + Math.random() * 4.5;
       };
       return scoreOf(b) - scoreOf(a);
     });
@@ -5954,6 +6080,7 @@ const MANAGER_RIVAL_PAIRS = new Set([
   '11:148', '148:11', // Arsenal <-> Tottenham
   '46:5', '5:46', '46:506', '506:46', // Inter <-> AC Milan / Juventus
   '27:16', '16:27', // Bayern <-> Dortmund
+  '16:33', '33:16', // Dortmund <-> Schalke 04 (Ruhr Derby)
 ]);
 
 function calcManagerBuyoutFee(myClub: any, mgrRep: number): number {
@@ -6912,7 +7039,9 @@ export const localApi = {
       const oppId = nextMatchRaw.home_club_id === cid ? nextMatchRaw.away_club_id : nextMatchRaw.home_club_id;
       const oppClub = save.clubs[String(oppId)];
       if (oppClub) {
-        const oppLineup = ensureClubLineup(save, oppId);
+        // Pre-match intel ONLY reflects opponent's previous match / historical habits (never leaks matchday surprises!)
+        const oppScout = getClubScoutedSetup(oppClub);
+        const oppLineup = pickProjectedLineupForFormation(save, oppId, oppScout.setup.formation, oppScout.setup);
         const oppStyle = describeTacticalStyle(oppLineup.formation, oppLineup.tactics);
         const oppStList = computeStandings(save, oppClub.league_code, season);
         const oppRank = oppStList.find((r) => r.club_id === oppId)?.rank || null;
@@ -6927,6 +7056,7 @@ export const localApi = {
           opponent_style: oppStyle.style_label,
           opponent_rank: oppRank,
           opponent_avg_ovr: oppAvg,
+          opponent_from_last_match: oppScout.fromLastMatch,
         };
       }
     }
@@ -8563,19 +8693,86 @@ export const localApi = {
     if (m.season !== Number(save.meta.current_season) || m.match_date > save.meta.current_date) throw new Error('请先推进到比赛日');
     if (m.leg === 2 && !findFirstLeg(save, m)?.played) throw new Error('请先完成首回合比赛');
     const isBeginner = (save.meta.game_mode || 'pro') === 'beginner';
-    const h = m.home_club_id === cid && (isBeginner || aiCoachBoth)
-      ? aiAutoManageLineup(save, m.home_club_id)
-      : ensureClubLineup(save, m.home_club_id);
-    const a = m.away_club_id === cid && (isBeginner || aiCoachBoth)
-      ? aiAutoManageLineup(save, m.away_club_id)
-      : ensureClubLineup(save, m.away_club_id);
     const season = Number(save.meta.current_season);
+    const hClub = save.clubs[String(m.home_club_id)];
+    const aClub = save.clubs[String(m.away_club_id)];
+    const playerSide: 'home' | 'away' = m.home_club_id === cid ? 'home' : 'away';
+    const oppClubId = playerSide === 'home' ? m.away_club_id : m.home_club_id;
+    const myClubObj = save.clubs[String(cid)];
+    const oppClubObj = save.clubs[String(oppClubId)];
+
+    // Symmetric realistic scouting (Fog of War):
+    // - AI opponent scouts ONLY the player's PREVIOUSLY PLAYED match setup (never cheating to read a last-second pre-kickoff switch!)
+    // - Beginner Mode AI assistant scouts ONLY the opponent's PREVIOUSLY PLAYED / habitual setup!
+    const myHistoricalScout = getClubScoutedSetup(myClubObj, true);
+    const oppHistoricalScout = getClubScoutedSetup(oppClubObj, false);
+
+    const mySquadAll = save.players.filter((p: any) => p.club_id === cid && !p.retired);
+    const oppSquadAll = save.players.filter((p: any) => p.club_id === oppClubId && !p.retired);
+    const myBaseXi = ensureClubLineup(save, cid).starters;
+    const oppBaseXi = ensureClubLineup(save, oppClubId).starters;
+    const myBaseOvr = myBaseXi.length ? myBaseXi.reduce((s: number, p: any) => s + p.ovr, 0) / myBaseXi.length : 72;
+    const oppBaseOvr = oppBaseXi.length ? oppBaseXi.reduce((s: number, p: any) => s + p.ovr, 0) / oppBaseXi.length : 72;
+
+    // 1. Prepare Smart RL Match Plan for Opponent AI (counter-tactics + schedule rotation + occasional surprise switch!)
+    const oppDaysNext = getDaysToNextClubMatch(save, oppClubId, m.match_date, m.match_id);
+    const oppPlan = prepareAiMatchPlan({
+      mySquad: oppSquadAll,
+      myClub: oppClubObj,
+      oppSetup: myHistoricalScout.setup,
+      myXiOvr: oppBaseOvr,
+      oppXiOvr: myBaseOvr,
+      isHome: playerSide === 'away',
+      competition: m.competition,
+      roundNum: Number(m.round_num || 1),
+      isKnockout: Boolean(m.is_knockout),
+      daysToNextMatch: oppDaysNext,
+      respectUserFormation: false,
+    });
+    const oppLineup = aiAutoManageLineup(save, oppClubId, {
+      formationOverride: oppPlan.setup.formation,
+      tacticsOverride: oppPlan.setup,
+      rotationLevel: oppPlan.rotationLevel,
+      persist: false,
+    });
+
+    // 2. Prepare Player Side Lineup (Pro manual OR Beginner/AI-Assist Smart RL Plan!)
+    let myLineup: any;
+    let myPlanSummary = '';
+    if (isBeginner || aiCoachBoth) {
+      const myDaysNext = getDaysToNextClubMatch(save, cid, m.match_date, m.match_id);
+      const myPlan = prepareAiMatchPlan({
+        mySquad: mySquadAll,
+        myClub: myClubObj,
+        oppSetup: oppHistoricalScout.setup,
+        myXiOvr: myBaseOvr,
+        oppXiOvr: oppBaseOvr,
+        isHome: playerSide === 'home',
+        competition: m.competition,
+        roundNum: Number(m.round_num || 1),
+        isKnockout: Boolean(m.is_knockout),
+        daysToNextMatch: myDaysNext,
+        respectUserFormation: true,
+      });
+      myPlanSummary = myPlan.planSummary;
+      myLineup = aiAutoManageLineup(save, cid, {
+        formationOverride: myPlan.setup.formation,
+        tacticsOverride: myPlan.setup,
+        rotationLevel: myPlan.rotationLevel,
+        persist: true,
+      });
+    } else {
+      myLineup = ensureClubLineup(save, cid);
+    }
+
+    const h = playerSide === 'home' ? myLineup : oppLineup;
+    const a = playerSide === 'away' ? myLineup : oppLineup;
     const withAge = (arr: any[]) => arr.map((p: any) => ({ ...p, age: season - p.birth_year }));
-    const hState = buildTeamMatchState(m.home_club_id, save.clubs[String(m.home_club_id)].name, h.formation, h.tactics, withAge(h.starters), withAge(h.bench), false, save.clubs[String(m.home_club_id)].logo_url || '');
-    const aState = buildTeamMatchState(m.away_club_id, save.clubs[String(m.away_club_id)].name, a.formation, a.tactics, withAge(a.starters), withAge(a.bench), true, save.clubs[String(m.away_club_id)].logo_url || '');
+    const hState = buildTeamMatchState(m.home_club_id, hClub.name, h.formation, h.tactics, withAge(h.starters), withAge(h.bench), false, hClub.logo_url || '');
+    const aState = buildTeamMatchState(m.away_club_id, aClub.name, a.formation, a.tactics, withAge(a.starters), withAge(a.bench), true, aClub.logo_url || '');
     const sess = new LiveMatchSession(
       matchId, saveId, m.competition, m.match_date, hState, aState,
-      m.home_club_id === cid ? 'home' : 'away',
+      playerSide,
       Boolean(m.is_knockout),
       aiCoachBoth,
       m.leg === 2 ? { home: findFirstLeg(save, m).away_goals, away: findFirstLeg(save, m).home_goals } : undefined,
@@ -8583,6 +8780,14 @@ export const localApi = {
       m.leg || 0,
       m.round_label || ''
     );
+    sess.opp_scouted_formation = oppHistoricalScout.setup.formation;
+    if (oppLineup.formation !== oppHistoricalScout.setup.formation) {
+      sess.opp_surprise_switched = true;
+      sess.opp_surprise_note = `【赛前变阵】${oppClubObj.name} 出人意料放弃近期常用的 ${oppHistoricalScout.setup.formation}，本场改打 ${oppLineup.formation}！`;
+    }
+    if (myPlanSummary && (isBeginner || aiCoachBoth)) {
+      sess.ai_decisions.push(`0' ${myPlanSummary}`);
+    }
     activeMatches.set(key, sess);
     return sess.getState();
   },
@@ -8709,6 +8914,30 @@ export const localApi = {
     }
     m.extra_time = sess.extra_time;
     m.scorers = sess.goal_scorers;
+
+    // Record actual played tactical setup for both clubs so future pre-match scouts learn from real match history!
+    const hClubRec = save.clubs[String(sess.home.club_id)];
+    if (hClubRec) {
+      hClubRec.last_match_setup = {
+        formation: sess.home.formation,
+        mentality: sess.home.mentality,
+        pressing: sess.home.pressing,
+        tempo: sess.home.tempo,
+        width: sess.home.width,
+        match_date: m.match_date,
+      };
+    }
+    const aClubRec = save.clubs[String(sess.away.club_id)];
+    if (aClubRec) {
+      aClubRec.last_match_setup = {
+        formation: sess.away.formation,
+        mentality: sess.away.mentality,
+        pressing: sess.away.pressing,
+        tempo: sess.away.tempo,
+        width: sess.away.width,
+        match_date: m.match_date,
+      };
+    }
 
     const pMap = new Map<number, any>(save.players.map((p: any) => [p.player_id, p]));
     const hRes = m.penalties
@@ -10177,7 +10406,9 @@ export const localApi = {
 
     const myLineup =
       isBeginnerSave(save) ? aiAutoManageLineup(save, cid) : ensureClubLineup(save, cid);
-    const oppLineup = ensureClubLineup(save, oppId);
+    // Pre-match scout ONLY shows opponent's previous-match / habitual setup (never leaks matchday surprise or cup rotation!)
+    const oppScout = getClubScoutedSetup(oppClub);
+    const oppLineup = pickProjectedLineupForFormation(save, oppId, oppScout.setup.formation, oppScout.setup);
     const oppStyle = describeTacticalStyle(oppLineup.formation, oppLineup.tactics);
     const oppSlots = FORMATIONS[oppLineup.formation] || FORMATIONS['4-3-3'];
 
@@ -10260,6 +10491,10 @@ export const localApi = {
         avg_ovr: oppAvgOvr,
         formation: oppLineup.formation,
         tactics: oppLineup.tactics,
+        from_last_match: oppScout.fromLastMatch,
+        scout_source_label: oppScout.fromLastMatch
+          ? '基于对手上一场比赛实测阵型与习惯（临场可能变阵或轮换）'
+          : '基于对手历史常用阵型与风格（临场可能变阵或轮换）',
         ...oppStyle,
         starters: oppStarters,
         bench: oppBench,

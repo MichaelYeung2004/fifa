@@ -392,7 +392,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 </div>
                 <div className="text-[11px] text-slate-400 font-medium flex items-center justify-end gap-1.5 mt-0.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                  <span>{state.home.formation}</span>
+                  <span>
+                    {state.minute === 0 && state.player_side !== 'home'
+                      ? `${state.opp_scouted_formation || preview?.opponent?.formation || state.home.formation} (预计)`
+                      : state.home.formation}
+                  </span>
                   <span className="hidden sm:inline">· 主场</span>
                 </div>
               </div>
@@ -440,7 +444,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                   )}
                 </div>
                 <div className="text-[11px] text-slate-400 font-medium flex items-center justify-start gap-1.5 mt-0.5">
-                  <span>{state.away.formation}</span>
+                  <span>
+                    {state.minute === 0 && state.player_side !== 'away'
+                      ? `${state.opp_scouted_formation || preview?.opponent?.formation || state.away.formation} (预计)`
+                      : state.away.formation}
+                  </span>
                   <span className="hidden sm:inline">· 客场</span>
                   <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
                 </div>
@@ -692,14 +700,32 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 {(() => {
                   const oppTeam = state.player_side === 'home' ? state.away : state.home;
                   const oppInfo = preview?.opponent;
-                  const mentLbl = MENTALITIES.find((m) => m.v === oppTeam.mentality)?.label || '平衡';
-                  const pressLbl = ['低位回收', '中场压迫', '高位逼抢'][oppTeam.pressing] || '中场压迫';
-                  const tempoLbl = ['耐心倒脚', '均衡推进', '快速反击'][oppTeam.tempo] || '均衡推进';
+                  const preKickoff = state.minute === 0;
+                  const shownFormation = preKickoff
+                    ? (state.opp_scouted_formation || oppInfo?.formation || oppTeam.formation)
+                    : oppTeam.formation;
+                  const shownMent = preKickoff ? (oppInfo?.tactics?.mentality ?? 0) : oppTeam.mentality;
+                  const shownPress = preKickoff ? (oppInfo?.tactics?.pressing ?? 1) : oppTeam.pressing;
+                  const shownTempo = preKickoff ? (oppInfo?.tactics?.tempo ?? 1) : oppTeam.tempo;
+                  const mentLbl = MENTALITIES.find((m) => m.v === shownMent)?.label || '平衡';
+                  const pressLbl = ['低位回收', '中场压迫', '高位逼抢'][shownPress] || '中场压迫';
+                  const tempoLbl = ['耐心倒脚', '均衡推进', '快速反击'][shownTempo] || '均衡推进';
+                  const shownPlayers = preKickoff && oppInfo?.starters?.length ? oppInfo.starters : oppTeam.players;
                   return (
                     <>
+                      {preKickoff && (
+                        <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                          {oppInfo?.scout_source_label || '赛前球探情报：仅反映对手过往比赛习惯，真实临场阵型与轮换将在开球后揭晓！'}
+                        </div>
+                      )}
+                      {!preKickoff && state.opp_surprise_switched && state.opp_scouted_formation && (
+                        <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900 font-semibold">
+                          【赛前变阵揭晓】对手放弃惯用的 {state.opp_scouted_formation}，本场临场改打 {oppTeam.formation}！
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-xl p-3 border border-slate-100">
                         <div className="space-y-0.5">
-                          <div className="font-bold text-slate-900 flex items-center gap-2">
+                          <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                             <button
                               type="button"
                               onClick={() => onInspectClub && onInspectClub(oppTeam.club_id)}
@@ -708,16 +734,16 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                               {oppTeam.club_name}
                             </button>
                             <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
-                              阵型 {oppTeam.formation}
+                              {preKickoff ? `预计阵型 ${shownFormation}` : `实测阵型 ${shownFormation}`}
                             </span>
-                            {oppInfo?.style_label && (
+                            {oppInfo?.style_label && preKickoff && (
                               <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold">
                                 {oppInfo.style_label}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            心态：{mentLbl} · 逼抢：{pressLbl} · 节奏：{tempoLbl}
+                            {preKickoff ? '惯用' : '当前'}心态：{mentLbl} · 逼抢：{pressLbl} · 节奏：{tempoLbl}
                             {oppInfo?.rank ? ` · 联赛第 ${oppInfo.rank} 名` : ''}
                           </div>
                         </div>
@@ -733,7 +759,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {oppTeam.players.map((p: any) => (
+                        {shownPlayers.map((p: any) => (
                           <div
                             key={p.player_id}
                             className="px-2.5 py-1.5 rounded-xl bg-slate-50/80 border border-slate-100 flex items-center justify-between gap-1.5 tabular-nums"
@@ -753,7 +779,9 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
                       {preview?.tactical_advice?.length > 0 && (
                         <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3 text-[11px] text-slate-700 space-y-1">
-                          <div className="font-bold text-emerald-900">赛前克制建议（开球前可切到「临场战术」针对性布阵）</div>
+                          <div className="font-bold text-emerald-900">
+                            {preKickoff ? '赛前球探参考建议（基于对手过往习惯，开球前可切到「临场战术」暗度陈仓）' : '球探战术参考'}
+                          </div>
                           {preview.tactical_advice.map((tip: string, i: number) => (
                             <div key={i}>· {tip}</div>
                           ))}
