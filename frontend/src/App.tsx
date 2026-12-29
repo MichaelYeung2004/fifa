@@ -34,6 +34,7 @@ export function App() {
   const [activeMatchId, setActiveMatchId] = useState<number | null>(null);
   const [rolloverBanner, setRolloverBanner] = useState<any>(null);
   const [aiReport, setAiReport] = useState<any>(null);
+  const [trainingBrief, setTrainingBrief] = useState<any>(null);
   const [showMobility, setShowMobility] = useState(false);
   const [inspectClubId, setInspectClubId] = useState<number | null>(null);
   const [ceremonies, setCeremonies] = useState<CeremonyPayload[]>([]);
@@ -116,7 +117,10 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
-      await api.advance(saveId, 45);
+      const res: any = await api.advance(saveId, 45);
+      if (res?.training_summary) {
+        setTrainingBrief(res.training_summary);
+      }
       await loadDashboard(saveId);
     } finally {
       setAdvancing(false);
@@ -127,6 +131,7 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
+      setTrainingBrief(null);
       const report: any = await api.aiPlayMatch(saveId, matchId);
       setAiReport(report);
       const q: CeremonyPayload[] = [];
@@ -143,6 +148,7 @@ export function App() {
     if (!saveId) return;
     setAdvancing(true);
     try {
+      setTrainingBrief(null);
       const res: any = await api.aiAdvanceAndPlayNext(saveId);
       if (res.report) {
         setAiReport(res.report);
@@ -472,12 +478,14 @@ export function App() {
               data={dash}
               gameMode={gameMode}
               aiReport={aiReport}
+              trainingBrief={trainingBrief}
               advancing={advancing}
               onAdvance={handleAdvance}
-              onStartMatch={(mid) => setActiveMatchId(mid)}
+              onStartMatch={(mid) => { setTrainingBrief(null); setActiveMatchId(mid); }}
               onAiPlayMatch={handleAiPlayMatch}
               onAiPlayNext={handleAiPlayNext}
               onDismissReport={() => setAiReport(null)}
+              onDismissTraining={() => setTrainingBrief(null)}
               onSeasonRollover={handleSeasonRollover}
               onResign={handleResign}
               onOpenMobility={() => setShowMobility(true)}

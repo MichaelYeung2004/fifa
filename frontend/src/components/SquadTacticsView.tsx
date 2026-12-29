@@ -634,29 +634,55 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
             )}
           </div>
 
-          {/* Crisp Vertical Football Pitch */}
+          {/* Broadcast HD Vertical Football Pitch */}
           <div
-            className="relative w-full max-w-[400px] aspect-[3/4] rounded-xl overflow-hidden border border-green-900/20 shadow-inner select-none"
+            className="relative w-full max-w-[420px] aspect-[3/4] rounded-2xl overflow-hidden border-[3px] border-[#155E34] shadow-md select-none"
             style={{
               background:
-                'repeating-linear-gradient(180deg, #1E7E45 0px, #1E7E45 38px, #238C4E 38px, #238C4E 76px)',
+                'radial-gradient(ellipse 85% 65% at 50% 45%, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.14) 100%), repeating-linear-gradient(180deg, #1E8247 0px, #1E8247 36px, #249252 36px, #249252 72px)',
             }}
           >
-            {/* Vertical Pitch SVG Markings */}
-            <svg viewBox="0 0 75 100" className="absolute inset-0 w-full h-full pointer-events-none opacity-70">
-              <rect x="3" y="3" width="69" height="94" fill="none" stroke="white" strokeWidth="0.45" />
-              <line x1="3" y1="50" x2="72" y2="50" stroke="white" strokeWidth="0.45" />
-              <circle cx="37.5" cy="50" r="8.5" fill="none" stroke="white" strokeWidth="0.45" />
-              <circle cx="37.5" cy="50" r="0.8" fill="white" />
-              <rect x="17" y="3" width="41" height="14" fill="none" stroke="white" strokeWidth="0.45" />
-              <rect x="27" y="3" width="21" height="5.5" fill="none" stroke="white" strokeWidth="0.45" />
-              <rect x="17" y="83" width="41" height="14" fill="none" stroke="white" strokeWidth="0.45" />
-              <rect x="27" y="91.5" width="21" height="5.5" fill="none" stroke="white" strokeWidth="0.45" />
+            {/* Full FIFA HD Pitch Markings (Goal nets, D-arcs, Penalty spots, Corner arcs) */}
+            <svg viewBox="0 0 300 400" className="absolute inset-0 w-full h-full pointer-events-none">
+              <defs>
+                <pattern id="goalNetSquad" width="6" height="6" patternUnits="userSpaceOnUse">
+                  <path d="M0 6 L6 0 M0 0 L6 6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
+                </pattern>
+              </defs>
+              {/* Top & Bottom Goal Nets */}
+              <rect x="122" y="4" width="56" height="10" fill="url(#goalNetSquad)" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" rx="1.5" />
+              <rect x="122" y="386" width="56" height="10" fill="url(#goalNetSquad)" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" rx="1.5" />
+
+              {/* Outer Boundary */}
+              <rect x="14" y="14" width="272" height="372" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.6" />
+              {/* Halfway Line & Center Circle */}
+              <line x1="14" y1="200" x2="286" y2="200" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+              <circle cx="150" cy="200" r="36" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+              <circle cx="150" cy="200" r="2.6" fill="rgba(255,255,255,0.9)" />
+
+              {/* Top Penalty Area, 6-Yard Box, Spot & D-Arc */}
+              <rect x="68" y="14" width="164" height="58" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+              <rect x="108" y="14" width="84" height="22" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
+              <circle cx="150" cy="54" r="2.2" fill="rgba(255,255,255,0.9)" />
+              <path d="M 122 72 A 34 34 0 0 0 178 72" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+
+              {/* Bottom Penalty Area, 6-Yard Box, Spot & D-Arc */}
+              <rect x="68" y="328" width="164" height="58" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+              <rect x="108" y="364" width="84" height="22" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
+              <circle cx="150" cy="346" r="2.2" fill="rgba(255,255,255,0.9)" />
+              <path d="M 122 328 A 34 34 0 0 1 178 328" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.5" />
+
+              {/* 4 Corner Arcs */}
+              <path d="M 14 24 A 10 10 0 0 0 24 14" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
+              <path d="M 276 14 A 10 10 0 0 0 286 24" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
+              <path d="M 14 376 A 10 10 0 0 1 24 386" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
+              <path d="M 276 386 A 10 10 0 0 1 286 376" fill="none" stroke="rgba(255,255,255,0.82)" strokeWidth="1.4" />
             </svg>
 
             {slots.map((sl: any, idx: number) => {
               const pid = starterIds[idx];
               const p = byId[pid];
+              const isGk = sl.pos === 'GK';
               const isSelected = Boolean(pid && swapPid === pid);
               const isDraggingThis = Boolean(drag?.active && pid && drag.pid === pid);
               const isDropHover = Boolean(
@@ -665,8 +691,25 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                 hoverTarget.slotIdx === idx &&
                 drag.pid !== pid
               );
-              const leftPct = Math.max(11, Math.min(89, sl.y));
-              const topPct = Math.max(12, Math.min(90, 95 - sl.x * 0.96));
+              const leftPct = Math.max(12, Math.min(88, sl.y));
+              const topPct = Math.max(13, Math.min(89, 95 - sl.x * 0.94));
+              const kitFill = isDropHover || isSelected
+                ? '#F59E0B'
+                : isGk
+                ? '#D97706'
+                : '#FFFFFF';
+              const kitStroke = isDropHover || isSelected
+                ? '#FFFFFF'
+                : isGk
+                ? '#FEF3C7'
+                : '#0F172A';
+              const kitText = isDropHover || isSelected || isGk ? '#FFFFFF' : '#0F172A';
+              const kitAccent = isDropHover || isSelected
+                ? '#FDE68A'
+                : isGk
+                ? '#B45309'
+                : '#059669';
+
               return (
                 <div
                   key={idx}
@@ -676,33 +719,52 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   onPointerDown={(e) => !isBeginner && pid && startPointerDrag(e, pid)}
                   onClick={() => !isBeginner && pid && handlePlayerClick(pid)}
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1.5 rounded-xl touch-none select-none transition ${
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1 rounded-xl touch-none select-none transition ${
                     isBeginner ? 'cursor-default' : pid ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                  } ${isDraggingThis ? 'opacity-30 scale-90' : ''} ${isDropHover ? 'scale-110 z-20' : 'z-10'}`}
+                  } ${isDraggingThis ? 'opacity-30 scale-90' : ''} ${isDropHover ? 'scale-110 z-20' : 'z-10 hover:scale-105'}`}
                 >
-                  <div
-                    className={`relative w-10 h-10 rounded-full flex flex-col items-center justify-center shadow border-2 transition ${
-                      isDropHover
-                        ? 'bg-amber-400 border-white text-slate-900 ring-4 ring-amber-300/80'
-                        : isSelected
-                        ? 'bg-amber-400 border-white text-slate-900 scale-110 ring-4 ring-amber-300/60'
-                        : drag?.active && drag.pid !== pid
-                        ? 'bg-white border-amber-300 text-slate-900 ring-2 ring-white/50'
-                        : 'bg-white border-green-950 text-slate-900 hover:scale-105'
-                    }`}
-                  >
-                    <span className="text-[11px] font-extrabold leading-none tabular-nums">{p ? p.ovr : '--'}</span>
-                    <span className="text-[8px] font-bold text-green-800 leading-none mt-0.5">{sl.label}</span>
+                  {/* Crisp SVG Football Jersey Token */}
+                  <div className={`relative w-12 h-11 flex items-center justify-center drop-shadow-[0_3px_4px_rgba(0,0,0,0.35)] ${isSelected || isDropHover ? 'scale-110' : ''}`}>
+                    <svg viewBox="0 0 48 44" className="w-full h-full">
+                      <path
+                        d="M15 4 L20 7 Q24 9.5 28 7 L33 4 L45 12 L40 21 L35 18 L35 40 Q35 41.5 33.5 41.5 L14.5 41.5 Q13 41.5 13 40 L13 18 L8 21 L3 12 Z"
+                        fill={kitFill}
+                        stroke={kitStroke}
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                      />
+                      {/* Collar trim & center kit stripe */}
+                      <path d="M18 6 Q24 11 30 6" fill="none" stroke={kitAccent} strokeWidth="2.4" strokeLinecap="round" />
+                      <rect x="21.5" y="10" width="5" height="30" fill={kitAccent} opacity={isGk ? '0.28' : '0.14'} />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pt-1 pointer-events-none">
+                      <span
+                        className="text-[13px] font-black leading-none tabular-nums font-display"
+                        style={{ color: kitText }}
+                      >
+                        {p ? p.ovr : '--'}
+                      </span>
+                      <span
+                        className="text-[7px] font-extrabold leading-none mt-0.5 tracking-tight"
+                        style={{ color: isGk || isSelected || isDropHover ? 'rgba(255,255,255,0.9)' : '#047857' }}
+                      >
+                        {sl.label}
+                      </span>
+                    </div>
                     {p && (
                       <span
                         title={`心态 ${Math.round(p.morale ?? 75)} · ${moraleStatus(p.morale).label}${p.morale_reason ? `（${p.morale_reason}）` : ''}`}
-                        className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-white ${moraleStatus(p.morale).dotCls}`}
+                        className={`absolute top-0 right-0.5 w-2.5 h-2.5 rounded-full border-[1.5px] border-white shadow-xs ${moraleStatus(p.morale).dotCls}`}
                       />
                     )}
                   </div>
+
+                  {/* Sleek Broadcast Nameplate + Stamina Bar */}
                   <div
-                    className={`mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[74px] truncate ${
-                      isDropHover ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-900/80 text-white'
+                    className={`mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold max-w-[78px] truncate shadow-xs ${
+                      isDropHover || isSelected
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-950/82 text-white backdrop-blur-[2px]'
                     }`}
                   >
                     {p ? shortPlayerName(p.name) : '空缺'}
@@ -710,10 +772,10 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                   {p && (
                     <div
                       title={`体力 ${Math.round(p.fitness ?? 95)}%`}
-                      className="mt-0.5 w-10 h-1 rounded-full bg-slate-950/50 overflow-hidden"
+                      className="mt-0.5 w-11 h-[3.5px] rounded-full bg-black/45 overflow-hidden border border-white/15"
                     >
                       <div
-                        className={`h-full ${fitnessStatus(p.fitness).barCls}`}
+                        className={`h-full rounded-full ${fitnessStatus(p.fitness).barCls}`}
                         style={{ width: `${Math.max(8, Math.min(100, Math.round(p.fitness ?? 95)))}%` }}
                       />
                     </div>

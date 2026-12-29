@@ -6,12 +6,14 @@ interface Props {
   data: any;
   gameMode: 'pro' | 'beginner';
   aiReport: any;
+  trainingBrief?: any;
   advancing: boolean;
   onAdvance: () => void;
   onStartMatch: (matchId: number) => void;
   onAiPlayMatch: (matchId: number) => void;
   onAiPlayNext: () => void;
   onDismissReport: () => void;
+  onDismissTraining?: () => void;
   onSeasonRollover: () => void;
   onResign: () => void;
   onOpenMobility: () => void;
@@ -23,12 +25,14 @@ export const DashboardView: React.FC<Props> = ({
   data,
   gameMode,
   aiReport,
+  trainingBrief,
   advancing,
   onAdvance,
   onStartMatch,
   onAiPlayMatch,
   onAiPlayNext,
   onDismissReport,
+  onDismissTraining,
   onSeasonRollover,
   onResign,
   onOpenMobility,
@@ -110,25 +114,27 @@ export const DashboardView: React.FC<Props> = ({
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{advancing ? 'AI 执教中...' : 'AI 执教本场'}</span>
+                <span>{advancing ? 'AI 执教比赛中...' : `开始比赛（AI 执教）· ${next_match.home_name} vs ${next_match.away_name}`}</span>
               </button>
             ) : (
               <>
                 <button
-                  onClick={onAiPlayNext}
+                  onClick={onAdvance}
                   disabled={advancing}
                   className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>{advancing ? 'AI 推进比赛中...' : next_match ? 'AI 踢下一场' : '推进至赛季结束'}</span>
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${next_match.match_date.slice(5)}）` : '推进至赛季结束'}</span>
                 </button>
                 {next_match && (
                   <button
-                    onClick={onAdvance}
+                    onClick={onAiPlayNext}
                     disabled={advancing}
-                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer"
+                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center gap-1 cursor-pointer"
+                    title="直接跳过训练日并由 AI 踢完下一场"
                   >
-                    仅推进日期
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>直接比赛</span>
                   </button>
                 )}
               </>
@@ -139,7 +145,7 @@ export const DashboardView: React.FC<Props> = ({
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>进入比赛 · {next_match.home_name} vs {next_match.away_name}</span>
+              <span>开始比赛 · {next_match.home_name} vs {next_match.away_name}</span>
             </button>
           ) : (
             <button
@@ -148,11 +154,41 @@ export const DashboardView: React.FC<Props> = ({
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
             >
               <FastForward className="w-3.5 h-3.5" />
-              <span>{advancing ? '推进中...' : next_match ? `推进至 ${next_match.match_date}` : '推进至赛季结束'}</span>
+              <span>{advancing ? '备战训练中...' : next_match ? `推进至比赛日（${next_match.match_date.slice(5)}）` : '推进至赛季结束'}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Training & Matchday Arrival Brief */}
+      {trainingBrief && (
+        <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="space-y-0.5">
+            <div className="font-bold text-emerald-950 flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">备战完成 · 比赛日</span>
+              <span>已推进 {trainingBrief.days_passed} 天至 {trainingBrief.arrived_date}</span>
+              {trainingBrief.training_sessions > 0 && (
+                <span className="text-emerald-800">· 完成 {trainingBrief.training_sessions} 次周训（{trainingBrief.team_focus}）</span>
+              )}
+            </div>
+            <div className="text-[11px] text-emerald-900/80 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
+              <span>全队体能：{trainingBrief.avg_fitness_before}% → <strong>{trainingBrief.avg_fitness_after}%</strong></span>
+              {trainingBrief.recovered_players?.length > 0 && (
+                <span>伤愈复出：{trainingBrief.recovered_players.join('、')}</span>
+              )}
+              {trainingBrief.new_offers > 0 && (
+                <span className="font-semibold text-amber-800">收到 {trainingBrief.new_offers} 份新转会报价</span>
+              )}
+              <span className="text-emerald-700">可在开赛前先去「阵容战术」查看对手首发并微调部署</span>
+            </div>
+          </div>
+          {onDismissTraining && (
+            <button onClick={onDismissTraining} className="p-1 text-emerald-700 hover:text-emerald-950 cursor-pointer shrink-0">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Active Board Ultimatum Alert Banner (Pro Mode only) */}
       {!isBeginner && board?.ultimatum && (

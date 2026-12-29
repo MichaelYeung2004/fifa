@@ -3902,6 +3902,16 @@ export const localApi = {
     const attCache = new Map<number, any[]>();
     let nextMatch: any = null;
     let daysPassed = 0;
+    let trainingSessions = 0;
+    const prevOffersCnt = (save.transfer_offers || []).filter((o: any) => o.status === 'PENDING').length;
+    const prevInjuredIds = new Set(
+      (save.players || []).filter((p: any) => p.club_id === cid && !p.retired && p.injured_days > 0).map((p: any) => p.player_id)
+    );
+    const calcAvgFit = () => {
+      const f = (save.players || []).filter((p: any) => p.club_id === cid && !p.retired && !p.is_youth);
+      return f.length ? Math.round(f.reduce((s: number, p: any) => s + (p.fitness ?? 95), 0) / f.length) : 95;
+    };
+    const avgFitBefore = calcAvgFit();
 
     for (let i = 0; i < maxDays; i++) {
       const pm = isUnemployed
@@ -3936,6 +3946,7 @@ export const localApi = {
       if (dayOfWeek(curDate) === 1) {
         if (!isUnemployed) {
           applyWeeklyTraining(save, curDate);
+          trainingSessions++;
           maybeGenerateAiOffer(save, curDate);
           maybeGeneratePoachingOffer(save, curDate, false);
         }
@@ -3955,10 +3966,38 @@ export const localApi = {
       daysPassed++;
     }
 
+    const avgFitAfter = calcAvgFit();
+    const recoveredPlayers = (save.players || [])
+      .filter((p: any) => p.club_id === cid && !p.retired && prevInjuredIds.has(p.player_id) && p.injured_days === 0)
+      .map((p: any) => p.name);
+    const newOffersCnt = Math.max(
+      0,
+      (save.transfer_offers || []).filter((o: any) => o.status === 'PENDING').length - prevOffersCnt
+    );
+    const trainingSummary =
+      daysPassed > 0 && !isUnemployed
+        ? {
+            days_passed: daysPassed,
+            training_sessions: trainingSessions,
+            team_focus: TRAINING_FOCUSES[save.training_plan?.team_focus || 'balanced']?.name || '均衡综合训练',
+            avg_fitness_before: avgFitBefore,
+            avg_fitness_after: avgFitAfter,
+            recovered_players: recoveredPlayers,
+            new_offers: newOffersCnt,
+            arrived_date: curDate,
+          }
+        : null;
+
     save.meta.current_date = curDate;
     save.updated_at = Date.now();
     await persistSave(save);
-    return { status: nextMatch ? 'matchday' : 'advanced', current_date: curDate, days_passed: daysPassed, next_match: nextMatch };
+    return {
+      status: nextMatch ? 'matchday' : 'advanced',
+      current_date: curDate,
+      days_passed: daysPassed,
+      next_match: nextMatch,
+      training_summary: trainingSummary,
+    };
   },
 
   async matchStart(saveId: string, matchId: number, aiCoachBoth = false) {

@@ -42,6 +42,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const targetRef = useRef<any>(null);
   const smoothPosRef = useRef<Record<string, { x: number; y: number }>>({});
   const smoothBallRef = useRef<{ x: number; y: number }>({ x: 50, y: 50 });
+  const ballTrailRef = useRef<Array<{ x: number; y: number }>>([]);
   const steppingRef = useRef(false);
 
   useEffect(() => {
@@ -79,134 +80,289 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
 
   useEffect(() => {
     let rafId = 0;
+    const LOGICAL_W = 900;
+    const LOGICAL_H = 560;
+
+    const roundPill = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
     const render = () => {
       const canvas = canvasRef.current;
       const st = targetRef.current;
       if (canvas && st) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.round(LOGICAL_W * dpr);
+        const targetH = Math.round(LOGICAL_H * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          const W = canvas.width;
-          const H = canvas.height;
-          const pad = 26;
-          const pw = W - pad * 2;
-          const ph = H - pad * 2;
-          const toX = (x: number) => pad + (x / 100) * pw;
-          const toY = (y: number) => pad + (y / 100) * ph;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const W = LOGICAL_W;
+          const H = LOGICAL_H;
+          const padX = 34;
+          const padY = 26;
+          const pw = W - padX * 2;
+          const ph = H - padY * 2;
+          const toX = (x: number) => padX + (x / 100) * pw;
+          const toY = (y: number) => padY + (y / 100) * ph;
 
-          const stripes = 12;
-          const sw = W / stripes;
+          // 1. Stadium Outer Apron & Mowed Turf Stripes
+          ctx.fillStyle = '#166035';
+          ctx.fillRect(0, 0, W, H);
+
+          const stripes = 14;
+          const sw = pw / stripes;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(padX, padY, pw, ph);
+          ctx.clip();
           for (let i = 0; i < stripes; i++) {
-            ctx.fillStyle = i % 2 === 0 ? '#238C4F' : '#289C58';
-            ctx.fillRect(i * sw, 0, sw + 1, H);
+            ctx.fillStyle = i % 2 === 0 ? '#1F8347' : '#269452';
+            ctx.fillRect(padX + i * sw, padY, sw + 1, ph);
           }
+          // Subtle Broadcast Floodlight Sheen
+          const sheen = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.56);
+          sheen.addColorStop(0, 'rgba(255,255,255,0.09)');
+          sheen.addColorStop(0.7, 'rgba(255,255,255,0.0)');
+          sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+          ctx.fillStyle = sheen;
+          ctx.fillRect(padX, padY, pw, ph);
+          ctx.restore();
 
-          ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+          // 2. Crisp Complete FIFA Pitch Markings
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
           ctx.lineWidth = 2;
-          ctx.strokeRect(pad, pad, pw, ph);
+          ctx.strokeRect(padX, padY, pw, ph);
+
+          // Halfway line, Center Circle & Spot
           ctx.beginPath();
-          ctx.moveTo(W / 2, pad);
-          ctx.lineTo(W / 2, pad + ph);
+          ctx.moveTo(W / 2, padY);
+          ctx.lineTo(W / 2, padY + ph);
           ctx.stroke();
+
           ctx.beginPath();
-          ctx.arc(W / 2, H / 2, ph * 0.16, 0, Math.PI * 2);
+          ctx.arc(W / 2, H / 2, ph * 0.165, 0, Math.PI * 2);
           ctx.stroke();
+
           ctx.beginPath();
-          ctx.arc(W / 2, H / 2, 3, 0, Math.PI * 2);
-          ctx.fillStyle = '#fff';
+          ctx.arc(W / 2, H / 2, 3.4, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
           ctx.fill();
 
-          const boxW = pw * 0.15;
-          const boxH = ph * 0.54;
-          const boxY = pad + (ph - boxH) / 2;
-          ctx.strokeRect(pad, boxY, boxW, boxH);
-          ctx.strokeRect(pad + pw - boxW, boxY, boxW, boxH);
+          // Penalty Boxes, 6-Yard Boxes, Penalty Spots & Penalty D-Arcs
+          const boxW = pw * 0.155;
+          const boxH = ph * 0.56;
+          const boxY = padY + (ph - boxH) / 2;
+          ctx.strokeRect(padX, boxY, boxW, boxH);
+          ctx.strokeRect(padX + pw - boxW, boxY, boxW, boxH);
+
           const sW = pw * 0.055;
-          const sH = ph * 0.28;
-          const sY = pad + (ph - sH) / 2;
-          ctx.strokeRect(pad, sY, sW, sH);
-          ctx.strokeRect(pad + pw - sW, sY, sW, sH);
+          const sH = ph * 0.27;
+          const sY = padY + (ph - sH) / 2;
+          ctx.strokeRect(padX, sY, sW, sH);
+          ctx.strokeRect(padX + pw - sW, sY, sW, sH);
 
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          const gH = ph * 0.16;
-          const gY = pad + (ph - gH) / 2;
-          ctx.fillRect(pad - 9, gY, 9, gH);
-          ctx.fillRect(pad + pw, gY, 9, gH);
-          ctx.strokeRect(pad - 9, gY, 9, gH);
-          ctx.strokeRect(pad + pw, gY, 9, gH);
+          const penSpotDist = pw * 0.108;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(padX + penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(padX + pw - penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
+          ctx.fill();
 
-          const drawTeam = (players: any[], fill: string, stroke: string, textCol: string) => {
+          // Left & Right D-Arcs outside the 18-yard box
+          const dRad = ph * 0.145;
+          const dAng = Math.acos((boxW - penSpotDist) / dRad);
+          ctx.beginPath();
+          ctx.arc(padX + penSpotDist, H / 2, dRad, -dAng, dAng);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(padX + pw - penSpotDist, H / 2, dRad, Math.PI - dAng, Math.PI + dAng);
+          ctx.stroke();
+
+          // 4 Corner Quarter-Arcs
+          const cRad = 12;
+          ctx.beginPath(); ctx.arc(padX, padY, cRad, 0, Math.PI / 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(padX + pw, padY, cRad, Math.PI / 2, Math.PI); ctx.stroke();
+          ctx.beginPath(); ctx.arc(padX, padY + ph, cRad, -Math.PI / 2, 0); ctx.stroke();
+          ctx.beginPath(); ctx.arc(padX + pw, padY + ph, cRad, Math.PI, Math.PI * 1.5); ctx.stroke();
+
+          // 3D Goal Frames & Crosshatched Netting (Left & Right)
+          const gW = 14;
+          const gH = ph * 0.175;
+          const gY = padY + (ph - gH) / 2;
+          const drawGoalNet = (gx: number) => {
+            ctx.save();
+            ctx.fillStyle = 'rgba(255,255,255,0.16)';
+            ctx.fillRect(gx, gY, gW, gH);
+            ctx.beginPath();
+            ctx.rect(gx, gY, gW, gH);
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+            ctx.lineWidth = 0.8;
+            for (let k = -gH; k < gH + gW; k += 6) {
+              ctx.beginPath();
+              ctx.moveTo(gx, gY + k);
+              ctx.lineTo(gx + gW, gY + k + gW);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(gx + gW, gY + k);
+              ctx.lineTo(gx, gY + k + gW);
+              ctx.stroke();
+            }
+            ctx.restore();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.2;
+            ctx.strokeRect(gx, gY, gW, gH);
+          };
+          drawGoalNet(padX - gW);
+          drawGoalNet(padX + pw);
+
+          // 3. HD Stereo-Shaded Football Player Discs
+          const drawTeam = (players: any[], primary: string, gkColor: string, isAway: boolean) => {
             for (const p of players) {
               const key = `${p.player_id}`;
               const prev = smoothPosRef.current[key] || { x: p.x, y: p.y };
-              const nx = prev.x + (p.x - prev.x) * 0.14;
-              const ny = prev.y + (p.y - prev.y) * 0.14;
+              const nx = prev.x + (p.x - prev.x) * 0.16;
+              const ny = prev.y + (p.y - prev.y) * 0.16;
               smoothPosRef.current[key] = { x: nx, y: ny };
 
               const px = toX(nx);
               const py = toY(ny);
+              const isGk = p.pos === 'GK' || p.slot_label === 'GK';
+              const isCarrier = st.ball?.carrier_id === p.player_id;
+              const bodyColor = isGk ? gkColor : primary;
 
+              // Active ball-carrier golden tactical pulse ring
+              if (isCarrier) {
+                ctx.beginPath();
+                ctx.arc(px, py, 17, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#FACC15';
+                ctx.stroke();
+              }
+
+              // Soft grounded contact shadow
               ctx.beginPath();
-              ctx.ellipse(px, py + 9, 10, 4, 0, 0, Math.PI * 2);
-              ctx.fillStyle = 'rgba(0,0,0,0.22)';
+              ctx.ellipse(px, py + 11, 11.5, 4.5, 0, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
               ctx.fill();
 
+              // 3D-Lit Kit Token
               ctx.beginPath();
-              ctx.arc(px, py, 11, 0, Math.PI * 2);
-              ctx.fillStyle = fill;
+              ctx.arc(px, py, 12.5, 0, Math.PI * 2);
+              ctx.fillStyle = bodyColor;
               ctx.fill();
-              ctx.lineWidth = st.ball?.carrier_id === p.player_id ? 3 : 2;
-              ctx.strokeStyle = st.ball?.carrier_id === p.player_id ? '#FACC15' : stroke;
+
+              // Subtle top-left gloss for depth
+              const gloss = ctx.createRadialGradient(px - 4, py - 5, 1, px, py, 13);
+              gloss.addColorStop(0, 'rgba(255,255,255,0.34)');
+              gloss.addColorStop(0.55, 'rgba(255,255,255,0.0)');
+              gloss.addColorStop(1, 'rgba(0,0,0,0.22)');
+              ctx.fillStyle = gloss;
+              ctx.fill();
+
+              // Crisp outer collar border
+              ctx.lineWidth = isCarrier ? 2.5 : 2;
+              ctx.strokeStyle = isCarrier ? '#FDE047' : '#FFFFFF';
               ctx.stroke();
 
-              ctx.fillStyle = textCol;
-              ctx.font = 'bold 10px sans-serif';
+              // Shirt number
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = '800 11px "Barlow Condensed", sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(String(p.shirt_num), px, py + 0.5);
 
+              // Rounded Nameplate Pill + Micro Stamina Bar
               const rawLast = shortPlayerName(p.name);
               const shortName = rawLast.length > 5 ? rawLast.slice(0, 5) : rawLast;
-              ctx.font = '600 9px sans-serif';
-              const tw = ctx.measureText(shortName).width + 6;
-              const isAwayTeam = fill === '#DC2626';
-              const labelY = isAwayTeam ? py - 24 : py + 12;
-              ctx.fillStyle = 'rgba(15,23,42,0.8)';
-              ctx.fillRect(px - tw / 2, labelY, tw, 12);
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(shortName, px, labelY + 6.5);
+              ctx.font = '700 9.5px "Noto Sans SC", sans-serif';
+              const tw = Math.max(30, ctx.measureText(shortName).width + 10);
+              const pillH = 14;
+              const labelY = isAway ? py - 30 : py + 14;
 
-              // Mini stamina bar under/over name pill
+              roundPill(ctx, px - tw / 2, labelY, tw, pillH, 4);
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+              ctx.fill();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillText(shortName, px, labelY + pillH / 2 + 0.5);
+
               const stamPct = Math.max(0.08, Math.min(1, (p.stamina ?? 90) / 100));
-              const barW = 24;
-              const barY = isAwayTeam ? labelY - 3.5 : labelY + 13;
-              ctx.fillStyle = 'rgba(15,23,42,0.55)';
-              ctx.fillRect(px - barW / 2, barY, barW, 2.5);
+              const barW = 28;
+              const barY = isAway ? labelY - 4.5 : labelY + pillH + 2;
+              roundPill(ctx, px - barW / 2, barY, barW, 3, 1.5);
+              ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+              ctx.fill();
+              roundPill(ctx, px - barW / 2, barY, Math.max(3, barW * stamPct), 3, 1.5);
               ctx.fillStyle = stamPct >= 0.72 ? '#22C55E' : stamPct >= 0.55 ? '#F59E0B' : '#EF4444';
-              ctx.fillRect(px - barW / 2, barY, barW * stamPct, 2.5);
+              ctx.fill();
             }
           };
 
-          drawTeam(st.home.players || [], '#1E3A8A', '#FFFFFF', '#FFFFFF');
-          drawTeam(st.away.players || [], '#DC2626', '#FFFFFF', '#FFFFFF');
+          drawTeam(st.home.players || [], '#1D4ED8', '#D97706', false);
+          drawTeam(st.away.players || [], '#DC2626', '#0891B2', true);
 
+          // 4. HD Football with Smooth Motion Trail
           const b = st.ball || { x: 50, y: 50 };
-          smoothBallRef.current.x += (b.x - smoothBallRef.current.x) * 0.22;
-          smoothBallRef.current.y += (b.y - smoothBallRef.current.y) * 0.22;
+          smoothBallRef.current.x += (b.x - smoothBallRef.current.x) * 0.24;
+          smoothBallRef.current.y += (b.y - smoothBallRef.current.y) * 0.24;
           const bx = toX(smoothBallRef.current.x);
           const by = toY(smoothBallRef.current.y);
 
+          const trail = ballTrailRef.current;
+          trail.push({ x: bx, y: by });
+          if (trail.length > 6) trail.shift();
+          for (let i = 0; i < trail.length - 1; i++) {
+            const pt = trail[i];
+            const ratio = (i + 1) / trail.length;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 4.5 * ratio, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.22 * ratio})`;
+            ctx.fill();
+          }
+
+          // Ball ground shadow
           ctx.beginPath();
-          ctx.arc(bx, by + 3, 5.5, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.ellipse(bx + 1.5, by + 5, 6.2, 3, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
           ctx.fill();
 
+          // Shaded Soccer Ball
           ctx.beginPath();
-          ctx.arc(bx, by, 5.8, 0, Math.PI * 2);
-          ctx.fillStyle = '#FFFFFF';
+          ctx.arc(bx, by, 6.4, 0, Math.PI * 2);
+          const ballGrad = ctx.createRadialGradient(bx - 2, by - 2.5, 1, bx, by, 6.5);
+          ballGrad.addColorStop(0, '#FFFFFF');
+          ballGrad.addColorStop(0.75, '#E2E8F0');
+          ballGrad.addColorStop(1, '#94A3B8');
+          ctx.fillStyle = ballGrad;
           ctx.fill();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#111827';
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = '#0F172A';
           ctx.stroke();
+
+          // Classic football pentagon center patch
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#1E293B';
+          ctx.fill();
         }
       }
       rafId = requestAnimationFrame(render);
@@ -370,9 +526,8 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
           <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 relative overflow-hidden">
             <canvas
               ref={canvasRef}
-              width={860}
-              height={520}
-              className="w-full h-auto rounded-lg block"
+              style={{ aspectRatio: '900 / 560' }}
+              className="w-full h-auto rounded-xl block border border-[#155E34] shadow-inner"
             />
             {goalBanner && (
               <div className="absolute inset-x-4 top-4 bg-amber-400 text-slate-950 px-4 py-2.5 rounded-xl shadow-md border-2 border-white text-center font-extrabold text-xs sm:text-sm">

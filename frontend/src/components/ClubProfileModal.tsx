@@ -164,34 +164,65 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, onClose, onI
                   </div>
 
                   <div
-                    className="relative w-full max-w-[320px] aspect-[3/4] rounded-xl overflow-hidden border border-green-800/30 select-none"
+                    className="relative w-full max-w-[340px] aspect-[3/4] rounded-2xl overflow-hidden border-[3px] border-[#155E34] shadow-md select-none"
                     style={{
                       background:
-                        'repeating-linear-gradient(180deg, #278B50 0px, #278B50 28px, #2D995A 28px, #2D995A 56px)',
+                        'radial-gradient(ellipse 85% 65% at 50% 45%, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.14) 100%), repeating-linear-gradient(180deg, #1E8247 0px, #1E8247 30px, #249252 30px, #249252 60px)',
                     }}
                   >
                     <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 300 400" preserveAspectRatio="none">
-                      <rect x="12" y="12" width="276" height="376" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                      <line x1="12" y1="200" x2="288" y2="200" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                      <circle cx="150" cy="200" r="34" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                      <rect x="82" y="12" width="136" height="54" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                      <rect x="82" y="334" width="136" height="54" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
+                      <defs>
+                        <pattern id="goalNetClub" width="6" height="6" patternUnits="userSpaceOnUse">
+                          <path d="M0 6 L6 0 M0 0 L6 6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
+                        </pattern>
+                      </defs>
+                      <rect x="122" y="4" width="56" height="10" fill="url(#goalNetClub)" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" rx="1.5" />
+                      <rect x="122" y="386" width="56" height="10" fill="url(#goalNetClub)" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" rx="1.5" />
+                      <rect x="14" y="14" width="272" height="372" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.6" />
+                      <line x1="14" y1="200" x2="286" y2="200" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
+                      <circle cx="150" cy="200" r="35" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
+                      <circle cx="150" cy="200" r="2.4" fill="rgba(255,255,255,0.9)" />
+                      <rect x="68" y="14" width="164" height="58" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
+                      <rect x="108" y="14" width="84" height="22" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" />
+                      <circle cx="150" cy="54" r="2" fill="rgba(255,255,255,0.9)" />
+                      <path d="M 122 72 A 34 34 0 0 0 178 72" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
+                      <rect x="68" y="328" width="164" height="58" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
+                      <rect x="108" y="364" width="84" height="22" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" />
+                      <circle cx="150" cy="346" r="2" fill="rgba(255,255,255,0.9)" />
+                      <path d="M 122 328 A 34 34 0 0 1 178 328" fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="1.5" />
                     </svg>
 
                     {tp.starters.map((p: any, idx: number) => {
-                      const leftPct = Math.max(10, Math.min(90, p.slot_y));
-                      const topPct = Math.max(10, Math.min(91, 98 - p.slot_x));
+                      const leftPct = Math.max(12, Math.min(88, p.slot_y));
+                      const topPct = Math.max(12, Math.min(90, 96 - p.slot_x * 0.94));
+                      const isGk = p.slot_label === 'GK' || p.pos === 'GK';
                       return (
                         <div
                           key={p.player_id || idx}
                           style={{ left: `${leftPct}%`, top: `${topPct}%` }}
                           className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
                         >
-                          <div className="w-8 h-8 rounded-full bg-white text-slate-900 border-2 border-slate-900/80 shadow flex flex-col items-center justify-center leading-none">
-                            <span className="text-[11px] font-black tabular-nums">{p.ovr}</span>
-                            <span className="text-[7px] font-bold text-slate-500">{p.slot_label}</span>
+                          <div className="relative w-10 h-9 flex items-center justify-center drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]">
+                            <svg viewBox="0 0 48 44" className="w-full h-full">
+                              <path
+                                d="M15 4 L20 7 Q24 9.5 28 7 L33 4 L45 12 L40 21 L35 18 L35 40 Q35 41.5 33.5 41.5 L14.5 41.5 Q13 41.5 13 40 L13 18 L8 21 L3 12 Z"
+                                fill={isGk ? '#D97706' : '#FFFFFF'}
+                                stroke={isGk ? '#FEF3C7' : '#0F172A'}
+                                strokeWidth="1.8"
+                                strokeLinejoin="round"
+                              />
+                              <path d="M18 6 Q24 11 30 6" fill="none" stroke={isGk ? '#B45309' : '#059669'} strokeWidth="2.4" strokeLinecap="round" />
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center pt-1">
+                              <span className={`text-[11px] font-black leading-none tabular-nums font-display ${isGk ? 'text-white' : 'text-slate-900'}`}>
+                                {p.ovr}
+                              </span>
+                              <span className={`text-[6.5px] font-bold leading-none mt-0.5 ${isGk ? 'text-amber-100' : 'text-emerald-700'}`}>
+                                {p.slot_label}
+                              </span>
+                            </div>
                           </div>
-                          <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-900/85 text-white text-[9px] font-semibold max-w-[68px] truncate">
+                          <span className="mt-0.5 px-1.5 py-0.2 rounded bg-slate-950/85 text-white text-[9px] font-bold max-w-[68px] truncate">
                             {shortPlayerName(p.name)}
                           </span>
                         </div>
