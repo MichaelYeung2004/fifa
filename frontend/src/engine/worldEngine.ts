@@ -1429,12 +1429,28 @@ function generateBerger(clubIds: number[], season: number, comp: string, nextMid
   }
   const allRounds = [...rounds, ...rounds.map((rd) => rd.map(([a, b]) => [b, a] as [number, number]))];
   const startDt = new Date(Date.UTC(season, 7, 16));
-  const endDt = new Date(Date.UTC(season + 1, 4, 19));
+  const endDt = new Date(Date.UTC(season + 1, 4, 22));
   const totalDays = Math.round((endDt.getTime() - startDt.getTime()) / 86400000);
+  const usedWeekend = new Set<string>();
   const out: any[] = [];
   allRounds.forEach((pairs, idx) => {
     const frac = idx / Math.max(1, allRounds.length - 1);
-    const dt = new Date(startDt.getTime() + Math.round(frac * totalDays) * 86400000);
+    const rawDt = new Date(startDt.getTime() + Math.round(frac * totalDays) * 86400000);
+    // Snap domestic league Berger rounds to Saturday (UTC day 6) when <= 40 rounds so they don't collide with Tue/Wed/Thu UEFA dates
+    let dt = rawDt;
+    if (allRounds.length <= 40) {
+      let off = 6 - rawDt.getUTCDay();
+      if (off > 3) off -= 7;
+      if (off < -3) off += 7;
+      dt = new Date(rawDt.getTime() + off * 86400000);
+      let guard = 0;
+      while (guard++ < 6) {
+        const s0 = dt.toISOString().slice(0, 10);
+        if (!usedWeekend.has(s0)) break;
+        dt = new Date(dt.getTime() + 7 * 86400000);
+      }
+      usedWeekend.add(dt.toISOString().slice(0, 10));
+    }
     const ds = dt.toISOString().slice(0, 10);
     for (const [h, a] of pairs) {
       out.push({
@@ -1492,6 +1508,34 @@ const EURO_META: Record<string, {
   },
 };
 
+let realEuroCalendarsCache: Record<string, any> | null = null;
+
+async function ensureEuroCalendarsLoaded(): Promise<Record<string, any>> {
+  if (realEuroCalendarsCache) return realEuroCalendarsCache;
+  try {
+    realEuroCalendarsCache = await fetchGzipJson('euro_calendars.json.gz');
+    return realEuroCalendarsCache || {};
+  } catch {
+    return {};
+  }
+}
+
+function getRealEuroDates(season: number, comp: string): { g: string[]; ko: Record<number, string> } {
+  const entry = realEuroCalendarsCache?.[String(season)]?.[comp];
+  if (entry && Array.isArray(entry.g) && entry.g.length === 6 && entry.ko) {
+    return {
+      g: entry.g,
+      ko: { 7: entry.ko['7'] || entry.ko[7], 8: entry.ko['8'] || entry.ko[8], 9: entry.ko['9'] || entry.ko[9] },
+    };
+  }
+  const meta = EURO_META[comp] || EURO_META.UCL;
+  const dow = comp === 'UCL' ? 3 : 4;
+  return {
+    g: meta.groupDates(season).map((d) => snapToMidweek(d, dow)),
+    ko: meta.koDates(season),
+  };
+}
+
 function snapToMidweek(dateStr: string, targetDow: number): string {
   // targetDow: 2=Tue, 3=Wed, 4=Thu (UTC day of week)
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -1504,59 +1548,87 @@ function snapToMidweek(dateStr: string, targetDow: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-function deconflictEuroFixtures(fixtures: any[], season: number): boolean {
-  // Ensure UCL (Tue/Wed) & UEL/UECL (Thu) never collide on the same date or back-to-back day with any domestic fixture!
-  const domesticByClub = new Map<number, Set<string>>();
+function deconflictEuroFixtures(fixtures: any[], season: number, minDate?: string): boolean {
+  // Ensure UCL (Tue/Wed), UEL/UECL (Thu), and Domestic Cups (CUP/LCUP) NEVER collide on the same date or back-to-back day with any domestic league fixture!
+  const leagueByClub = new Map<number, Set<string>>();
   for (const f of fixtures) {
-    if (f.season !== season || EURO_META[f.competition]) continue;
+    if (f.season !== season || EURO_META[f.competition] || f.competition === 'CUP' || f.competition === 'LCUP') continue;
     for (const cid of [f.home_club_id, f.away_club_id]) {
-      let s = domesticByClub.get(cid);
-      if (!s) { s = new Set<string>(); domesticByClub.set(cid, s); }
+      let s = leagueByClub.get(cid);
+      if (!s) { s = new Set<string>(); leagueByClub.set(cid, s); }
       s.add(f.match_date);
     }
   }
-  const euroUsedByClub = new Map<number, Set<string>>();
+  const cupUsedByClub = new Map<number, Set<string>>();
   let changed = false;
+
+  // Record already-played cup/euro dates first so unplayed fixtures avoid them too
   for (const f of fixtures) {
-    if (f.season !== season || !EURO_META[f.competition] || f.played) continue;
-    const prefDow = f.competition === 'UCL' ? 3 : 4; // Wed for UCL, Thu for UEL/UECL
-    const baseMid = snapToMidweek(f.match_date, prefDow);
-    const hasConflict = (ds: string) => {
-      const prev1 = addDays(ds, -1);
-      const next1 = addDays(ds, 1);
-      for (const cid of [f.home_club_id, f.away_club_id]) {
-        const dSet = domesticByClub.get(cid);
-        if (dSet && (dSet.has(ds) || dSet.has(prev1) || dSet.has(next1))) return true;
-        const eSet = euroUsedByClub.get(cid);
-        if (eSet && (eSet.has(ds) || eSet.has(prev1) || eSet.has(next1))) return true;
-      }
-      return false;
-    };
-    let chosen = baseMid;
-    if (hasConflict(chosen)) {
-      let found = false;
-      for (const off of [-1, 1, -2, 2, -7, 7, -8, 6, -6, 8, -14, 14]) {
-        const cand = addDays(baseMid, off);
-        if (!hasConflict(cand)) { chosen = cand; found = true; break; }
-      }
-      if (!found) {
-        for (let step = 3; step <= 28; step++) {
-          for (const sign of [1, -1]) {
-            const cand = addDays(baseMid, step * sign);
+    if (f.season !== season || !f.played) continue;
+    if (!EURO_META[f.competition] && f.competition !== 'CUP' && f.competition !== 'LCUP') continue;
+    for (const cid of [f.home_club_id, f.away_club_id]) {
+      let s = cupUsedByClub.get(cid);
+      if (!s) { s = new Set<string>(); cupUsedByClub.set(cid, s); }
+      s.add(f.match_date);
+    }
+  }
+
+  // Pass 1: European competitions (keep real UEFA dates whenever conflict-free!)
+  // Pass 2: Domestic cups (CUP & LCUP)
+  for (const pass of ['euro', 'domestic_cup'] as const) {
+    for (const f of fixtures) {
+      if (f.season !== season || f.played) continue;
+      const isEuro = Boolean(EURO_META[f.competition]);
+      const isDomCup = f.competition === 'CUP' || f.competition === 'LCUP';
+      if (pass === 'euro' && !isEuro) continue;
+      if (pass === 'domestic_cup' && !isDomCup) continue;
+
+      const hasConflict = (ds: string) => {
+        if (minDate && ds < minDate) return true;
+        const prev1 = addDays(ds, -1);
+        const next1 = addDays(ds, 1);
+        for (const cid of [f.home_club_id, f.away_club_id]) {
+          const dSet = leagueByClub.get(cid);
+          if (dSet && (dSet.has(ds) || dSet.has(prev1) || dSet.has(next1))) return true;
+          const eSet = cupUsedByClub.get(cid);
+          if (eSet && (eSet.has(ds) || eSet.has(prev1) || eSet.has(next1))) return true;
+        }
+        return false;
+      };
+
+      let chosen = f.match_date;
+      if (hasConflict(chosen)) {
+        const baseAnchor = isEuro && f.round_num <= 8 ? snapToMidweek(f.match_date, f.competition === 'UCL' ? 3 : 4) : f.match_date;
+        let found = false;
+        if (!hasConflict(baseAnchor)) {
+          chosen = baseAnchor;
+          found = true;
+        }
+        if (!found) {
+          for (const off of [-1, 1, -2, 2, -7, 7, -8, 6, -6, 8, -14, 14]) {
+            const cand = addDays(baseAnchor, off);
             if (!hasConflict(cand)) { chosen = cand; found = true; break; }
           }
-          if (found) break;
+        }
+        if (!found) {
+          for (let step = 3; step <= 28; step++) {
+            for (const sign of [1, -1]) {
+              const cand = addDays(baseAnchor, step * sign);
+              if (!hasConflict(cand)) { chosen = cand; found = true; break; }
+            }
+            if (found) break;
+          }
         }
       }
-    }
-    if (chosen !== f.match_date) {
-      f.match_date = chosen;
-      changed = true;
-    }
-    for (const cid of [f.home_club_id, f.away_club_id]) {
-      let s = euroUsedByClub.get(cid);
-      if (!s) { s = new Set<string>(); euroUsedByClub.set(cid, s); }
-      s.add(f.match_date);
+      if (chosen !== f.match_date) {
+        f.match_date = chosen;
+        changed = true;
+      }
+      for (const cid of [f.home_club_id, f.away_club_id]) {
+        let s = cupUsedByClub.get(cid);
+        if (!s) { s = new Set<string>(); cupUsedByClub.set(cid, s); }
+        s.add(f.match_date);
+      }
     }
   }
   return changed;
@@ -1565,8 +1637,7 @@ function deconflictEuroFixtures(fixtures: any[], season: number): boolean {
 function generateEuroGroups(clubIds: number[], season: number, comp: string, nextMid: () => number, clubsMap?: Record<string, any>): any[] {
   const uniqueIds = Array.from(new Set(clubIds)).slice(0, 16);
   if (uniqueIds.length < 16) return [];
-  const meta = EURO_META[comp];
-  const dates = meta.groupDates(season).map((d) => snapToMidweek(d, comp === 'UCL' ? 3 : 4));
+  const dates = getRealEuroDates(season, comp).g;
   const groupNames = ['A', 'B', 'C', 'D'];
 
   // UEFA-style country-avoidance group draw: no two clubs from the same domestic league in the same group!
@@ -2577,6 +2648,98 @@ async function ensureSaveIntegrityV2IfNeeded(save: any): Promise<boolean> {
   return dirty || true;
 }
 
+async function ensureRealEuroScheduleIfNeeded(save: any): Promise<boolean> {
+  await ensureEuroCalendarsLoaded();
+  if (save.euro_real_dates_v1) return false;
+  const season = Number(save.meta?.current_season || 2022);
+  const curDate = String(save.meta?.current_date || `${season}-07-01`);
+  let dirty = false;
+
+  // 0. Snap any synthetic 38-date Berger league rounds (e.g. legacy ES1/IT1 saves) off Tue/Wed/Thu onto Saturdays so UEFA dates stay exact
+  for (const lg of BIG5_CODES) {
+    const lgFix = (save.fixtures || []).filter((f: any) => f.season === season && f.competition === lg);
+    if (!lgFix.length) continue;
+    const uniqDates = Array.from(new Set<string>(lgFix.map((f: any) => String(f.match_date)))).sort();
+    const mwCnt = uniqDates.filter((d) => { const w = dayOfWeek(d); return w >= 2 && w <= 4; }).length;
+    if (uniqDates.length <= 40 && mwCnt >= 6) {
+      const used = new Set<string>(lgFix.filter((f: any) => f.played).map((f: any) => String(f.match_date)));
+      const dMap = new Map<string, string>();
+      for (const d of uniqDates) {
+        if (used.has(d) || d <= curDate) { used.add(d); dMap.set(d, d); continue; }
+        let off = 6 - dayOfWeek(d);
+        if (off > 3) off -= 7;
+        if (off < -3) off += 7;
+        let cand = addDays(d, off);
+        if (cand <= curDate) cand = addDays(cand, 7);
+        let guard = 0;
+        while (guard++ < 8 && (used.has(cand) || used.has(addDays(cand, -1)) || used.has(addDays(cand, 1)))) {
+          cand = addDays(cand, 7);
+        }
+        used.add(cand);
+        dMap.set(d, cand);
+      }
+      for (const f of lgFix) {
+        if (f.played) continue;
+        const mapped = dMap.get(String(f.match_date));
+        if (mapped && mapped !== f.match_date) {
+          f.match_date = mapped;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  for (const comp of EURO_COMPS) {
+    const compFix = (save.fixtures || []).filter((f: any) => f.season === season && f.competition === comp);
+    if (!compFix.length) continue;
+    const anyPlayed = compFix.some((f: any) => f.played);
+    const realCal = getRealEuroDates(season, comp);
+
+    if (!anyPlayed) {
+      // If group stage hasn't kicked off yet, check for legacy same-nation group clashes & re-draw cleanly with real UEFA dates!
+      const groups = computeEuroGroups(save, comp, season);
+      const hasSameNation = ['A', 'B', 'C', 'D'].some((gn) => {
+        const rows = groups[gn] || [];
+        const lgs = rows.map((r: any) => r.league_code);
+        return new Set(lgs).size < lgs.length;
+      });
+      if (hasSameNation) {
+        const clubIds: number[] = Array.from(new Set<number>(compFix.flatMap((f: any) => [Number(f.home_club_id), Number(f.away_club_id)])));
+        if (clubIds.length === 16) {
+          save.fixtures = save.fixtures.filter((f: any) => !(f.season === season && f.competition === comp));
+          const nextMid = () => ++save.next_match_id;
+          save.fixtures.push(...generateEuroGroups(clubIds, season, comp, nextMid, save.clubs));
+          dirty = true;
+          continue;
+        }
+      }
+    }
+
+    // Apply exact real historical UEFA dates to all unplayed matches in this competition
+    for (const f of compFix) {
+      if (f.played) continue;
+      if (f.round_num >= 1 && f.round_num <= 6 && realCal.g[f.round_num - 1]) {
+        const target = realCal.g[f.round_num - 1];
+        if (target >= curDate && f.match_date !== target) {
+          f.match_date = target;
+          dirty = true;
+        }
+      } else if (f.round_num >= 7 && f.round_num <= 9 && realCal.ko[f.round_num]) {
+        const target = realCal.ko[f.round_num];
+        if (target >= curDate && f.match_date !== target) {
+          f.match_date = target;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  const minDate = save.meta?.current_date ? String(save.meta.current_date) : undefined;
+  if (deconflictEuroFixtures(save.fixtures || [], season, minDate)) dirty = true;
+  save.euro_real_dates_v1 = true;
+  return dirty || true;
+}
+
 async function loadSave(saveId: string): Promise<any> {
   if (saveCache.has(saveId)) {
     const cached = saveCache.get(saveId);
@@ -2593,8 +2756,9 @@ async function loadSave(saveId: string): Promise<any> {
     const b10 = ensureClubYouthAcademies(cached, false) > 0;
     const b11 = await ensureFifaCalibratedIfNeeded(cached);
     const b12 = await ensureSaveIntegrityV2IfNeeded(cached);
+    const b13 = await ensureRealEuroScheduleIfNeeded(cached);
     assignDefaultSquadRoles(cached, Number(cached.meta.player_club_id));
-    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12) await persistSave(cached);
+    if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13) await persistSave(cached);
     return cached;
   }
   const s = await idbGetSave(saveId);
@@ -2613,8 +2777,9 @@ async function loadSave(saveId: string): Promise<any> {
   const b10 = ensureClubYouthAcademies(s, false) > 0;
   const b11 = await ensureFifaCalibratedIfNeeded(s);
   const b12 = await ensureSaveIntegrityV2IfNeeded(s);
+  const b13 = await ensureRealEuroScheduleIfNeeded(s);
   assignDefaultSquadRoles(s, Number(s.meta.player_club_id));
-  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12) await persistSave(s);
+  if (b1 || b2 || b3 || b4 || b5 || b6 || b7 || b8 || b9 || b10 || b11 || b12 || b13) await persistSave(s);
   return s;
 }
 
@@ -2771,7 +2936,7 @@ function advanceKnockoutIfReady(save: any, season: number, comp: string) {
     const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
     if (maxR >= 9) return;
     const meta = EURO_META[comp];
-    const koDates = meta.koDates(season);
+    const koDates = getRealEuroDates(season, comp).ko;
 
     if (maxR <= 6) {
       // Check if ALL group stage matches are complete
@@ -2884,6 +3049,8 @@ function advanceAllCups(save: any, season: number) {
   advanceKnockoutIfReady(save, season, 'UECL');
   advanceKnockoutIfReady(save, season, 'CUP');
   advanceKnockoutIfReady(save, season, 'LCUP');
+  const minDate = save.meta?.current_date ? addDays(String(save.meta.current_date), 1) : undefined;
+  deconflictEuroFixtures(save.fixtures || [], season, minDate);
 }
 
 function recordFinalTrophy(save: any, m: any) {
@@ -4442,6 +4609,7 @@ export const localApi = {
       fetchGzipJson('players_core.json.gz'),
       fetchGzipJson(`season_${season}.json.gz`),
       fetchGzipJson('fixtures.json.gz'),
+      ensureEuroCalendarsLoaded(),
     ]);
 
     const chosenCs = meta.club_seasons.find((r: any[]) => r[0] === clubId && r[1] === season);
@@ -4606,7 +4774,6 @@ export const localApi = {
     fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid, clubs));
     fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid, clubs));
     fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid, clubs));
-    deconflictEuroFixtures(fixtures, season);
 
     // Domestic Main Cup (FA Cup / Copa del Rey / Coppa Italia / DFB-Pokal / Coupe de France) + League/Super Cup
     const myClub = clubs[String(clubId)];
@@ -4619,6 +4786,7 @@ export const localApi = {
     if (!cupPool.includes(clubId) && cupPool.length) cupPool[cupPool.length - 1] = clubId;
     fixtures.push(...generateCupR16(cupPool, season, 'CUP', CUP_NAMES[myClub.league_code] || '国内杯赛', `${season + 1}-01-11`, nextMid));
     fixtures.push(...generateSecondaryCup(clubs, clubId, myClub.league_code, season, nextMid));
+    deconflictEuroFixtures(fixtures, season);
 
     const saveId = `save_${season}_${clubId}_${Math.random().toString(36).slice(2, 8)}`;
     const startDate = `${season}-07-01`;
@@ -4630,6 +4798,8 @@ export const localApi = {
       tactics_dna_v1: false,
       destiny_v1: true,
       multipos_v1: true,
+      save_integrity_v2: true,
+      euro_real_dates_v1: true,
       destiny_seed: destinySeed,
       owner_email: ownerEmail.trim().toLowerCase(),
       updated_at: Date.now(),
@@ -6615,6 +6785,7 @@ export const localApi = {
       fetchGzipJson('players_core.json.gz'),
       fetchGzipJson(`season_${cappedSeason}.json.gz`),
       fetchGzipJson('fixtures.json.gz'),
+      ensureEuroCalendarsLoaded(),
     ]);
 
     // Finish any remaining old-season matches
@@ -6641,14 +6812,19 @@ export const localApi = {
     const leagueRanks = new Map<number, [string, number, number]>();
 
     // Defending UCL & UEL champions get automatic UCL spot; defending UECL champion gets UEL spot!
+    // Enforce max 4 clubs per domestic league in each 16-team (4-group) European competition so UEFA country-avoidance always succeeds.
+    const countLgIn = (list: number[], lg: string) => list.filter((id) => save.clubs[String(id)]?.league_code === lg).length;
     const defUclW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UCL' && c.euro_stage === 'WINNER');
     const defUelW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UEL' && c.euro_stage === 'WINNER');
     const defUeclW = (Object.values(save.clubs) as any[]).find((c) => c.euro_comp === 'UECL' && c.euro_stage === 'WINNER');
     if (defUclW) { nextUcl.push(defUclW.club_id); usedNextEuro.add(defUclW.club_id); }
     if (defUelW && !usedNextEuro.has(defUelW.club_id)) { nextUcl.push(defUelW.club_id); usedNextEuro.add(defUelW.club_id); }
+    if (defUeclW && !usedNextEuro.has(defUeclW.club_id)) { nextUel.push(defUeclW.club_id); usedNextEuro.add(defUeclW.club_id); }
 
+    const standingsByLg: Record<string, any[]> = {};
     for (const lg of BIG5_CODES) {
       const st = computeStandings(save, lg, oldSeason);
+      standingsByLg[lg] = st;
       const sec = SECOND_TIER_MAP[lg];
       const st2 = computeStandings(save, sec, oldSeason);
       if (st.length) {
@@ -6659,14 +6835,17 @@ export const localApi = {
         const uelSp = lg === 'FR1' ? 4 : 3;
         const ueclSp = lg === 'FR1' ? 4 : 3;
 
-        for (const r of st.slice(0, uclSp)) {
-          if (!usedNextEuro.has(r.club_id) && nextUcl.length < 16) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
+        for (const r of st) {
+          if (countLgIn(nextUcl, lg) >= uclSp || countLgIn(nextUcl, lg) >= 4 || nextUcl.length >= 16) break;
+          if (!usedNextEuro.has(r.club_id)) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
-        for (const r of st.slice(uclSp, uclSp + uelSp + 1)) {
-          if (!usedNextEuro.has(r.club_id) && nextUel.length < 16) { nextUel.push(r.club_id); usedNextEuro.add(r.club_id); }
+        for (const r of st) {
+          if (countLgIn(nextUel, lg) >= uelSp || countLgIn(nextUel, lg) >= 4 || nextUel.length >= 16) break;
+          if (!usedNextEuro.has(r.club_id)) { nextUel.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
-        for (const r of st.slice(uclSp + uelSp, uclSp + uelSp + ueclSp + 2)) {
-          if (!usedNextEuro.has(r.club_id) && nextUecl.length < 16) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
+        for (const r of st) {
+          if (countLgIn(nextUecl, lg) >= ueclSp || countLgIn(nextUecl, lg) >= 4 || nextUecl.length >= 16) break;
+          if (!usedNextEuro.has(r.club_id)) { nextUecl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
 
         st2.forEach((r) => leagueRanks.set(r.club_id, [sec, r.rank, st2.length]));
@@ -6682,10 +6861,20 @@ export const localApi = {
         }
       }
     }
-    if (defUeclW && !usedNextEuro.has(defUeclW.club_id)) {
-      if (nextUel.length >= 16) nextUel.pop();
-      nextUel.push(defUeclW.club_id);
-      usedNextEuro.add(defUeclW.club_id);
+    // Top up any European tier to 16 teams if defending-champ overlap left a slot open, strictly respecting max 4 per league
+    for (const bucket of [nextUcl, nextUel, nextUecl]) {
+      for (let rankIdx = 0; rankIdx < 16 && bucket.length < 16; rankIdx++) {
+        for (const lg of BIG5_CODES) {
+          if (bucket.length >= 16) break;
+          const r = standingsByLg[lg]?.[rankIdx];
+          if (!r || usedNextEuro.has(r.club_id)) continue;
+          const curLg = save.clubs[String(r.club_id)]?.league_code || lg;
+          if (!BIG5_CODES.includes(curLg)) continue;
+          if (countLgIn(bucket, curLg) >= 4) continue;
+          bucket.push(r.club_id);
+          usedNextEuro.add(r.club_id);
+        }
+      }
     }
 
     // 2. Dynamic Finances Recalculation (Universal across ALL clubs & ALL 3 European cups!)
@@ -7312,7 +7501,6 @@ export const localApi = {
     save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid, save.clubs));
     save.fixtures.push(...generateEuroGroups(uelFinal, newSeason, 'UEL', nextMid, save.clubs));
     save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid, save.clubs));
-    deconflictEuroFixtures(save.fixtures, newSeason);
 
     const myNewLg = save.clubs[String(myCid)].league_code;
     const pairLgs = domesticPairLeagues(myNewLg);
@@ -7320,6 +7508,7 @@ export const localApi = {
     if (!cupPool.includes(myCid) && cupPool.length) cupPool[cupPool.length - 1] = myCid;
     save.fixtures.push(...generateCupR16(cupPool, newSeason, 'CUP', CUP_NAMES[myNewLg] || '国内杯赛', `${newSeason + 1}-01-11`, nextMid));
     save.fixtures.push(...generateSecondaryCup(save.clubs, myCid, myNewLg, newSeason, nextMid));
+    deconflictEuroFixtures(save.fixtures, newSeason);
 
     save.meta.current_season = String(newSeason);
     save.meta.current_date = `${newSeason}-07-01`;
