@@ -34,7 +34,7 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
       heroBg: 'linear-gradient(135deg, #4A0710 0%, #8E1123 48%, #2A060B 100%)',
       accentStrip: 'from-amber-300 via-yellow-400 to-red-500',
       ctaBg: 'bg-gradient-to-r from-[#A61428] via-[#C8102E] to-amber-600 hover:from-[#8C1021] hover:to-amber-700',
-      fireworkColors: ['#FDE047', '#F59E0B', '#FFFFFF', '#EF4444', '#FB7185', '#FEF08A'],
+      fireworkColors: ['#E11D48', '#2563EB', '#F59E0B', '#FB7185', '#38BDF8', '#FACC15'],
       ribbonColors: ['#F59E0B', '#FDE68A', '#DC2626', '#FFFFFF', '#FBBF24'],
       badgeText: 'text-amber-200',
       glowRgb: '220, 38, 38',
@@ -46,7 +46,7 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
       heroBg: 'linear-gradient(135deg, #091538 0%, #152D6B 48%, #0A1024 100%)',
       accentStrip: 'from-amber-200 via-yellow-400 to-sky-400',
       ctaBg: 'bg-gradient-to-r from-[#162D6B] via-[#1E3A8A] to-amber-600 hover:from-[#0F2152] hover:to-amber-700',
-      fireworkColors: ['#FEF08A', '#F59E0B', '#FFFFFF', '#93C5FD', '#3B82F6', '#FDE047'],
+      fireworkColors: ['#2563EB', '#F59E0B', '#F43F5E', '#38BDF8', '#FACC15', '#818CF8'],
       ribbonColors: ['#F59E0B', '#FEF9C3', '#FFFFFF', '#60A5FA', '#D97706'],
       badgeText: 'text-amber-200',
       glowRgb: '245, 158, 11',
@@ -58,7 +58,7 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
       heroBg: 'linear-gradient(135deg, #520A12 0%, #99131F 50%, #18090B 100%)',
       accentStrip: 'from-amber-300 via-yellow-400 to-red-600',
       ctaBg: 'bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-amber-600 hover:from-[#991B1B] hover:to-amber-700',
-      fireworkColors: ['#FDE047', '#F59E0B', '#EF4444', '#FFFFFF', '#FBBF24'],
+      fireworkColors: ['#DC2626', '#2563EB', '#F59E0B', '#FB7185', '#FACC15', '#38BDF8'],
       ribbonColors: ['#F59E0B', '#FDE68A', '#DC2626', '#FFFFFF', '#111827'],
       badgeText: 'text-amber-200',
       glowRgb: '239, 68, 68',
@@ -94,7 +94,7 @@ function getClubVisualTheme(clubId?: number, clubName?: string): ClubVisualTheme
       heroBg: 'linear-gradient(135deg, #4C0A15 0%, #8E1626 50%, #1C0A0E 100%)',
       accentStrip: 'from-amber-300 via-yellow-400 to-rose-500',
       ctaBg: 'bg-gradient-to-r from-rose-700 via-red-700 to-amber-600 hover:from-rose-800 hover:to-amber-700',
-      fireworkColors: ['#FDE047', '#F59E0B', '#EF4444', '#FFFFFF', '#FBBF24'],
+      fireworkColors: ['#DC2626', '#2563EB', '#F59E0B', '#FB7185', '#FACC15', '#38BDF8'],
       ribbonColors: ['#DC2626', '#F59E0B', '#FFFFFF', '#FDE68A'],
       badgeText: 'text-amber-200',
       glowRgb: '239, 68, 68',
@@ -133,7 +133,9 @@ function hexToRgb(hex: string): string {
   return `${r}, ${g}, ${b}`;
 }
 
-interface Spark {
+interface MegaFilament {
+  ox: number;
+  oy: number;
   x: number;
   y: number;
   vx: number;
@@ -141,24 +143,22 @@ interface Spark {
   trail: Array<{ x: number; y: number }>;
   color: string;
   rgb: string;
+  tipRgb: string;
   alpha: number;
   decay: number;
-  size: number;
+  width: number;
   gravity: number;
   drag: number;
   twinkle: boolean;
 }
 
-interface Rocket {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  targetY: number;
-  color: string;
+interface LaunchStem {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
   rgb: string;
-  trail: Array<{ x: number; y: number }>;
-  style: 'chrysanthemum' | 'ring' | 'willow';
+  alpha: number;
 }
 
 interface FlashHalo {
@@ -170,10 +170,200 @@ interface FlashHalo {
   alpha: number;
 }
 
-interface LightningBolt {
-  segments: Array<{ x1: number; y1: number; x2: number; y2: number; width: number }>;
+interface SerpentineStreamer {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  points: Array<{ x: number; y: number }>;
+  maxLen: number;
+  color: string;
+  highlight: string;
+  width: number;
+  waveFreq: number;
+  waveAmp: number;
+  phase: number;
+  alpha: number;
+  decay: number;
+}
+
+interface PopperStar {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  rot: number;
+  vrot: number;
+  color: string;
+  shape: 'star' | 'hex' | 'rect';
+  alpha: number;
+  decay: number;
+  wobble: number;
+}
+
+interface FractalSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
+  depth: number;
+}
+
+interface FractalLightning {
+  segments: FractalSegment[];
+  originX: number;
+  originY: number;
   alpha: number;
   flashAlpha: number;
+  flickerPhase: number;
+}
+
+interface GlassDrop {
+  x: number;
+  y: number;
+  r: number;
+  vy: number;
+  slideTimer: number;
+  trail: Array<{ x: number; y: number; r: number }>;
+}
+
+function drawFiveStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, outerR: number, innerR: number, rot: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = rot + (i * Math.PI) / 5 - Math.PI / 2;
+    const px = cx + Math.cos(a) * r;
+    const py = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function drawPartyPopperCone(
+  ctx: CanvasRenderingContext2D,
+  cornerX: number,
+  cornerY: number,
+  angleRad: number,
+  scale: number,
+  muzzleFlash: number
+) {
+  ctx.save();
+  ctx.translate(cornerX, cornerY);
+  ctx.rotate(angleRad);
+  ctx.scale(scale, scale);
+
+  // Subtle celebratory muzzle glow
+  if (muzzleFlash > 0.05) {
+    const mg = ctx.createRadialGradient(78, 0, 2, 78, 0, 56);
+    mg.addColorStop(0, `rgba(255, 251, 210, ${0.85 * muzzleFlash})`);
+    mg.addColorStop(0.45, `rgba(251, 191, 36, ${0.42 * muzzleFlash})`);
+    mg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(78, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cone silhouette (tip at x=0, mouth at x=76)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(74, -24);
+  ctx.quadraticCurveTo(82, 0, 74, 24);
+  ctx.closePath();
+  ctx.clip();
+
+  // Vibrant festive diagonal stripes (red, gold, blue, emerald, magenta)
+  const stripes = ['#EF4444', '#FACC15', '#2563EB', '#10B981', '#EC4899', '#F97316', '#FACC15', '#EF4444'];
+  for (let i = 0; i < stripes.length; i++) {
+    ctx.fillStyle = stripes[i];
+    ctx.beginPath();
+    const x0 = -10 + i * 13;
+    ctx.moveTo(x0, -32);
+    ctx.lineTo(x0 + 14, -32);
+    ctx.lineTo(x0 + 2, 32);
+    ctx.lineTo(x0 - 12, 32);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 3D cylindrical specular highlight & bottom shadow
+  const cyl = ctx.createLinearGradient(0, -24, 0, 24);
+  cyl.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
+  cyl.addColorStop(0.32, 'rgba(255, 255, 255, 0.06)');
+  cyl.addColorStop(0.75, 'rgba(0, 0, 0, 0.14)');
+  cyl.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+  ctx.fillStyle = cyl;
+  ctx.fillRect(-5, -30, 92, 60);
+  ctx.restore();
+
+  // Rim ellipse at popper mouth
+  ctx.fillStyle = '#991B1B';
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(74, 0, 6.5, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dense confetti puff right at mouth
+  const puffColors = ['#FACC15', '#EF4444', '#3B82F6', '#EC4899', '#10B981', '#FFFFFF'];
+  for (let i = 0; i < 14; i++) {
+    const py = -18 + (i * 36) / 13;
+    const px = 76 + (i % 3) * 4;
+    ctx.fillStyle = puffColors[i % puffColors.length];
+    ctx.beginPath();
+    ctx.arc(px, py, 2.8 + (i % 2) * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function subdivideBolt(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  displacement: number,
+  iterations: number,
+  width: number,
+  depth: number,
+  out: FractalSegment[]
+) {
+  if (iterations <= 0) {
+    out.push({ x1, y1, x2, y2, width, depth });
+    return;
+  }
+  const mx = (x1 + x2) * 0.5 + (Math.random() - 0.5) * displacement;
+  const my = (y1 + y2) * 0.5 + (Math.random() - 0.5) * displacement * 0.38;
+  subdivideBolt(x1, y1, mx, my, displacement * 0.54, iterations - 1, width, depth, out);
+  subdivideBolt(mx, my, x2, y2, displacement * 0.54, iterations - 1, width * 0.96, depth, out);
+
+  // Recursive realistic secondary & tertiary forks
+  if (depth < 2 && iterations >= 2 && Math.random() < (depth === 0 ? 0.42 : 0.28)) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const baseAngle = Math.atan2(dy, dx);
+    const branchAngle = baseAngle + (Math.random() > 0.5 ? 1 : -1) * (0.34 + Math.random() * 0.45);
+    const branchLen = Math.hypot(dx, dy) * (0.48 + Math.random() * 0.45);
+    const bx = mx + Math.cos(branchAngle) * branchLen;
+    const by = my + Math.sin(branchAngle) * branchLen;
+    subdivideBolt(
+      mx,
+      my,
+      bx,
+      by,
+      displacement * 0.46,
+      Math.max(2, iterations - 1),
+      Math.max(0.75, width * 0.52),
+      depth + 1,
+      out
+    );
+  }
 }
 
 const ParticleCanvas: React.FC<{
@@ -181,13 +371,16 @@ const ParticleCanvas: React.FC<{
   fireworkColors?: string[];
   ribbonColors?: string[];
 }> = ({ mode, fireworkColors, ribbonColors }) => {
-  const ref = useRef<HTMLCanvasElement | null>(null);
+  const backRef = useRef<HTMLCanvasElement | null>(null);
+  const frontRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const backCanvas = backRef.current;
+    const frontCanvas = frontRef.current;
+    if (!backCanvas || !frontCanvas) return;
+    const bctx = backCanvas.getContext('2d');
+    const fctx = frontCanvas.getContext('2d');
+    if (!bctx || !fctx) return;
 
     let rafId = 0;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -198,537 +391,853 @@ const ParticleCanvas: React.FC<{
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       viewW = window.innerWidth;
       viewH = window.innerHeight;
-      canvas.width = Math.floor(viewW * dpr);
-      canvas.height = Math.floor(viewH * dpr);
-      canvas.style.width = `${viewW}px`;
-      canvas.style.height = `${viewH}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const [c, ctx] of [[backCanvas, bctx], [frontCanvas, fctx]] as const) {
+        c.width = Math.floor(viewW * dpr);
+        c.height = Math.floor(viewH * dpr);
+        c.style.width = `${viewW}px`;
+        c.style.height = `${viewH}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
     };
     resize();
     window.addEventListener('resize', resize);
 
     const fwPalette = fireworkColors && fireworkColors.length
       ? fireworkColors
-      : ['#FDE047', '#F59E0B', '#34D399', '#FFFFFF', '#FBBF24'];
-    const confPalette = ribbonColors && ribbonColors.length
-      ? ribbonColors
-      : ['#F59E0B', '#FBBF24', '#FDE68A', '#FFFFFF', '#10B981'];
+      : ['#38BDF8', '#F43F5E', '#F59E0B', '#FDE047', '#FFFFFF'];
+    const festivePopperColors = [
+      '#EF4444', '#F59E0B', '#2563EB', '#EC4899', '#10B981', '#F97316', '#A855F7', '#FACC15',
+      ...(ribbonColors || []),
+    ];
 
     if (mode === 'grandslam' || mode === 'fireworks') {
       const isGrand = mode === 'grandslam';
-      const rockets: Rocket[] = [];
-      const sparks: Spark[] = [];
+      const isMobile = viewW < 640;
+      const filaments: MegaFilament[] = [];
+      const stems: LaunchStem[] = [];
       const halos: FlashHalo[] = [];
+      const streamers: SerpentineStreamer[] = [];
+      const popperParticles: PopperStar[] = [];
+      let leftMuzzleFlash = 1.0;
+      let rightMuzzleFlash = 1.0;
 
-      const pickSkyTarget = (slotIndex?: number) => {
-        const isDesktop = viewW >= 820;
-        if (isDesktop) {
-          // Frame the center card cleanly: bursts in left/right wings + upper crown sky
-          const zones = [
-            { xMin: 0.06, xMax: 0.24, yMin: 0.12, yMax: 0.42 },
-            { xMin: 0.76, xMax: 0.94, yMin: 0.12, yMax: 0.42 },
-            { xMin: 0.08, xMax: 0.23, yMin: 0.45, yMax: 0.68 },
-            { xMin: 0.77, xMax: 0.92, yMin: 0.45, yMax: 0.68 },
-            { xMin: 0.26, xMax: 0.74, yMin: 0.05, yMax: 0.16 },
-          ];
-          const z = zones[slotIndex !== undefined ? slotIndex % zones.length : Math.floor(Math.random() * zones.length)];
-          return {
-            x: viewW * (z.xMin + Math.random() * (z.xMax - z.xMin)),
-            y: viewH * (z.yMin + Math.random() * (z.yMax - z.yMin)),
-          };
-        }
-        // Mobile: bursts in top sky band + upper edges so they crown the ceremony card
-        const mZones = [
-          { xMin: 0.08, xMax: 0.35, yMin: 0.04, yMax: 0.18 },
-          { xMin: 0.65, xMax: 0.92, yMin: 0.04, yMax: 0.18 },
-          { xMin: 0.32, xMax: 0.68, yMin: 0.03, yMax: 0.12 },
-          { xMin: 0.05, xMax: 0.22, yMin: 0.78, yMax: 0.93 },
-          { xMin: 0.78, xMax: 0.95, yMin: 0.78, yMax: 0.93 },
-        ];
-        const z = mZones[slotIndex !== undefined ? slotIndex % mZones.length : Math.floor(Math.random() * mZones.length)];
-        return {
-          x: viewW * (z.xMin + Math.random() * (z.xMax - z.xMin)),
-          y: viewH * (z.yMin + Math.random() * (z.yMax - z.yMin)),
-        };
-      };
-
-      const detonate = (
-        x: number,
-        y: number,
-        primaryColor: string,
-        style: 'chrysanthemum' | 'ring' | 'willow',
-        preAdvanceSteps = 0
+      // Dense Image-1-style spherical silky chrysanthemum/peony firework burst RIGHT ON SCREEN
+      const detonateMegaFirework = (
+        cx: number,
+        cy: number,
+        primaryHex: string,
+        secondaryHex: string,
+        scale: number,
+        preSteps = 0,
+        withStem = true
       ) => {
-        const primaryRgb = hexToRgb(primaryColor);
-        const secondaryColor = fwPalette[Math.floor(Math.random() * fwPalette.length)];
-        const secondaryRgb = hexToRgb(secondaryColor);
+        const pRgb = hexToRgb(primaryHex);
+        const sRgb = hexToRgb(secondaryHex);
 
         halos.push({
-          x,
-          y,
-          r: 8,
-          maxR: isGrand ? 95 : 74,
-          rgb: primaryRgb,
-          alpha: isGrand ? 0.52 : 0.42,
+          x: cx,
+          y: cy,
+          r: 18 * scale,
+          maxR: (isGrand ? 165 : 130) * scale,
+          rgb: pRgb,
+          alpha: 0.72,
         });
 
-        const count = style === 'willow' ? (isGrand ? 64 : 46) : style === 'ring' ? (isGrand ? 76 : 56) : (isGrand ? 84 : 60);
-        for (let i = 0; i < count; i++) {
-          const angle = style === 'ring'
-            ? (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.08
-            : Math.random() * Math.PI * 2;
-          const isInnerRing = style === 'ring' && i % 2 === 1;
-          const baseSpeed = style === 'ring'
-            ? (isInnerRing ? 2.1 + Math.random() * 0.5 : 4.2 + Math.random() * 0.9)
-            : style === 'willow'
-            ? 1.5 + Math.random() * 3.8
-            : 1.4 + Math.random() * (isGrand ? 5.2 : 4.2);
+        if (withStem) {
+          stems.push({
+            x1: cx + (Math.random() - 0.5) * 44,
+            y1: viewH + 10,
+            x2: cx,
+            y2: cy,
+            rgb: '254, 240, 180',
+            alpha: 0.78,
+          });
+        }
 
-          const useSecondary = isInnerRing || (style === 'chrysanthemum' && i % 3 === 0);
-          const col = useSecondary ? secondaryColor : primaryColor;
-          const rgb = useSecondary ? secondaryRgb : primaryRgb;
+        const strandCount = Math.round((isGrand ? 175 : 135) * (isMobile ? 0.78 : 1));
+        for (let i = 0; i < strandCount; i++) {
+          // 3D sphere projection for lush filled chrysanthemum look (Image 1!)
+          const theta = Math.random() * Math.PI * 2;
+          const shell = Math.pow(Math.random(), 0.42); // concentrates nicely toward outer crown + lush inner core
+          const speed = (1.6 + shell * 5.8) * scale;
+          const useSec = i % 4 === 0 || shell < 0.42;
+          const col = useSec ? secondaryHex : primaryHex;
+          const rgb = useSec ? sRgb : pRgb;
 
-          const s: Spark = {
-            x,
-            y,
-            vx: Math.cos(angle) * baseSpeed,
-            vy: Math.sin(angle) * baseSpeed,
-            trail: [{ x, y }],
+          const f: MegaFilament = {
+            ox: cx,
+            oy: cy,
+            x: cx,
+            y: cy,
+            vx: Math.cos(theta) * speed,
+            vy: Math.sin(theta) * speed,
+            trail: [{ x: cx, y: cy }],
             color: col,
             rgb,
-            alpha: 1,
-            decay: style === 'willow' ? 0.0085 + Math.random() * 0.005 : 0.011 + Math.random() * 0.007,
-            size: style === 'willow' ? 2.0 + Math.random() * 1.4 : 1.8 + Math.random() * 1.8,
-            gravity: style === 'willow' ? 0.055 : 0.036,
-            drag: style === 'willow' ? 0.978 : 0.968,
-            twinkle: Math.random() < 0.45,
+            tipRgb: '255, 255, 255',
+            alpha: 0.96,
+            decay: 0.0085 + Math.random() * 0.0045,
+            width: (1.25 + shell * 1.15) * (isMobile ? 0.85 : 1),
+            gravity: 0.042,
+            drag: 0.968,
+            twinkle: Math.random() < 0.4,
           };
 
-          for (let step = 0; step < preAdvanceSteps; step++) {
-            s.trail.push({ x: s.x, y: s.y });
-            if (s.trail.length > 7) s.trail.shift();
-            s.vx *= s.drag;
-            s.vy = s.vy * s.drag + s.gravity;
-            s.x += s.vx;
-            s.y += s.vy;
-            s.alpha -= s.decay * 0.7;
+          for (let step = 0; step < preSteps; step++) {
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > 20) f.trail.shift();
+            f.vx *= f.drag;
+            f.vy = f.vy * f.drag + f.gravity;
+            f.x += f.vx;
+            f.y += f.vy;
+            f.alpha -= f.decay * 0.35;
           }
-          if (s.alpha > 0.12) sparks.push(s);
+          if (f.alpha > 0.1) filaments.push(f);
         }
       };
 
-      const launchRocket = (slotIndex?: number) => {
-        const tgt = pickSkyTarget(slotIndex);
-        const startX = tgt.x + (Math.random() - 0.5) * 90;
-        const color = fwPalette[Math.floor(Math.random() * fwPalette.length)];
-        const styles: Array<'chrysanthemum' | 'ring' | 'willow'> = ['chrysanthemum', 'ring', 'willow'];
-        rockets.push({
-          x: startX,
-          y: viewH + 12,
-          vx: (tgt.x - startX) / 42,
-          vy: -(viewH - tgt.y) / 36 - 1.2,
-          targetY: tgt.y,
-          color,
-          rgb: hexToRgb(color),
-          trail: [{ x: startX, y: viewH + 12 }],
-          style: styles[Math.floor(Math.random() * styles.length)],
-        });
+      // Bottom fan-shaped golden firework fountains / mines (bottom of Image 1!)
+      const fireGroundFanMine = (baseX: number, preSteps = 0) => {
+        const fanCount = isMobile ? 22 : 34;
+        const colors = ['#FDE047', '#F59E0B', '#FB7185', '#FFFFFF', '#38BDF8'];
+        for (let i = 0; i < fanCount; i++) {
+          const spread = -Math.PI / 2 + ((i / (fanCount - 1)) - 0.5) * 1.15;
+          const speed = (6.8 + Math.random() * 4.8) * (isMobile ? 0.78 : 1);
+          const col = colors[i % colors.length];
+          const f: MegaFilament = {
+            ox: baseX,
+            oy: viewH,
+            x: baseX,
+            y: viewH,
+            vx: Math.cos(spread) * speed,
+            vy: Math.sin(spread) * speed,
+            trail: [{ x: baseX, y: viewH }],
+            color: col,
+            rgb: hexToRgb(col),
+            tipRgb: '255, 252, 235',
+            alpha: 0.95,
+            decay: 0.013 + Math.random() * 0.005,
+            width: isMobile ? 1.5 : 2.1,
+            gravity: 0.13,
+            drag: 0.985,
+            twinkle: false,
+          };
+          for (let s = 0; s < preSteps; s++) {
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > 18) f.trail.shift();
+            f.vx *= f.drag;
+            f.vy = f.vy * f.drag + f.gravity;
+            f.x += f.vx;
+            f.y += f.vy;
+            f.alpha -= f.decay * 0.35;
+          }
+          if (f.alpha > 0.1) filaments.push(f);
+        }
       };
 
-      // Pre-seed dramatic opening salvo so fireworks are blooming immediately
-      const openingSlots = isGrand ? [0, 1, 2, 3, 4] : [0, 1, 4];
-      openingSlots.forEach((slot, idx) => {
-        const pt = pickSkyTarget(slot);
-        const col = fwPalette[idx % fwPalette.length];
-        const styles: Array<'chrysanthemum' | 'ring' | 'willow'> = ['ring', 'chrysanthemum', 'willow'];
-        detonate(pt.x, pt.y, col, styles[idx % styles.length], 10 + (idx % 3) * 8);
-      });
-      launchRocket(0);
-      launchRocket(1);
+      // Image-2-style Twin Party Popper Confetti Cannons firing OVER THE ENTIRE SCREEN!
+      const fireConfettiCannon = (side: 'left' | 'right', preSteps = 0) => {
+        const isLeft = side === 'left';
+        const coneScale = isMobile ? 0.72 : 1.0;
+        const muzzleX = isLeft ? 54 * coneScale : viewW - 54 * coneScale;
+        const muzzleY = viewH - 54 * coneScale;
+        const baseAngle = isLeft ? -0.84 : -(Math.PI - 0.84);
+        if (isLeft) leftMuzzleFlash = 1.0;
+        else rightMuzzleFlash = 1.0;
 
-      // Metallic foil confetti ribbons + subtle golden starlight bokeh
-      const ribbonCount = isGrand ? 95 : 70;
-      const ribbons = Array.from({ length: ribbonCount }, () => ({
-        x: Math.random() * viewW,
-        y: Math.random() * viewH,
-        w: 5 + Math.random() * 7,
-        h: 3 + Math.random() * 4.5,
-        vy: 1.05 + Math.random() * 2.1,
-        vx: (Math.random() - 0.5) * 1.1,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.11,
-        color: confPalette[Math.floor(Math.random() * confPalette.length)],
-        wobble: Math.random() * Math.PI * 2,
-        alpha: 0.55 + Math.random() * 0.38,
-      }));
+        // 1. Wavy 3D curling serpentine streamers
+        const streamerCount = isGrand ? (isMobile ? 9 : 13) : (isMobile ? 7 : 10);
+        const streamerPairs: Array<[string, string]> = [
+          ['#EF4444', '#FCA5A5'],
+          ['#F59E0B', '#FEF08A'],
+          ['#2563EB', '#93C5FD'],
+          ['#EC4899', '#FBCFE8'],
+          ['#10B981', '#A7F3D0'],
+          ['#F97316', '#FED7AA'],
+          ['#9333EA', '#E9D5FF'],
+        ];
+        for (let i = 0; i < streamerCount; i++) {
+          const angle = baseAngle + (Math.random() - 0.5) * 0.68;
+          const speed = (10.5 + Math.random() * 8.5) * (isMobile ? 0.68 : 1.05);
+          const pair = streamerPairs[i % streamerPairs.length];
+          const st: SerpentineStreamer = {
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            points: [{ x: muzzleX, y: muzzleY }],
+            maxLen: isMobile ? 18 : 24,
+            color: pair[0],
+            highlight: pair[1],
+            width: isMobile ? 4.8 + Math.random() * 2.2 : 6.0 + Math.random() * 3.0,
+            waveFreq: 0.42 + Math.random() * 0.22,
+            waveAmp: isMobile ? 5.5 + Math.random() * 3.5 : 7.5 + Math.random() * 4.5,
+            phase: Math.random() * Math.PI * 2,
+            alpha: 0.96,
+            decay: 0.0042 + Math.random() * 0.002,
+          };
+          for (let s = 0; s < preSteps; s++) {
+            st.phase += st.waveFreq;
+            st.vx *= 0.978;
+            st.vy = st.vy * 0.978 + 0.14;
+            st.x += st.vx;
+            st.y += st.vy;
+            st.points.push({ x: st.x, y: st.y });
+            if (st.points.length > st.maxLen) st.points.shift();
+          }
+          streamers.push(st);
+        }
 
-      const bokeh = Array.from({ length: isGrand ? 36 : 20 }, () => ({
-        x: Math.random() * viewW,
-        y: Math.random() * viewH,
-        r: 1.2 + Math.random() * 2.4,
-        vy: -0.25 - Math.random() * 0.45,
-        phase: Math.random() * Math.PI * 2,
-        rgb: hexToRgb(fwPalette[Math.floor(Math.random() * fwPalette.length)]),
-      }));
+        // 2. Five-pointed festive stars + hexagons + metallic confetti chips
+        const chipCount = isGrand ? (isMobile ? 55 : 85) : (isMobile ? 40 : 60);
+        for (let i = 0; i < chipCount; i++) {
+          const angle = baseAngle + (Math.random() - 0.5) * 0.85;
+          const speed = (6.5 + Math.random() * 13.5) * (isMobile ? 0.65 : 1.0);
+          const shapeRoll = Math.random();
+          const shape: PopperStar['shape'] = shapeRoll < 0.34 ? 'star' : shapeRoll < 0.62 ? 'hex' : 'rect';
+          const p: PopperStar = {
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            r: shape === 'star' ? (isMobile ? 5.5 + Math.random() * 4 : 7 + Math.random() * 5.5) : (isMobile ? 3.5 + Math.random() * 3.5 : 4.5 + Math.random() * 4.5),
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 0.22,
+            color: festivePopperColors[Math.floor(Math.random() * festivePopperColors.length)],
+            shape,
+            alpha: 0.96,
+            decay: 0.0045 + Math.random() * 0.003,
+            wobble: Math.random() * Math.PI * 2,
+          };
+          for (let s = 0; s < preSteps; s++) {
+            p.wobble += 0.08;
+            p.vx *= 0.972;
+            p.vy = p.vy * 0.972 + 0.145;
+            p.x += p.vx + Math.sin(p.wobble) * 0.5;
+            p.y += p.vy;
+            p.rot += p.vrot;
+          }
+          popperParticles.push(p);
+        }
+      };
+
+      // IMMEDIATE MAJESTIC OPENING SHOW (Peak Image-1 Fireworks + Image-2 Twin Confetti Cannons!)
+      const scaleBig = isMobile ? 0.82 : 1.28;
+      const scaleMid = isMobile ? 0.62 : 0.94;
+      const primary1 = fwPalette[0] || '#38BDF8';
+      const primary2 = fwPalette[1] || '#F43F5E';
+      const primary3 = fwPalette[2] || '#F59E0B';
+
+      // Two huge overlapping upper chrysanthemum blooms right over the upper screen (like Image 1!)
+      detonateMegaFirework(viewW * (isMobile ? 0.28 : 0.26), viewH * (isMobile ? 0.16 : 0.22), primary1, '#FFFFFF', scaleBig, 22, true);
+      detonateMegaFirework(viewW * (isMobile ? 0.72 : 0.74), viewH * (isMobile ? 0.15 : 0.20), primary3, '#FEF08A', scaleBig, 19, true);
+      // Mid-tier vivid coral/gold/blue blooms framing & crossing the upper-mid screen
+      detonateMegaFirework(viewW * 0.50, viewH * (isMobile ? 0.24 : 0.13), primary2, '#FDE047', scaleMid, 16, false);
+      if (isGrand) {
+        detonateMegaFirework(viewW * (isMobile ? 0.16 : 0.14), viewH * 0.44, primary2, '#FFFFFF', scaleMid * 0.95, 14, false);
+        detonateMegaFirework(viewW * (isMobile ? 0.84 : 0.86), viewH * 0.44, primary1, '#FDE047', scaleMid * 0.95, 14, false);
+      }
+      // Bottom fan-shaped golden fountains (mines)
+      fireGroundFanMine(viewW * 0.25, 15);
+      fireGroundFanMine(viewW * 0.50, 13);
+      fireGroundFanMine(viewW * 0.75, 15);
+      // Twin party-popper confetti cannons mid-explosion right across the screen!
+      fireConfettiCannon('left', 17);
+      fireConfettiCannon('right', 17);
 
       let frame = 0;
-      const launchEvery = isGrand ? 28 : 44;
 
       const draw = () => {
         frame++;
-        ctx.clearRect(0, 0, viewW, viewH);
+        bctx.clearRect(0, 0, viewW, viewH);
+        fctx.clearRect(0, 0, viewW, viewH);
 
-        if (frame % launchEvery === 0) {
-          launchRocket();
-          if (isGrand && Math.random() < 0.45) launchRocket();
+        // Periodic fresh mega fireworks across the screen
+        if (frame % (isGrand ? 48 : 66) === 0) {
+          const tx = viewW * (0.14 + Math.random() * 0.72);
+          const ty = viewH * (0.10 + Math.random() * 0.36);
+          const c1 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+          const c2 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+          detonateMegaFirework(tx, ty, c1, c2 === c1 ? '#FFFFFF' : c2, (0.78 + Math.random() * 0.4) * (isMobile ? 0.8 : 1.05), 0, Math.random() < 0.65);
+        }
+        // Periodic bottom fan fountains
+        if (frame % 95 === 30) {
+          fireGroundFanMine(viewW * (0.2 + Math.random() * 0.6), 0);
+        }
+        // Periodic twin confetti cannon blasts
+        if (frame % 165 === 90) {
+          fireConfettiCannon('left', 0);
+          fireConfettiCannon('right', 0);
         }
 
-        // 1. Floating warm bokeh starlight
-        for (const b of bokeh) {
-          b.y += b.vy;
-          b.phase += 0.05;
-          if (b.y < -10) {
-            b.y = viewH + 10;
-            b.x = Math.random() * viewW;
-          }
-          const a = 0.22 + 0.32 * (0.5 + 0.5 * Math.sin(b.phase));
-          ctx.fillStyle = `rgba(${b.rgb}, ${a})`;
-          ctx.beginPath();
-          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        leftMuzzleFlash = Math.max(0, leftMuzzleFlash * 0.94);
+        rightMuzzleFlash = Math.max(0, rightMuzzleFlash * 0.94);
 
-        // 2. Foil confetti ribbons
-        for (const p of ribbons) {
-          p.wobble += 0.045;
-          p.x += p.vx + Math.sin(p.wobble) * 0.55;
-          p.y += p.vy;
-          p.rot += p.vrot;
-          if (p.y > viewH + 18) {
-            p.y = -18;
-            p.x = Math.random() * viewW;
-          }
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.scale(Math.cos(p.wobble * 1.4), 1);
-          ctx.fillStyle = p.color;
-          ctx.globalAlpha = p.alpha;
-          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-          ctx.restore();
-        }
-
-        // 3. Additive luminous fireworks layer
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-
-        // Rockets
-        for (let i = rockets.length - 1; i >= 0; i--) {
-          const r = rockets[i];
-          r.trail.push({ x: r.x, y: r.y });
-          if (r.trail.length > 10) r.trail.shift();
-          r.x += r.vx;
-          r.y += r.vy;
-          r.vy += 0.14;
-
-          for (let t = 1; t < r.trail.length; t++) {
-            const frac = t / r.trail.length;
-            ctx.strokeStyle = `rgba(${r.rgb}, ${frac * 0.8})`;
-            ctx.lineWidth = 1.2 + frac * 1.8;
-            ctx.beginPath();
-            ctx.moveTo(r.trail[t - 1].x, r.trail[t - 1].y);
-            ctx.lineTo(r.trail[t].x, r.trail[t].y);
-            ctx.stroke();
-          }
-
-          ctx.fillStyle = `rgba(255, 255, 255, 0.95)`;
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          if (r.y <= r.targetY || r.vy >= -0.6) {
-            detonate(r.x, r.y, r.color, r.style, 0);
-            rockets.splice(i, 1);
-          }
-        }
-
-        // Burst Flash Halos
+        // BACKDROP (z-0): Soft radiant night-sky glow halos behind the card
+        bctx.save();
+        bctx.globalCompositeOperation = 'lighter';
         for (let i = halos.length - 1; i >= 0; i--) {
           const h = halos[i];
-          h.r += (h.maxR - h.r) * 0.16;
-          h.alpha *= 0.89;
-          const grad = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
-          grad.addColorStop(0, `rgba(255, 255, 255, ${h.alpha * 0.9})`);
-          grad.addColorStop(0.35, `rgba(${h.rgb}, ${h.alpha * 0.65})`);
-          grad.addColorStop(1, `rgba(${h.rgb}, 0)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-          ctx.fill();
+          h.r += (h.maxR - h.r) * 0.12;
+          h.alpha *= 0.945;
+          const g = bctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r * 1.6);
+          g.addColorStop(0, `rgba(${h.rgb}, ${h.alpha * 0.55})`);
+          g.addColorStop(1, `rgba(${h.rgb}, 0)`);
+          bctx.fillStyle = g;
+          bctx.beginPath();
+          bctx.arc(h.x, h.y, h.r * 1.6, 0, Math.PI * 2);
+          bctx.fill();
           if (h.alpha < 0.015) halos.splice(i, 1);
         }
+        bctx.restore();
 
-        // Firework Sparks with Luminous Trails
-        for (let i = sparks.length - 1; i >= 0; i--) {
-          const s = sparks[i];
-          s.trail.push({ x: s.x, y: s.y });
-          if (s.trail.length > 7) s.trail.shift();
-          s.vx *= s.drag;
-          s.vy = s.vy * s.drag + s.gravity;
-          s.x += s.vx;
-          s.y += s.vy;
-          s.alpha -= s.decay;
+        // FOREGROUND (z-30 OVER THE SCREEN!):
+        // 1. Bright Launch Stems rising into upper mega-blooms
+        for (let i = stems.length - 1; i >= 0; i--) {
+          const st = stems[i];
+          st.alpha *= 0.978;
+          if (st.alpha < 0.02) {
+            stems.splice(i, 1);
+            continue;
+          }
+          const lg = fctx.createLinearGradient(st.x1, st.y1, st.x2, st.y2);
+          lg.addColorStop(0, `rgba(${st.rgb}, 0)`);
+          lg.addColorStop(0.65, `rgba(${st.rgb}, ${st.alpha * 0.45})`);
+          lg.addColorStop(1, `rgba(255, 255, 255, ${st.alpha * 0.88})`);
+          fctx.strokeStyle = lg;
+          fctx.lineWidth = isMobile ? 1.8 : 2.6;
+          fctx.beginPath();
+          fctx.moveTo(st.x1, st.y1);
+          fctx.lineTo(st.x2, st.y2);
+          fctx.stroke();
+        }
 
-          if (s.alpha <= 0.02) {
-            sparks.splice(i, 1);
+        // 2. Dense Silky-Streak Mega Fireworks + Ground Fan Mines right OVER the screen!
+        fctx.lineCap = 'round';
+        for (let i = filaments.length - 1; i >= 0; i--) {
+          const f = filaments[i];
+          f.trail.push({ x: f.x, y: f.y });
+          if (f.trail.length > 20) f.trail.shift();
+          f.vx *= f.drag;
+          f.vy = f.vy * f.drag + f.gravity;
+          f.x += f.vx;
+          f.y += f.vy;
+          f.alpha -= f.decay;
+
+          if (f.alpha <= 0.02) {
+            filaments.splice(i, 1);
             continue;
           }
 
-          const twinkleFactor = s.twinkle && frame % 4 < 2 ? 0.55 : 1;
-          const a = Math.max(0, Math.min(1, s.alpha * twinkleFactor));
+          const twinkle = f.twinkle && frame % 4 < 2 ? 0.62 : 1;
+          const a = Math.max(0, Math.min(1, f.alpha * twinkle));
+          const len = f.trail.length;
+          if (len > 1) {
+            const head = f.trail[len - 1];
+            const tail = f.trail[0];
+            const grad = fctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+            grad.addColorStop(0, `rgba(${f.rgb}, 0)`);
+            grad.addColorStop(0.45, `rgba(${f.rgb}, ${a * 0.72})`);
+            grad.addColorStop(0.88, `rgba(${f.rgb}, ${a * 0.94})`);
+            grad.addColorStop(1, `rgba(${f.tipRgb}, ${a})`);
 
-          if (s.trail.length > 1) {
-            ctx.strokeStyle = `rgba(${s.rgb}, ${a * 0.72})`;
-            ctx.lineWidth = Math.max(0.8, s.size * 0.78);
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(s.trail[0].x, s.trail[0].y);
-            for (let t = 1; t < s.trail.length; t++) {
-              ctx.lineTo(s.trail[t].x, s.trail[t].y);
+            // Vivid colored silk streak
+            fctx.strokeStyle = grad;
+            fctx.lineWidth = f.width;
+            fctx.beginPath();
+            fctx.moveTo(tail.x, tail.y);
+            for (let t = 1; t < len; t++) {
+              fctx.lineTo(f.trail[t].x, f.trail[t].y);
             }
-            ctx.stroke();
+            fctx.stroke();
+
+            // Glowing hot star-tip spark
+            fctx.fillStyle = `rgba(255, 255, 255, ${a * 0.96})`;
+            fctx.beginPath();
+            fctx.arc(head.x, head.y, f.width * 0.92, 0, Math.PI * 2);
+            fctx.fill();
+          }
+        }
+
+        // 3. Wavy 3D Curling Serpentine Streamers from Twin Confetti Cannons (Image 2!)
+        for (let i = streamers.length - 1; i >= 0; i--) {
+          const st = streamers[i];
+          st.phase += st.waveFreq;
+          st.vx *= 0.982;
+          st.vy = st.vy * 0.982 + 0.125;
+          st.x += st.vx;
+          st.y += st.vy;
+          st.points.push({ x: st.x, y: st.y });
+          if (st.points.length > st.maxLen) st.points.shift();
+          st.alpha -= st.decay;
+
+          if (st.alpha <= 0.03 || st.y > viewH + 140) {
+            streamers.splice(i, 1);
+            continue;
           }
 
-          ctx.fillStyle = `rgba(255, 255, 255, ${a * 0.95})`;
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.size * 0.85, 0, Math.PI * 2);
-          ctx.fill();
+          const pts = st.points;
+          if (pts.length > 3) {
+            // Compute undulating ribbon path perpendicular to travel tangent
+            const waved: Array<{ x: number; y: number }> = [];
+            for (let j = 0; j < pts.length; j++) {
+              const p = pts[j];
+              const prev = pts[Math.max(0, j - 1)];
+              const next = pts[Math.min(pts.length - 1, j + 1)];
+              const tx = next.x - prev.x;
+              const ty = next.y - prev.y;
+              const d = Math.hypot(tx, ty) || 1;
+              const nx = -ty / d;
+              const ny = tx / d;
+              const wave = Math.sin(st.phase - j * 0.72) * st.waveAmp * (j / pts.length);
+              waved.push({ x: p.x + nx * wave, y: p.y + ny * wave });
+            }
+
+            // Main rich opaque ribbon stroke
+            fctx.save();
+            fctx.globalAlpha = st.alpha;
+            fctx.strokeStyle = st.color;
+            fctx.lineWidth = st.width;
+            fctx.lineCap = 'round';
+            fctx.lineJoin = 'round';
+            fctx.beginPath();
+            fctx.moveTo(waved[0].x, waved[0].y);
+            for (let j = 1; j < waved.length; j++) {
+              fctx.lineTo(waved[j].x, waved[j].y);
+            }
+            fctx.stroke();
+
+            // Specular metallic twist highlight along the ribbon crest
+            fctx.strokeStyle = st.highlight;
+            fctx.lineWidth = st.width * 0.36;
+            fctx.beginPath();
+            fctx.moveTo(waved[0].x, waved[0].y - 1);
+            for (let j = 1; j < waved.length; j++) {
+              fctx.lineTo(waved[j].x, waved[j].y - 1);
+            }
+            fctx.stroke();
+            fctx.restore();
+          }
         }
-        ctx.restore();
+
+        // 4. Five-Pointed Stars, Hexagons & Metallic Confetti Chips
+        for (let i = popperParticles.length - 1; i >= 0; i--) {
+          const p = popperParticles[i];
+          p.wobble += 0.08;
+          p.vx *= 0.978;
+          p.vy = p.vy * 0.978 + 0.13;
+          p.x += p.vx + Math.sin(p.wobble) * 0.55;
+          p.y += p.vy;
+          p.rot += p.vrot;
+          p.alpha -= p.decay;
+
+          if (p.alpha <= 0.03 || p.y > viewH + 40) {
+            popperParticles.splice(i, 1);
+            continue;
+          }
+
+          fctx.save();
+          fctx.globalAlpha = p.alpha;
+          fctx.translate(p.x, p.y);
+          fctx.rotate(p.rot);
+          fctx.fillStyle = p.color;
+
+          if (p.shape === 'star') {
+            drawFiveStar(fctx, 0, 0, p.r, p.r * 0.46, 0);
+            fctx.fill();
+            fctx.strokeStyle = 'rgba(255,255,255,0.65)';
+            fctx.lineWidth = 0.8;
+            fctx.stroke();
+          } else if (p.shape === 'hex') {
+            fctx.scale(Math.cos(p.wobble * 1.4), 1);
+            fctx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3;
+              const hx = Math.cos(a) * p.r;
+              const hy = Math.sin(a) * p.r;
+              if (k === 0) fctx.moveTo(hx, hy);
+              else fctx.lineTo(hx, hy);
+            }
+            fctx.closePath();
+            fctx.fill();
+          } else {
+            fctx.scale(Math.cos(p.wobble * 1.6), 1);
+            fctx.fillRect(-p.r, -p.r * 0.55, p.r * 2, p.r * 1.1);
+          }
+          fctx.restore();
+        }
+
+        // 5. Twin Striped Party-Popper Cannons anchored cleanly at bottom-left & bottom-right corners
+        const coneScale = isMobile ? 0.72 : 1.0;
+        drawPartyPopperCone(fctx, 4, viewH - 4, -0.78, coneScale, leftMuzzleFlash);
+        drawPartyPopperCone(fctx, viewW - 4, viewH - 4, -(Math.PI - 0.78), coneScale, rightMuzzleFlash);
 
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else if (mode === 'storm') {
-      // Dramatic Stadium Thunderstorm: 3-layer slanted rain, bottom splash ripples, drifting dark mist, & atmospheric sky lightning
-      const drops = Array.from({ length: 185 }, (_, idx) => {
-        const layer = idx < 70 ? 0 : idx < 140 ? 1 : 2;
+      // CINEMATIC STADIUM THUNDERSTORM: Volumetric illuminated storm clouds + Real fractal branching lightning + Wind-driven rain curtain + Foreground wet-lens raindrops OVER THE SCREEN!
+      const isMobile = viewW < 640;
+      const drops = Array.from({ length: isMobile ? 165 : 265 }, (_, idx) => {
+        const layer = idx < (isMobile ? 60 : 100) ? 0 : idx < (isMobile ? 120 : 195) ? 1 : 2;
         return {
-          x: Math.random() * (viewW + 180),
+          x: Math.random() * (viewW + 240),
           y: Math.random() * viewH,
-          len: layer === 0 ? 12 + Math.random() * 10 : layer === 1 ? 20 + Math.random() * 16 : 32 + Math.random() * 22,
-          vy: layer === 0 ? 8 + Math.random() * 4 : layer === 1 ? 13 + Math.random() * 5 : 18 + Math.random() * 7,
-          vx: layer === 0 ? -1.4 : layer === 1 ? -2.4 : -3.5,
-          alpha: layer === 0 ? 0.14 : layer === 1 ? 0.25 : 0.38,
-          width: layer === 0 ? 0.8 : layer === 1 ? 1.15 : 1.6,
+          len: layer === 0 ? 16 + Math.random() * 14 : layer === 1 ? 28 + Math.random() * 22 : 44 + Math.random() * 30,
+          vy: layer === 0 ? 11 + Math.random() * 5 : layer === 1 ? 18 + Math.random() * 7 : 25 + Math.random() * 9,
+          vx: layer === 0 ? -2.2 : layer === 1 ? -4.2 : -6.4,
+          alpha: layer === 0 ? 0.16 : layer === 1 ? 0.28 : 0.44,
+          width: layer === 0 ? 0.85 : layer === 1 ? 1.25 : 1.75,
         };
       });
 
-      const splashes: Array<{ x: number; y: number; r: number; maxR: number; alpha: number }> = [];
-      const mistClouds = Array.from({ length: 5 }, (_, i) => ({
-        x: (viewW / 4) * i,
-        y: viewH * (0.12 + (i % 3) * 0.28),
-        r: 180 + Math.random() * 140,
-        vx: 0.22 + Math.random() * 0.25,
-        alpha: 0.06 + Math.random() * 0.05,
+      const splashes: Array<{ x: number; y: number; r: number; maxR: number; alpha: number; droplets: Array<{ vx: number; vy: number; x: number; y: number }> }> = [];
+      const clouds = Array.from({ length: 12 }, (_, i) => ({
+        x: (viewW / 9) * (i - 1),
+        y: (i % 3) * 48 - 10,
+        rx: (isMobile ? 120 : 210) + Math.random() * 110,
+        ry: (isMobile ? 65 : 95) + Math.random() * 45,
+        vx: 0.18 + Math.random() * 0.25,
+        baseAlpha: 0.55 + Math.random() * 0.25,
       }));
 
-      let activeBolt: LightningBolt | null = null;
-      const createBolt = (side: 'left' | 'right'): LightningBolt => {
-        const startX = side === 'left' ? viewW * (0.07 + Math.random() * 0.16) : viewW * (0.77 + Math.random() * 0.16);
-        let cx = startX;
-        let cy = 0;
-        const segments: LightningBolt['segments'] = [];
-        const steps = 10;
-        for (let s = 0; s < steps; s++) {
-          const nx = cx + (Math.random() - 0.5) * 44;
-          const ny = cy + (viewH * 0.55) / steps + Math.random() * 14;
-          segments.push({ x1: cx, y1: cy, x2: nx, y2: ny, width: Math.max(1, 3.2 - s * 0.22) });
-          if (s >= 2 && s <= 6 && Math.random() < 0.5) {
-            const bx = nx + (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * 34);
-            const by = ny + 26 + Math.random() * 38;
-            segments.push({ x1: nx, y1: ny, x2: bx, y2: by, width: 1.1 });
-          }
-          cx = nx;
-          cy = ny;
-        }
-        return { segments, alpha: 0.92, flashAlpha: 0.18 };
+      // Realistic foreground glass raindrops clinging to screen lens
+      const glassDrops: GlassDrop[] = Array.from({ length: isMobile ? 16 : 28 }, (_, i) => {
+        const edgeSide = i % 2 === 0;
+        const gx = isMobile
+          ? Math.random() * viewW
+          : edgeSide
+          ? Math.random() * viewW * 0.28
+          : viewW * 0.72 + Math.random() * viewW * 0.28;
+        return {
+          x: gx,
+          y: Math.random() * viewH,
+          r: 2.2 + Math.random() * 3.8,
+          vy: Math.random() < 0.35 ? 0.35 + Math.random() * 0.8 : 0.04,
+          slideTimer: Math.random() * 120,
+          trail: [],
+        };
+      });
+
+      const activeBolts: FractalLightning[] = [];
+      const spawnFractalStrike = (zone: 'left' | 'right' | 'top') => {
+        const startX =
+          zone === 'left'
+            ? viewW * (0.08 + Math.random() * 0.2)
+            : zone === 'right'
+            ? viewW * (0.72 + Math.random() * 0.2)
+            : viewW * (0.28 + Math.random() * 0.44);
+        const startY = -10;
+        const endX = startX + (zone === 'left' ? 1 : zone === 'right' ? -1 : (Math.random() > 0.5 ? 1 : -1)) * viewW * (0.08 + Math.random() * 0.12);
+        const endY = viewH * (zone === 'top' ? 0.36 + Math.random() * 0.16 : 0.62 + Math.random() * 0.26);
+        const segments: FractalSegment[] = [];
+        subdivideBolt(startX, startY, endX, endY, isMobile ? 75 : 135, 5, isMobile ? 2.6 : 3.4, 0, segments);
+        activeBolts.push({
+          segments,
+          originX: startX,
+          originY: viewH * 0.08,
+          alpha: 1.0,
+          flashAlpha: 0.28,
+          flickerPhase: 0,
+        });
       };
 
-      // Pre-seed a visible distant storm bolt briefly & rain splashes
-      activeBolt = createBolt('left');
-      for (let i = 0; i < 14; i++) {
+      // Pre-seed dramatic opening dual forked storm strikes + active bottom splashes
+      spawnFractalStrike('left');
+      spawnFractalStrike('right');
+      for (let i = 0; i < 18; i++) {
+        const sx = Math.random() * viewW;
+        const sy = viewH - 6 - Math.random() * 24;
         splashes.push({
-          x: Math.random() * viewW,
-          y: viewH - 8 - Math.random() * 24,
+          x: sx,
+          y: sy,
           r: 3 + Math.random() * 12,
-          maxR: 16 + Math.random() * 14,
-          alpha: 0.28 + Math.random() * 0.2,
+          maxR: 18 + Math.random() * 16,
+          alpha: 0.42,
+          droplets: [
+            { x: sx, y: sy, vx: -1.4 - Math.random(), vy: -2.6 - Math.random() * 2 },
+            { x: sx, y: sy, vx: 1.4 + Math.random(), vy: -2.6 - Math.random() * 2 },
+          ],
         });
       }
 
       let frame = 0;
       const draw = () => {
         frame++;
-        ctx.clearRect(0, 0, viewW, viewH);
+        bctx.clearRect(0, 0, viewW, viewH);
+        fctx.clearRect(0, 0, viewW, viewH);
 
-        // Trigger periodic atmospheric lightning
-        if (!activeBolt && frame % 165 === 40) {
-          activeBolt = createBolt(Math.random() > 0.5 ? 'left' : 'right');
+        // Trigger frequent realistic storm strikes (dual branched bolts)
+        if (frame % 68 === 24) {
+          spawnFractalStrike('left');
+          spawnFractalStrike('right');
+          if (Math.random() < 0.55) spawnFractalStrike('top');
         }
 
-        // Drifting brooding storm mist
-        for (const c of mistClouds) {
+        // Compute total lightning sky illumination
+        let totalFlash = 0;
+        for (const b of activeBolts) totalFlash = Math.max(totalFlash, b.flashAlpha);
+
+        // BACKDROP (z-0): Volumetric storm clouds illuminated from inside by lightning
+        for (const c of clouds) {
           c.x += c.vx;
-          if (c.x - c.r > viewW) c.x = -c.r;
-          const g = ctx.createRadialGradient(c.x, c.y, 10, c.x, c.y, c.r);
-          g.addColorStop(0, `rgba(148, 163, 184, ${c.alpha})`);
-          g.addColorStop(1, 'rgba(15, 23, 42, 0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
-          ctx.fill();
+          if (c.x - c.rx > viewW + 40) c.x = -c.rx;
+          const cg = bctx.createRadialGradient(c.x, c.y, 12, c.x, c.y, c.rx);
+          if (totalFlash > 0.04) {
+            cg.addColorStop(0, `rgba(147, 197, 253, ${Math.min(0.45, totalFlash * 1.45)})`);
+            cg.addColorStop(0.5, `rgba(30, 41, 59, ${c.baseAlpha})`);
+          } else {
+            cg.addColorStop(0, `rgba(15, 23, 42, ${c.baseAlpha})`);
+            cg.addColorStop(0.55, `rgba(30, 41, 59, ${c.baseAlpha * 0.72})`);
+          }
+          cg.addColorStop(1, 'rgba(2, 6, 23, 0)');
+          bctx.fillStyle = cg;
+          bctx.beginPath();
+          bctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+          bctx.fill();
         }
 
-        // Lightning bolt + subtle sheet illumination
-        if (activeBolt) {
-          if (activeBolt.flashAlpha > 0.005) {
-            ctx.fillStyle = `rgba(203, 213, 225, ${activeBolt.flashAlpha})`;
-            ctx.fillRect(0, 0, viewW, viewH);
-            activeBolt.flashAlpha *= 0.86;
-          }
-          ctx.save();
-          ctx.shadowColor = 'rgba(191, 219, 254, 0.9)';
-          ctx.shadowBlur = 16;
-          ctx.lineCap = 'round';
-          for (const seg of activeBolt.segments) {
-            ctx.strokeStyle = `rgba(226, 232, 240, ${activeBolt.alpha})`;
-            ctx.lineWidth = seg.width;
-            ctx.beginPath();
-            ctx.moveTo(seg.x1, seg.y1);
-            ctx.lineTo(seg.x2, seg.y2);
-            ctx.stroke();
-          }
-          ctx.restore();
-          activeBolt.alpha *= 0.9;
-          if (activeBolt.alpha < 0.04) activeBolt = null;
+        // FOREGROUND (z-30 OVER THE SCREEN!):
+        // 1. Atmospheric blue-white sheet flash & dark storm vignette overhang
+        if (totalFlash > 0.01) {
+          fctx.fillStyle = `rgba(191, 219, 254, ${totalFlash * 0.38})`;
+          fctx.fillRect(0, 0, viewW, viewH);
         }
 
-        // Heavy slanted rain
+        // 2. Photorealistic 3-Pass Fractal Branching Lightning Bolts OVER THE SCREEN!
+        fctx.lineCap = 'round';
+        fctx.lineJoin = 'round';
+        for (let i = activeBolts.length - 1; i >= 0; i--) {
+          const bolt = activeBolts[i];
+          bolt.flickerPhase++;
+          // Natural double-flicker re-brightening on frames 6-9
+          const flickerBoost = bolt.flickerPhase >= 6 && bolt.flickerPhase <= 9 ? 1.15 : 1.0;
+          const a = Math.min(1, bolt.alpha * flickerBoost);
+
+          // Cloud origin plasma burst
+          const og = fctx.createRadialGradient(bolt.originX, bolt.originY, 4, bolt.originX, bolt.originY, isMobile ? 110 : 190);
+          og.addColorStop(0, `rgba(224, 242, 254, ${a * 0.65})`);
+          og.addColorStop(0.4, `rgba(96, 165, 250, ${a * 0.28})`);
+          og.addColorStop(1, 'rgba(59, 130, 246, 0)');
+          fctx.fillStyle = og;
+          fctx.beginPath();
+          fctx.arc(bolt.originX, bolt.originY, isMobile ? 110 : 190, 0, Math.PI * 2);
+          fctx.fill();
+
+          // Pass 1: Wide electric violet-blue corona
+          for (const seg of bolt.segments) {
+            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.65 : 0.4;
+            fctx.strokeStyle = `rgba(96, 165, 250, ${a * 0.28 * dFactor})`;
+            fctx.lineWidth = seg.width * 6.5;
+            fctx.beginPath();
+            fctx.moveTo(seg.x1, seg.y1);
+            fctx.lineTo(seg.x2, seg.y2);
+            fctx.stroke();
+          }
+          // Pass 2: Bright cyan-white plasma sheath
+          for (const seg of bolt.segments) {
+            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.72 : 0.48;
+            fctx.strokeStyle = `rgba(186, 230, 253, ${a * 0.68 * dFactor})`;
+            fctx.lineWidth = seg.width * 2.5;
+            fctx.beginPath();
+            fctx.moveTo(seg.x1, seg.y1);
+            fctx.lineTo(seg.x2, seg.y2);
+            fctx.stroke();
+          }
+          // Pass 3: Blinding white-hot jagged filament core
+          for (const seg of bolt.segments) {
+            const dFactor = seg.depth === 0 ? 1 : seg.depth === 1 ? 0.85 : 0.65;
+            fctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.98 * dFactor})`;
+            fctx.lineWidth = Math.max(0.7, seg.width * 0.95);
+            fctx.beginPath();
+            fctx.moveTo(seg.x1, seg.y1);
+            fctx.lineTo(seg.x2, seg.y2);
+            fctx.stroke();
+          }
+
+          bolt.alpha *= 0.962;
+          bolt.flashAlpha *= 0.91;
+          if (bolt.alpha < 0.04) activeBolts.splice(i, 1);
+        }
+
+        // 3. Dense Wind-Driven Rain Curtain pouring RIGHT OVER the screen
         for (const d of drops) {
           d.x += d.vx;
           d.y += d.vy;
           if (d.y > viewH + 10) {
-            if (Math.random() < 0.25 && splashes.length < 28) {
+            if (Math.random() < 0.22 && splashes.length < 32) {
+              const sx = d.x;
+              const sy = viewH - 5 - Math.random() * 20;
               splashes.push({
-                x: d.x,
-                y: viewH - 6 - Math.random() * 20,
+                x: sx,
+                y: sy,
                 r: 2,
-                maxR: 14 + Math.random() * 14,
-                alpha: 0.36,
+                maxR: 16 + Math.random() * 14,
+                alpha: 0.45,
+                droplets: [
+                  { x: sx, y: sy, vx: -1.5 - Math.random(), vy: -2.8 - Math.random() * 1.8 },
+                  { x: sx, y: sy, vx: 1.5 + Math.random(), vy: -2.8 - Math.random() * 1.8 },
+                ],
               });
             }
-            d.y = -30;
-            d.x = Math.random() * (viewW + 180);
+            d.y = -45;
+            d.x = Math.random() * (viewW + 260);
           }
-          ctx.strokeStyle = `rgba(203, 213, 225, ${d.alpha})`;
-          ctx.lineWidth = d.width;
-          ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
-          ctx.lineTo(d.x + d.vx * 1.35, d.y + d.len);
-          ctx.stroke();
+          const rg = fctx.createLinearGradient(d.x, d.y, d.x + d.vx * 1.4, d.y + d.len);
+          rg.addColorStop(0, `rgba(226, 232, 240, 0)`);
+          rg.addColorStop(1, `rgba(226, 232, 240, ${d.alpha})`);
+          fctx.strokeStyle = rg;
+          fctx.lineWidth = d.width;
+          fctx.beginPath();
+          fctx.moveTo(d.x, d.y);
+          fctx.lineTo(d.x + d.vx * 1.4, d.y + d.len);
+          fctx.stroke();
         }
 
-        // Rain splash ripples at bottom
+        // 4. Bottom Cold Storm Mist & Splash Ripples + Rebounding Droplets
+        const mistGrad = fctx.createLinearGradient(0, viewH - 85, 0, viewH);
+        mistGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
+        mistGrad.addColorStop(1, 'rgba(148, 163, 184, 0.16)');
+        fctx.fillStyle = mistGrad;
+        fctx.fillRect(0, viewH - 85, viewW, 85);
+
         for (let i = splashes.length - 1; i >= 0; i--) {
           const sp = splashes[i];
-          sp.r += 0.8;
-          sp.alpha *= 0.93;
-          ctx.strokeStyle = `rgba(203, 213, 225, ${sp.alpha})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.32, 0, 0, Math.PI * 2);
-          ctx.stroke();
+          sp.r += 0.95;
+          sp.alpha *= 0.92;
+          fctx.strokeStyle = `rgba(226, 232, 240, ${sp.alpha})`;
+          fctx.lineWidth = 1.1;
+          fctx.beginPath();
+          fctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.28, 0, 0, Math.PI * 2);
+          fctx.stroke();
+          for (const dr of sp.droplets) {
+            dr.x += dr.vx;
+            dr.y += dr.vy;
+            dr.vy += 0.25;
+            fctx.fillStyle = `rgba(226, 232, 240, ${sp.alpha * 0.9})`;
+            fctx.beginPath();
+            fctx.arc(dr.x, dr.y, 1.3, 0, Math.PI * 2);
+            fctx.fill();
+          }
           if (sp.r >= sp.maxR || sp.alpha < 0.02) splashes.splice(i, 1);
+        }
+
+        // 5. Realistic Wet-Lens Raindrop Beads clinging & sliding down foreground glass
+        for (const gd of glassDrops) {
+          gd.slideTimer++;
+          if (gd.vy > 0.15) {
+            gd.y += gd.vy;
+            if (gd.slideTimer % 4 === 0) {
+              gd.trail.push({ x: gd.x, y: gd.y - gd.r, r: gd.r * 0.35 });
+              if (gd.trail.length > 8) gd.trail.shift();
+            }
+          } else {
+            gd.y += gd.vy;
+          }
+          if (gd.y > viewH + 20) {
+            gd.y = -15;
+            gd.trail = [];
+          }
+          for (let t = 0; t < gd.trail.length; t++) {
+            const tr = gd.trail[t];
+            fctx.fillStyle = `rgba(226, 232, 240, ${0.08 * (t / gd.trail.length)})`;
+            fctx.beginPath();
+            fctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
+            fctx.fill();
+          }
+          // Translucent lens droplet body + dark bottom crescent + bright white specular highlight
+          fctx.fillStyle = 'rgba(203, 213, 225, 0.16)';
+          fctx.beginPath();
+          fctx.arc(gd.x, gd.y, gd.r, 0, Math.PI * 2);
+          fctx.fill();
+          fctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+          fctx.lineWidth = 0.7;
+          fctx.stroke();
+          fctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+          fctx.beginPath();
+          fctx.arc(gd.x - gd.r * 0.32, gd.y - gd.r * 0.32, gd.r * 0.26, 0, Math.PI * 2);
+          fctx.fill();
         }
 
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else if (mode === 'dusk') {
-      // Disappointing / Poor season: Overcast drizzle + drifting twilight ash & ember leaves
-      const drizzle = Array.from({ length: 85 }, () => ({
-        x: Math.random() * (viewW + 100),
+      // Disappointing / Poor season: Overcast drizzle + drifting twilight ash & ember leaves OVER THE SCREEN
+      const drizzle = Array.from({ length: 115 }, () => ({
+        x: Math.random() * (viewW + 120),
         y: Math.random() * viewH,
-        len: 10 + Math.random() * 14,
-        vy: 6.5 + Math.random() * 4.5,
-        vx: -1.1,
-        alpha: 0.12 + Math.random() * 0.18,
+        len: 12 + Math.random() * 16,
+        vy: 7.5 + Math.random() * 5,
+        vx: -1.4,
+        alpha: 0.14 + Math.random() * 0.2,
       }));
-      const embers = Array.from({ length: 42 }, () => ({
+      const embers = Array.from({ length: 50 }, () => ({
         x: Math.random() * viewW,
         y: Math.random() * viewH,
-        r: 1.8 + Math.random() * 2.8,
-        vy: 0.55 + Math.random() * 0.85,
-        vx: -0.45 + (Math.random() - 0.5) * 0.5,
+        r: 2 + Math.random() * 3,
+        vy: 0.65 + Math.random() * 0.9,
+        vx: -0.5 + (Math.random() - 0.5) * 0.6,
         wobble: Math.random() * Math.PI * 2,
         color: Math.random() > 0.4 ? '251, 146, 60' : '148, 163, 184',
-        alpha: 0.25 + Math.random() * 0.35,
+        alpha: 0.3 + Math.random() * 0.38,
       }));
 
       const draw = () => {
-        ctx.clearRect(0, 0, viewW, viewH);
-        ctx.lineWidth = 1;
+        bctx.clearRect(0, 0, viewW, viewH);
+        fctx.clearRect(0, 0, viewW, viewH);
+        fctx.lineWidth = 1.05;
         for (const d of drizzle) {
           d.x += d.vx;
           d.y += d.vy;
           if (d.y > viewH + 20) {
             d.y = -20;
-            d.x = Math.random() * (viewW + 100);
+            d.x = Math.random() * (viewW + 120);
           }
-          ctx.strokeStyle = `rgba(203, 213, 225, ${d.alpha})`;
-          ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
-          ctx.lineTo(d.x + d.vx * 1.2, d.y + d.len);
-          ctx.stroke();
+          fctx.strokeStyle = `rgba(203, 213, 225, ${d.alpha})`;
+          fctx.beginPath();
+          fctx.moveTo(d.x, d.y);
+          fctx.lineTo(d.x + d.vx * 1.25, d.y + d.len);
+          fctx.stroke();
         }
         for (const e of embers) {
-          e.wobble += 0.03;
-          e.x += e.vx + Math.sin(e.wobble) * 0.45;
+          e.wobble += 0.035;
+          e.x += e.vx + Math.sin(e.wobble) * 0.5;
           e.y += e.vy;
           if (e.y > viewH + 10) {
             e.y = -10;
             e.x = Math.random() * viewW;
           }
-          ctx.fillStyle = `rgba(${e.color}, ${e.alpha})`;
-          ctx.beginPath();
-          ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-          ctx.fill();
+          fctx.fillStyle = `rgba(${e.color}, ${e.alpha})`;
+          fctx.beginPath();
+          fctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+          fctx.fill();
         }
         rafId = requestAnimationFrame(draw);
       };
       rafId = requestAnimationFrame(draw);
     } else {
       // Stadium floodlight motes for steady seasons
-      const motes = Array.from({ length: 50 }, () => ({
+      const motes = Array.from({ length: 55 }, () => ({
         x: Math.random() * viewW,
         y: Math.random() * viewH,
         r: 1.5 + Math.random() * 2.5,
         vy: -0.35 - Math.random() * 0.45,
-        alpha: 0.18 + Math.random() * 0.35,
+        alpha: 0.2 + Math.random() * 0.35,
       }));
       const draw = () => {
-        ctx.clearRect(0, 0, viewW, viewH);
+        bctx.clearRect(0, 0, viewW, viewH);
+        fctx.clearRect(0, 0, viewW, viewH);
         for (const m of motes) {
           m.y += m.vy;
           if (m.y < -10) {
             m.y = viewH + 10;
             m.x = Math.random() * viewW;
           }
-          ctx.fillStyle = `rgba(52, 211, 153, ${m.alpha})`;
-          ctx.beginPath();
-          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-          ctx.fill();
+          fctx.fillStyle = `rgba(52, 211, 153, ${m.alpha})`;
+          fctx.beginPath();
+          fctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          fctx.fill();
         }
         rafId = requestAnimationFrame(draw);
       };
@@ -741,7 +1250,12 @@ const ParticleCanvas: React.FC<{
     };
   }, [mode, fireworkColors, ribbonColors]);
 
-  return <canvas ref={ref} className="fixed inset-0 pointer-events-none z-0" />;
+  return (
+    <>
+      <canvas ref={backRef} className="fixed inset-0 pointer-events-none z-0" />
+      <canvas ref={frontRef} className="fixed inset-0 pointer-events-none z-30" />
+    </>
+  );
 };
 
 function formatTrophyDisplayName(t: any): string {
