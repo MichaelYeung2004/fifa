@@ -5587,6 +5587,7 @@ export const localApi = {
       offers.push({
         club_id: buyer.club_id,
         club_name: buyer.name,
+        country: buyer.country || '',
         league_code: buyer.league_code,
         reputation: buyer.reputation,
         fee,
@@ -5652,13 +5653,35 @@ export const localApi = {
         : age <= 24
         ? ['PO1', 'NL1', 'BE1', 'SC1', 'GB2']
         : ['TR1', 'PO1', 'NL1', 'MLS1', 'RU1', 'GB2', 'ES2', 'IT2', 'L2', 'FR2'];
+    const myDomesticPair = domesticPairLeagues(myClub.league_code);
     const globalPool = shuffle(
       allClubs.filter((c) => otherLeagues.includes(c.league_code) && !usedIds.has(c.club_id) && c.transfer_budget >= mv * 0.55)
     );
     for (const gb of globalPool) {
       if (offers.length >= 5) break;
-      const tag = gb.league_code === 'TR1' ? '土超豪门' : gb.league_code === 'PO1' ? '葡超劲旅' : gb.league_code === 'NL1' ? '荷甲劲旅' : ['BRA1', 'ARG1'].includes(gb.league_code) ? '南美豪门' : '海外报价';
-      pushOffer(gb, 0.94, 1.08, tag);
+      const isSameLg = gb.league_code === myClub.league_code;
+      const isSameCountry =
+        myDomesticPair.includes(gb.league_code) ||
+        Boolean(myClub.country && gb.country && gb.country === myClub.country);
+      const isTier2Euro = Object.values(SECOND_TIER_MAP).includes(gb.league_code);
+      const tag = isSameLg
+        ? '同联赛对手'
+        : isSameCountry
+        ? (BIG5_CODES.includes(gb.league_code) ? '国内顶级联赛' : '国内次级联赛')
+        : gb.league_code === 'TR1'
+        ? '土超豪门'
+        : gb.league_code === 'PO1'
+        ? '葡超劲旅'
+        : gb.league_code === 'NL1'
+        ? '荷甲劲旅'
+        : gb.league_code === 'MLS1'
+        ? '美职联邀约'
+        : ['BRA1', 'ARG1'].includes(gb.league_code)
+        ? '南美豪门'
+        : isTier2Euro
+        ? '欧洲次级联赛'
+        : '海外报价';
+      pushOffer(gb, isSameLg ? 1.04 : 0.94, isSameLg ? 1.12 : 1.08, tag);
     }
 
     // Ensure at least 3 offers even for ultra-expensive €150M+ superstars
@@ -6509,6 +6532,11 @@ export const localApi = {
       const revPull = c.club_id === myCid ? 0 : Math.round((histRep - oldRep) * 0.25);
       const newRep = Math.max(48, Math.min(98, oldRep + repDelta + revPull));
       const tier1 = BIG5_CODES.includes(newLg);
+      const justRelegated = BIG5_CODES.includes(oldLg) && !tier1;
+      const prevRelYrs = Number(c.relegated_years || 0);
+      const relYrs = tier1 ? 0 : justRelegated ? 1 : prevRelYrs + 1;
+      c.relegated_years = relYrs;
+
       const lgPrize = BIG5_CODES.includes(oldLg) ? Math.round(Math.max(1, 21 - oldRank) * 2_200_000 * eraM) : Math.round(2_500_000 * eraM);
 
       let newTv = 0;
@@ -6521,14 +6549,35 @@ export const localApi = {
         const spMult = em?.sponsorMult[eStage] || 1.0;
         newComm = Math.round(newComm * spMult);
       } else {
-        newTv = Math.round(16_000_000 * eraM);
-        newComm = Math.max(4_000_000, Math.round(c.commercial_revenue * 0.52));
+        // Real-world Tier-2 finances: parachute payments + global brand/commercial retention for fallen giants!
+        const isEplDrop = newLg === 'GB2';
+        const baseTier2Tv = isEplDrop ? 18_000_000 : 12_000_000;
+        const parachuteBonus =
+          relYrs === 1
+            ? (isEplDrop ? 42_000_000 : 22_000_000)
+            : relYrs === 2
+            ? (isEplDrop ? 28_000_000 : 12_000_000)
+            : relYrs === 3 && isEplDrop
+            ? 14_000_000
+            : 0;
+        newTv = Math.round((baseTier2Tv + parachuteBonus) * eraM);
+        // Global giants keep far stronger sponsorship & matchday revenue than small clubs even after relegation
+        const commKeep =
+          justRelegated
+            ? (oldRep >= 86 ? 0.76 : oldRep >= 78 ? 0.64 : 0.50)
+            : (newRep >= 80 ? 0.84 : 0.78);
+        const brandCommFloor = oldRep >= 86 ? Math.round(28_000_000 * eraM) : oldRep >= 78 ? Math.round(12_000_000 * eraM) : Math.round(3_500_000 * eraM);
+        newComm = Math.max(brandCommFloor, Math.round((c.commercial_revenue || 8_000_000) * commKeep));
       }
 
       // Anchor dynamically to histBaseBud without double-counting standard league prizes!
       let perfMult = 1.0;
-      if (!tier1) perfMult = histBaseBud > 70_000_000 ? 0.18 : 0.45;
-      else {
+      if (!tier1) {
+        // Fallen giants retain significantly higher purchasing power than ordinary relegated clubs, decaying if stuck in Tier 2
+        const baseDropMult = oldRep >= 86 ? 0.56 : oldRep >= 80 ? 0.48 : oldRep >= 74 ? 0.42 : 0.36;
+        const multiYearDecay = relYrs <= 1 ? 1.0 : Math.pow(0.76, Math.min(3, relYrs - 1));
+        perfMult = baseDropMult * multiYearDecay;
+      } else {
         perfMult = Math.max(0.62, Math.min(2.2, 1 + (newRep - histRep) * 0.045));
         if (eComp === 'UCL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.48);
         else if (eComp === 'UEL' && eStage === 'WINNER') perfMult = Math.max(perfMult, 1.25);
@@ -6541,12 +6590,33 @@ export const localApi = {
       const newBal = Math.max(5_000_000, Math.round(c.balance + (newTv + newComm + totalPrize) * 0.3 + netTr * 0.25));
       const eraCap = Math.round(280_000_000 * eraM);
       let newBud = Math.round(histBaseBud * perfMult + euroSurplus + Math.max(0, netTr) * 0.55);
-      if (!tier1) newBud = Math.min(newBud, Math.round(30_000_000 * eraM));
+      if (!tier1) {
+        // Commercial + cash reserve floor so a relegated giant is always clearly richer than a small relegated club
+        const giantTier2Floor =
+          relYrs === 1 && oldRep >= 86
+            ? Math.round(48_000_000 * eraM)
+            : relYrs === 1 && oldRep >= 80
+            ? Math.round(26_000_000 * eraM)
+            : 0;
+        const tier2Cap = Math.round(
+          (oldRep >= 86 ? 95_000_000 : oldRep >= 78 ? 55_000_000 : 28_000_000) * eraM * (relYrs <= 1 ? 1.0 : Math.pow(0.8, Math.min(3, relYrs - 1)))
+        );
+        newBud = Math.min(tier2Cap, Math.max(newBud, giantTier2Floor));
+      }
       newBud = Math.max(Math.round(3_000_000 * eraM), Math.min(eraCap, newBud));
 
       c.reputation = newRep;
       c.transfer_budget = newBud;
-      const wageGrowth = eComp === 'UCL' && eStage === 'WINNER' ? 1.28 : eComp === 'UEL' && eStage === 'WINNER' ? 1.15 : !tier1 ? 0.58 : 1.04;
+      const wageGrowth =
+        eComp === 'UCL' && eStage === 'WINNER'
+          ? 1.28
+          : eComp === 'UEL' && eStage === 'WINNER'
+          ? 1.15
+          : !tier1
+          ? (justRelegated ? (oldRep >= 86 ? 0.80 : oldRep >= 78 ? 0.72 : 0.62) : 0.84)
+          : BIG5_CODES.includes(newLg) && !BIG5_CODES.includes(oldLg)
+          ? 1.32
+          : 1.04;
       c.wage_budget_weekly = Math.max(80_000, Math.round(c.wage_budget_weekly * wageGrowth));
       c.balance = newBal;
       c.tv_revenue = newTv;
