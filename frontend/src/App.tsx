@@ -329,7 +329,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F5] text-slate-900 flex">
+    <div className="min-h-screen bg-[#F6F7F5] text-slate-900 flex overflow-x-clip">
       {/* Desktop Left Bright Editorial Sidebar */}
       <aside className="w-60 bg-white text-slate-800 border-r border-slate-200/90 hidden md:flex flex-col justify-between sticky top-0 h-screen shrink-0">
         <div>
@@ -471,7 +471,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="p-3.5 sm:p-5 lg:p-6 pb-20 md:pb-8 max-w-[1360px] w-full mx-auto space-y-4">
+        <main className="p-3 sm:p-5 lg:p-6 pb-24 md:pb-8 max-w-[1360px] w-full mx-auto space-y-4">
           {rolloverBanner && (
             <div className="bg-white border-l-4 border-green-700 border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs space-y-0.5">
@@ -639,7 +639,7 @@ export function App() {
       )}
 
       {saveToast && (
-        <div className="fixed bottom-18 md:bottom-5 right-4 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 text-xs font-bold flex items-center gap-2">
+        <div className="fixed bottom-20 md:bottom-5 right-4 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 text-xs font-bold flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{saveToast}</span>
         </div>

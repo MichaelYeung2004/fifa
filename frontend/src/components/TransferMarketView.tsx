@@ -294,7 +294,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
         <div className="space-y-3">
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 min-w-0 max-w-full flex-1">
                 {[
                   { id: 'all', label: '全部球员' },
                   { id: 'affordable', label: `预算内可买 (≤${fmtEur(results.club_budget?.transfer_budget)})` },
@@ -327,8 +327,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
               )}
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-              <div className="col-span-2 relative">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+              <div className="col-span-2 sm:col-span-3 xl:col-span-2 relative min-w-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   value={q}
@@ -338,23 +338,23 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 />
               </div>
 
-              <select value={pos} onChange={(e) => setPos(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
+              <select value={pos} onChange={(e) => setPos(e.target.value)} className="min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="">全部位置</option>
                 {POS_LIST.filter(Boolean).map((p) => <option key={p} value={p}>{p} · {POS_ZH[p] || p}</option>)}
               </select>
 
-              <select value={league} onChange={(e) => setLeague(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
+              <select value={league} onChange={(e) => setLeague(e.target.value)} className="min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="">全球联赛</option>
                 {WORLD_LEAGUE_FILTERS.map((lg) => <option key={lg} value={lg}>{LEAGUE_ZH[lg] || lg}</option>)}
               </select>
 
-              <select value={contractFilter} onChange={(e) => setContractFilter(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
+              <select value={contractFilter} onChange={(e) => setContractFilter(e.target.value)} className="min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="">全部合同</option>
                 <option value="free">自由球员（免签）</option>
                 <option value="expiring">合同剩1年（低价捡漏）</option>
               </select>
 
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50">
                 <option value="ovr">能力从高到低</option>
                 <option value="potential">{isPro ? '球探评价从高到低' : '潜力从高到低'}</option>
                 <option value="price_asc">参考要价从低到高</option>
@@ -366,36 +366,39 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
             </div>
 
             {/* Granular Numeric Range Filters: OVR >= / <=, Price <= / >= (€M), Age >= / <= */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-100 text-xs">
-              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
-                <span className="text-[11px] font-semibold text-slate-600 shrink-0">能力</span>
-                <span className="text-slate-400">≥</span>
-                <input
-                  type="number"
-                  min={40}
-                  max={99}
-                  value={minOvr}
-                  onChange={(e) => setMinOvr(e.target.value)}
-                  placeholder="如 75"
-                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <span className="text-slate-400">≤</span>
-                <input
-                  type="number"
-                  min={40}
-                  max={99}
-                  value={maxOvr}
-                  onChange={(e) => setMaxOvr(e.target.value)}
-                  placeholder="99"
-                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <div className="hidden lg:flex items-center gap-1 ml-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
+              <div className="min-w-0 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[11px] font-semibold text-slate-600 shrink-0">能力</span>
+                  <span className="text-slate-400 shrink-0">≥</span>
+                  <input
+                    type="number"
+                    min={40}
+                    max={99}
+                    value={minOvr}
+                    onChange={(e) => setMinOvr(e.target.value)}
+                    placeholder="如 75"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                  <span className="text-slate-400 shrink-0">≤</span>
+                  <input
+                    type="number"
+                    min={40}
+                    max={99}
+                    value={maxOvr}
+                    onChange={(e) => setMaxOvr(e.target.value)}
+                    placeholder="99"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="text-[10px] text-slate-400 mr-0.5">快捷：</span>
                   {[75, 80, 85].map((v) => (
                     <button
                       key={v}
                       type="button"
                       onClick={() => setMinOvr(minOvr === String(v) ? '' : String(v))}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
                         minOvr === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                       }`}
                     >
@@ -405,35 +408,38 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
-                <span className="text-[11px] font-semibold text-slate-600 shrink-0">参考价(€M)</span>
-                <span className="text-slate-400">≥</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={1}
-                  value={minPriceM}
-                  onChange={(e) => setMinPriceM(e.target.value)}
-                  placeholder="0"
-                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <span className="text-slate-400">≤</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={1}
-                  value={maxPriceM}
-                  onChange={(e) => setMaxPriceM(e.target.value)}
-                  placeholder="不限"
-                  className="w-16 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <div className="hidden lg:flex items-center gap-1 ml-auto">
+              <div className="min-w-0 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[11px] font-semibold text-slate-600 shrink-0">参考价(€M)</span>
+                  <span className="text-slate-400 shrink-0">≥</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={minPriceM}
+                    onChange={(e) => setMinPriceM(e.target.value)}
+                    placeholder="0"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                  <span className="text-slate-400 shrink-0">≤</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={maxPriceM}
+                    onChange={(e) => setMaxPriceM(e.target.value)}
+                    placeholder="不限"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="text-[10px] text-slate-400 mr-0.5">快捷：</span>
                   {[5, 20, 50].map((v) => (
                     <button
                       key={v}
                       type="button"
                       onClick={() => setMaxPriceM(maxPriceM === String(v) ? '' : String(v))}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
                         maxPriceM === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                       }`}
                     >
@@ -443,39 +449,42 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-1.5">
-                <span className="text-[11px] font-semibold text-slate-600 shrink-0">年龄</span>
-                <span className="text-slate-400">≥</span>
-                <input
-                  type="number"
-                  min={15}
-                  max={45}
-                  value={minAge}
-                  onChange={(e) => setMinAge(e.target.value)}
-                  placeholder="15"
-                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <span className="text-slate-400">≤</span>
-                <input
-                  type="number"
-                  min={15}
-                  max={45}
-                  value={maxAge}
-                  onChange={(e) => setMaxAge(e.target.value)}
-                  placeholder="45"
-                  className="w-14 px-1.5 py-0.5 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
-                />
-                <div className="hidden lg:flex items-center gap-1 ml-auto">
+              <div className="min-w-0 bg-slate-50 rounded-lg border border-slate-200 px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[11px] font-semibold text-slate-600 shrink-0">年龄</span>
+                  <span className="text-slate-400 shrink-0">≥</span>
+                  <input
+                    type="number"
+                    min={15}
+                    max={45}
+                    value={minAge}
+                    onChange={(e) => setMinAge(e.target.value)}
+                    placeholder="15"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                  <span className="text-slate-400 shrink-0">≤</span>
+                  <input
+                    type="number"
+                    min={15}
+                    max={45}
+                    value={maxAge}
+                    onChange={(e) => setMaxAge(e.target.value)}
+                    placeholder="45"
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 bg-white tabular-nums focus:outline-none focus:border-green-700"
+                  />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="text-[10px] text-slate-400 mr-0.5">快捷：</span>
                   {[21, 24, 28].map((v) => (
                     <button
                       key={v}
                       type="button"
                       onClick={() => setMaxAge(maxAge === String(v) ? '' : String(v))}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
                         maxAge === String(v) ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      ≤{v}
+                      ≤{v}岁
                     </button>
                   ))}
                 </div>
@@ -484,8 +493,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            {/* Mobile Player Cards */}
-            <div className="md:hidden divide-y divide-slate-100">
+            {/* Mobile & Tablet Player Cards */}
+            <div className="lg:hidden divide-y divide-slate-100">
               {loading ? (
                 <div className="py-10 text-center text-xs text-slate-400">检索中...</div>
               ) : results.players.length === 0 ? (
@@ -564,7 +573,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
             </div>
 
             {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
                   <tr>
@@ -900,12 +909,12 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                         step={1000}
                         value={offeredWage}
                         onChange={(e) => setOfferedWage(Number(e.target.value))}
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
                       />
                       <button
                         type="button"
                         onClick={() => setOfferedWage(consentPreview?.expected_wage || target.expected_wage || target.wage)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer shrink-0"
                       >
                         心理周薪
                       </button>
@@ -913,7 +922,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                   </div>
                   <div>
                     <div className="text-slate-600 mb-1">队内定位承诺（签约后生效，影响每场心态，每月可调整1次）</div>
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                       {ROLE_OPTIONS.map((ro) => (
                         <button
                           key={ro.id}
@@ -938,8 +947,8 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
                     <span className="font-bold text-slate-900 tabular-nums">{fmtEur(loanFee)}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <input type="number" value={loanFee} onChange={(e) => setLoanFee(Number(e.target.value))} className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 tabular-nums" />
-                    <button onClick={() => setLoanFee(target.loan_fee_est || Math.round(target.market_value * 0.08))} className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 cursor-pointer">
+                    <input type="number" value={loanFee} onChange={(e) => setLoanFee(Number(e.target.value))} className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 tabular-nums" />
+                    <button onClick={() => setLoanFee(target.loan_fee_est || Math.round(target.market_value * 0.08))} className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 cursor-pointer shrink-0">
                       建议价
                     </button>
                   </div>
@@ -972,7 +981,7 @@ export const TransferMarketView: React.FC<Props> = ({ saveId, gameMode = 'pro', 
 
                 <div>
                   <div className="text-slate-600 mb-1">承诺出场定位</div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {ROLE_OPTIONS.map((ro) => (
                       <button
                         key={ro.id}

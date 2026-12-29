@@ -111,7 +111,7 @@ export const CoachingMobilityModal: React.FC<Props> = ({
         </div>
 
         {/* Sub-tabs */}
-        <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 bg-white">
+        <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 min-h-[44px] bg-white">
           <button
             onClick={() => setSubTab('offers')}
             className={`px-3 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap shrink-0 cursor-pointer ${

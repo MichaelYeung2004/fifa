@@ -83,13 +83,13 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
   const [preview, setPreview] = useState<any>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(4);
-  const [clockText, setClockText] = useState<string>('00:00');
   const [coachTab, setCoachTab] = useState<'tactics' | 'subs' | 'shouts' | 'opponent'>('opponent');
   const [selectedOut, setSelectedOut] = useState<number | null>(null);
   const [goalBanner, setGoalBanner] = useState<string>('');
   const [committing, setCommitting] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const clockSpanRef = useRef<HTMLSpanElement | null>(null);
   const targetRef = useRef<any>(null);
   const simRef = useRef(createBroadcastSimState());
   const playingRef = useRef(false);
@@ -106,6 +106,12 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     speedRef.current = speed;
   }, [speed]);
 
+  const syncClockDom = (sec: number) => {
+    if (clockSpanRef.current) {
+      clockSpanRef.current.textContent = formatMatchClock(sec);
+    }
+  };
+
   useEffect(() => {
     simRef.current = createBroadcastSimState();
     Promise.all([api.matchStart(saveId, matchId), api.getMatchPreview(saveId, matchId)]).then(([s, pv]) => {
@@ -113,7 +119,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       targetRef.current = s;
       setPreview(pv);
       matchSecRef.current = (s.minute || 0) * 60;
-      setClockText(formatMatchClock(matchSecRef.current));
+      syncClockDom(matchSecRef.current);
       buildMinuteChoreography(s, simRef.current);
       if (s.minute > 0) setCoachTab('tactics');
     });
@@ -138,11 +144,11 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
       }
       if (next.halftime) {
         matchSecRef.current = 45 * 60;
-        setClockText('45:00');
+        syncClockDom(45 * 60);
         setPlaying(false);
       } else if (next.finished) {
         matchSecRef.current = 90 * 60;
-        setClockText('90:00');
+        syncClockDom(90 * 60);
         setPlaying(false);
       }
     } finally {
@@ -180,10 +186,10 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
                 : Math.min(2, desiredMin - curMin);
             void stepMinutes(delta);
           }
-          const syncInterval = speedRef.current >= 32 ? 70 : 140;
-          if (now - lastClockSync > syncInterval) {
+          // Direct DOM text update (zero React re-renders during 60fps canvas animation!)
+          if (now - lastClockSync > 60) {
             lastClockSync = now;
-            setClockText(formatMatchClock(matchSecRef.current));
+            syncClockDom(matchSecRef.current);
           }
         }
 
@@ -210,7 +216,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     if (state.halftime) {
       await stepMinutes(1);
       matchSecRef.current = 46 * 60;
-      setClockText('46:00');
+      syncClockDom(46 * 60);
       setPlaying(true);
       return;
     }
@@ -227,7 +233,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
     setState(fin);
     targetRef.current = fin;
     matchSecRef.current = 90 * 60;
-    setClockText('90:00');
+    syncClockDom(90 * 60);
   };
 
   const handleCommitAndReturn = async () => {
@@ -325,7 +331,7 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
               {playing && !state.finished && !state.halftime && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               )}
-              <span>{state.finished ? '90:00' : state.halftime ? '45:00' : clockText}</span>
+              <span ref={clockSpanRef}>{state.finished ? '90:00' : state.halftime ? '45:00' : formatMatchClock(matchSecRef.current)}</span>
             </div>
           </div>
         </div>
@@ -411,9 +417,9 @@ export const LiveMatchView: React.FC<Props> = ({ saveId, matchId, myLeague, onFi
         </div>
 
         {/* Playback & Momentum Bar */}
-        <div className="px-3.5 sm:px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-3.5 sm:px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5">
           {/* Momentum Bar */}
-          <div className="flex items-center gap-2.5 text-[11px] flex-1 min-w-[160px] max-w-sm">
+          <div className="flex items-center gap-2.5 text-[11px] flex-1 min-w-0 sm:min-w-[160px] sm:max-w-sm">
             <span className="font-bold text-blue-700 shrink-0">主势</span>
             <div className="flex-1 h-2 rounded-full bg-red-100 overflow-hidden p-[1px] border border-slate-200/70">
               <div

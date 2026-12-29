@@ -85,7 +85,7 @@ export const ClubProfileModal: React.FC<Props> = ({ saveId, clubId, gameMode = '
 
         {/* Sub-tabs */}
         {!loading && club && (
-          <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 bg-white">
+          <div className="px-4 sm:px-5 border-b border-slate-200 flex items-center gap-1 sm:gap-2 overflow-x-auto shrink-0 min-h-[44px] bg-white">
             {[
               { id: 'overview', label: '概况与常用战术', icon: Shield },
               { id: 'squad', label: `一线队名单 (${data.first_team.length})`, icon: Users },

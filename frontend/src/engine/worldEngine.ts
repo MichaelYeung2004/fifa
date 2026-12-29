@@ -39,6 +39,14 @@ const MODERN_CLUB_MIN_SEASON: Record<string, number> = {
   '51663': 2017, // 亚特兰大联 Atlanta United
 };
 
+const ACTIVE_DIV_FALLBACK: Record<string, string> = {
+  GB1: 'GB3', GB2: 'GB3',
+  ES1: 'ES3', ES2: 'ES3',
+  IT1: 'IT3', IT2: 'IT3',
+  L1: 'L3', L2: 'L3',
+  FR1: 'FR3', FR2: 'FR3',
+};
+
 function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
   const idStr = String(c.club_id);
   const eraM = Math.min(1.08, 0.36 + Math.max(0, season - 2010) * 0.048);
@@ -60,7 +68,8 @@ function applyGlobalClubProfile(c: any, rawComp: string, season: number) {
     c.name = '广州恒大';
     c.league_code = 'CSL';
   } else if (rawComp && rawComp !== 'OTHER') {
-    c.league_code = rawComp === 'MEXB' ? 'MEXA' : rawComp;
+    const mapped = ACTIVE_DIV_FALLBACK[rawComp] || (rawComp === 'MEXB' ? 'MEXA' : rawComp);
+    c.league_code = mapped;
   }
   const lg = c.league_code;
   if (lg === 'CSL') {
@@ -1831,18 +1840,40 @@ function ensureSecondaryCupIfNeeded(save: any): boolean {
 }
 
 async function enrichGlobalLeaguesIfNeeded(save: any): Promise<boolean> {
-  if (save.global_leagues_v2) return false;
+  if (save.global_leagues_v3) return false;
   try {
     const meta = await fetchGzipJson('meta.json.gz');
     const season = Number(save.meta.current_season);
+    const activeSet = new Set<string>([...BIG5_CODES, ...Object.values(SECOND_TIER_MAP)]);
+
+    // Build set of clubs legitimately participating in active divisions via current-season fixtures
+    const activeClubDiv = new Map<number, string>();
+    for (const f of save.fixtures || []) {
+      if (f.season === season && activeSet.has(f.competition)) {
+        activeClubDiv.set(Number(f.home_club_id), f.competition);
+        activeClubDiv.set(Number(f.away_club_id), f.competition);
+      }
+    }
+    const myCid = Number(save.meta.player_club_id);
+
     for (const [cidStr, c] of Object.entries(save.clubs) as [string, any][]) {
-      if (BIG5_CODES.includes(c.league_code) || Object.values(SECOND_TIER_MAP).includes(c.league_code) || c.club_id === 0) continue;
+      const cidNum = Number(c.club_id);
+      if (cidNum === 0) continue;
+      // Repair any previously leaked inactive clubs that got tagged with a Big-5 / 2nd-tier league_code
+      if (activeSet.has(c.league_code)) {
+        if (activeClubDiv.size > 0 && !activeClubDiv.has(cidNum) && cidNum !== myCid) {
+          c.league_code = ACTIVE_DIV_FALLBACK[c.league_code] || 'OTHER';
+        } else {
+          continue;
+        }
+      }
       const mi = meta.clubs[cidStr];
       if (mi && mi[1]) c.country = mi[1] === '图尔基耶' ? '土耳其' : mi[1] === '莫纳科' ? '法国' : mi[1];
       applyGlobalClubProfile(c, mi ? mi[3] : 'OTHER', season);
     }
     save.global_leagues_v1 = true;
     save.global_leagues_v2 = true;
+    save.global_leagues_v3 = true;
     return true;
   } catch {
     return false;

@@ -296,6 +296,20 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
 
   // Determine spatially continuous starter on attPlayers (NO teleportation!)
   const prevPoss = sim.ball.possSide;
+  const eventType: string = lp.event_type || 'buildup';
+  const curPhaseNow = sim.script[sim.phaseIdx];
+  // If a pass is mid-air and this is a routine same-side build-up minute, let the pass land seamlessly without snapping!
+  if (
+    prevPoss === newPossSide &&
+    eventType === 'buildup' &&
+    curPhaseNow &&
+    curPhaseNow.kind === 'pass' &&
+    sim.phaseElapsed < curPhaseNow.duration * 0.92
+  ) {
+    sim.lastScriptMinute = minute;
+    return;
+  }
+
   const ballNow = { x: clamp(sim.ball.x, 6, 94), y: clamp(sim.ball.y, 8, 92) };
   let starter: BroadcastPlayer | null = null;
 
@@ -318,7 +332,6 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
   }
 
   sim.ball.possSide = newPossSide;
-  const eventType: string = lp.event_type || 'buildup';
   const tempo = attTeam?.tempo ?? 1;
 
   // If turnover occurred, add a crisp interception/collection step right at the live ball!
@@ -515,52 +528,108 @@ export function buildMinuteChoreography(st: any, sim: BroadcastSimState): void {
  * Computes cohesive 4-line defensive & attacking shape with true offside-line awareness,
  * realistic athlete running speeds, and disciplined pressing.
  */
-export function stepBroadcastSimulation(
+/**
+ * Appends a seamless FM-style continuation (dribble + realistic pass to an open teammate)
+ * whenever the current minute's script finishes early, eliminating ALL end-of-minute freezing!
+ */
+function appendSeamlessContinuation(st: any, sim: BroadcastSimState): void {
+  const isAway = sim.ball.possSide === 'away';
+  const dir = isAway ? -1 : 1;
+  const attPlayers: BroadcastPlayer[] = (isAway ? st.away?.players : st.home?.players) || [];
+  const defPlayers: BroadcastPlayer[] = (isAway ? st.home?.players : st.away?.players) || [];
+  if (attPlayers.length < 2) return;
+
+  const tempo = (isAway ? st.away?.tempo : st.home?.tempo) ?? 1;
+  const ballPos = { x: clamp(sim.ball.x, 8, 92), y: clamp(sim.ball.y, 10, 90) };
+  let curP = attPlayers.find((p) => p.player_id === sim.ball.carrierId) || null;
+  if (!curP) {
+    let bestD = 1e9;
+    for (const p of attPlayers) {
+      if (getSlotPos(p) === 'GK') continue;
+      const pp = getLivePos(sim, p, isAway);
+      const d = Math.hypot(pp.x - ballPos.x, pp.y - ballPos.y);
+      if (d < bestD) {
+        bestD = d;
+        curP = p;
+      }
+    }
+  }
+  if (!curP) return;
+
+  const recent = new Set<number>([curP.player_id]);
+  const lastPh = sim.script[sim.script.length - 1];
+  if (lastPh?.fromId) recent.add(lastPh.fromId);
+
+  const inFinalThird = isAway ? ballPos.x < 34 : ballPos.x > 66;
+  const nextP = pickRealisticReceiver(curP, ballPos, attPlayers, defPlayers, sim, isAway, recent, tempo, !inFinalThird);
+  const nextPos = getLivePos(sim, nextP, isAway);
+  const leadX = clamp(nextPos.x + dir * (inFinalThird ? 1.5 : 4.0), 10, 90);
+  const leadY = clamp(nextPos.y + (Math.random() - 0.5) * 6, 10, 90);
+  const passDist = Math.hypot(leadX - ballPos.x, leadY - ballPos.y);
+  const passDur = clamp(passDist * 0.085 + 0.9, 1.4, 3.6);
+  const loft = passDist > 26 ? 0.34 : passDist > 16 ? 0.12 : 0.03;
+
+  const carryX = clamp(leadX + dir * (inFinalThird ? 2.5 : 6.0), 10, 90);
+  const carryY = clamp(leadY + (Math.random() - 0.5) * 9, 10, 90);
+  const carryDist = Math.hypot(carryX - leadX, carryY - leadY);
+  const carryDur = clamp(carryDist * 0.32 + 2.2, 2.8, 6.2);
+
+  sim.script.push(
+    { kind: 'pass', fromId: curP.player_id, toId: nextP.player_id, toX: leadX, toY: leadY, duration: passDur, loft },
+    { kind: 'carry', fromId: nextP.player_id, toX: carryX, toY: carryY, duration: carryDur, loft: 0 }
+  );
+  // Keep script array bounded so memory never grows
+  if (sim.script.length > 24 && sim.phaseIdx > 10) {
+    const trim = sim.phaseIdx - 2;
+    sim.script.splice(0, trim);
+    sim.phaseIdx -= trim;
+  }
+}
+
+/**
+ * Single sub-stepped physics tick for FM-Classic 60fps continuous motion (zero stutter 1x..64x).
+ */
+function stepBroadcastSubTick(
   st: any,
   sim: BroadcastSimState,
-  dtReal: number,
-  matchDtSec: number,
+  homePlayers: BroadcastPlayer[],
+  awayPlayers: BroadcastPlayer[],
+  allPlayers: Array<{ p: BroadcastPlayer; isAway: boolean }>,
+  dtRealSub: number,
+  simDtSub: number,
   isPlaying: boolean
 ): void {
-  sim.timeSec += dtReal;
-  ensurePlayersInitialized(st, sim);
-
-  const homePlayers: BroadcastPlayer[] = st.home?.players || [];
-  const awayPlayers: BroadcastPlayer[] = st.away?.players || [];
-  const allPlayers: Array<{ p: BroadcastPlayer; isAway: boolean }> = [
-    ...homePlayers.map((p) => ({ p, isAway: false })),
-    ...awayPlayers.map((p) => ({ p, isAway: true })),
-  ];
-
-  // Rebuild script whenever engine advances to a new minute
-  if (sim.lastScriptMinute !== Number(st.minute ?? 0) && !st.halftime && !st.finished) {
-    buildMinuteChoreography(st, sim);
-  }
-
-  // Decay FX
-  if (sim.goalRipple) {
-    sim.goalRipple.timer -= dtReal;
-    if (sim.goalRipple.timer <= 0) sim.goalRipple = null;
-  }
-  if (sim.fxRing) {
-    sim.fxRing.timer -= dtReal;
-    if (sim.fxRing.timer <= 0) sim.fxRing = null;
-  }
-
-  // Advance choreography script cleanly (handles 1x up to 64x without skipping arrival FX!)
+  // Advance choreography script seamlessly (never stops dead at end of minute!)
   let activePhase: PlayPhase | null = sim.script[sim.phaseIdx] || null;
   if (isPlaying && !st.halftime && !st.finished && activePhase) {
-    sim.phaseElapsed += matchDtSec;
+    sim.phaseElapsed += simDtSub;
 
-    // Early-complete carry if carrier already reached destination cleanly (no standing frozen!)
+    // Smooth early-complete when carrier arrives (avoids standing still at carry endpoint)
     if (activePhase.kind === 'carry' && sim.players[activePhase.fromId]) {
       const cSp = sim.players[activePhase.fromId];
-      if (Math.hypot(cSp.x - activePhase.toX, cSp.y - activePhase.toY) < 1.2 && sim.phaseElapsed > activePhase.duration * 0.45) {
+      if (Math.hypot(cSp.x - activePhase.toX, cSp.y - activePhase.toY) < 1.35 && sim.phaseElapsed > activePhase.duration * 0.35) {
         sim.phaseElapsed = activePhase.duration;
       }
     }
 
-    while (activePhase && sim.phaseElapsed >= activePhase.duration && sim.phaseIdx < sim.script.length - 1) {
+    let safety = 0;
+    while (activePhase && sim.phaseElapsed >= activePhase.duration && safety < 6) {
+      safety++;
+      // Goal celebration hold stays calmly until next minute resets kickoff
+      if (activePhase.kind === 'hold' && activePhase.outcome === 'goal') {
+        sim.phaseElapsed = activePhase.duration;
+        break;
+      }
+
+      // If we reached the end of the minute's script during open play, immediately chain continuous FM-style play!
+      if (sim.phaseIdx >= sim.script.length - 1) {
+        appendSeamlessContinuation(st, sim);
+        if (sim.phaseIdx >= sim.script.length - 1) {
+          sim.phaseElapsed = activePhase.duration;
+          break;
+        }
+      }
+
       sim.phaseElapsed -= activePhase.duration;
 
       if (activePhase.kind === 'shot') {
@@ -602,7 +671,6 @@ export function stepBroadcastSimulation(
     if (activePhase.kind === 'carry' || activePhase.kind === 'intercept') {
       const carrierSp = sim.players[activePhase.fromId];
       if (activePhase.kind === 'intercept' && carrierSp && Math.hypot(carrierSp.x - sim.ball.x, carrierSp.y - sim.ball.y) > 3.2) {
-        // Ball rolls slightly while interceptor closes in
         sim.ball.inFlight = false;
         sim.ball.carrierId = null;
         sim.ball.z *= 0.8;
@@ -610,8 +678,12 @@ export function stepBroadcastSimulation(
         sim.ball.inFlight = false;
         sim.ball.carrierId = activePhase.fromId;
         if (carrierSp) {
-          sim.ball.x = carrierSp.x + Math.cos(carrierSp.angle) * 1.25;
-          sim.ball.y = carrierSp.y + Math.sin(carrierSp.angle) * 1.25;
+          const targetBx = carrierSp.x + Math.cos(carrierSp.angle) * 1.25;
+          const targetBy = carrierSp.y + Math.sin(carrierSp.angle) * 1.25;
+          // Smoothly tether ball to carrier's feet so pickups never snap visually
+          const tether = Math.min(1, dtRealSub * 22);
+          sim.ball.x += (targetBx - sim.ball.x) * tether;
+          sim.ball.y += (targetBy - sim.ball.y) * tether;
         }
         sim.ball.z = Math.abs(Math.sin(sim.timeSec * 12)) * 0.04;
       }
@@ -629,7 +701,7 @@ export function stepBroadcastSimulation(
       sim.ball.x = sim.phaseStartX + (tx - sim.phaseStartX) * flightT;
       sim.ball.y = sim.phaseStartY + (ty - sim.phaseStartY) * flightT;
       sim.ball.z = 4 * t * (1 - t) * activePhase.loft;
-      sim.ball.spin += dtReal * (activePhase.kind === 'shot' ? 28 : 15);
+      sim.ball.spin += dtRealSub * (activePhase.kind === 'shot' ? 28 : 15);
 
       sim.passHint = {
         x0: sim.phaseStartX,
@@ -642,13 +714,13 @@ export function stepBroadcastSimulation(
     } else if (activePhase.kind === 'hold' || activePhase.kind === 'foul') {
       sim.ball.inFlight = false;
       sim.ball.carrierId = activePhase.outcome === 'goal' ? null : activePhase.fromId;
-      sim.ball.x += (activePhase.toX - sim.ball.x) * Math.min(1, dtReal * 8);
-      sim.ball.y += (activePhase.toY - sim.ball.y) * Math.min(1, dtReal * 8);
+      sim.ball.x += (activePhase.toX - sim.ball.x) * Math.min(1, dtRealSub * 10);
+      sim.ball.y += (activePhase.toY - sim.ball.y) * Math.min(1, dtRealSub * 10);
       sim.ball.z *= 0.85;
     }
   } else {
-    sim.ball.x += (50 - sim.ball.x) * Math.min(1, dtReal * 6);
-    sim.ball.y += (50 - sim.ball.y) * Math.min(1, dtReal * 6);
+    sim.ball.x += (50 - sim.ball.x) * Math.min(1, dtRealSub * 6);
+    sim.ball.y += (50 - sim.ball.y) * Math.min(1, dtRealSub * 6);
     sim.ball.z = 0;
     sim.ball.carrierId = null;
   }
@@ -659,7 +731,7 @@ export function stepBroadcastSimulation(
     if (sim.ballTrail.length > 9) sim.ballTrail.shift();
   }
   for (let i = sim.ballTrail.length - 1; i >= 0; i--) {
-    sim.ballTrail[i].alpha -= dtReal * 3.2;
+    sim.ballTrail[i].alpha -= dtRealSub * 3.4;
     if (sim.ballTrail[i].alpha <= 0) sim.ballTrail.splice(i, 1);
   }
 
@@ -672,12 +744,10 @@ export function stepBroadcastSimulation(
   const hPress = st.home?.pressing ?? 1;
   const aPress = st.away?.pressing ?? 1;
 
-  // Home defends left (x=0), attacks right (x=100)
   const homeDefLineX = homeHasBall
     ? clamp(18 + (bx - 20) * 0.48 + hMent * 3.2, 16, 54)
     : clamp(bx - 16 + (hPress - 1) * 4.5 + hMent * 2.2, 13, 47);
 
-  // Away defends right (x=100), attacks left (x=0)
   const awayDefLineX = !homeHasBall
     ? clamp(82 - (80 - bx) * 0.48 - aMent * 3.2, 46, 84)
     : clamp(bx + 16 - (aPress - 1) * 4.5 - aMent * 2.2, 53, 87);
@@ -723,12 +793,11 @@ export function stepBroadcastSimulation(
     } else if (slot === 'GK') {
       const sp = sim.players[p.player_id];
       if (sp && sp.diveTimer > 0) {
-        sp.diveTimer = Math.max(0, sp.diveTimer - dtReal);
+        sp.diveTimer = Math.max(0, sp.diveTimer - dtRealSub);
         tx = isAway ? 96.2 : 3.8;
         ty = sp.diveTargetY;
         sprint = true;
       } else {
-        // Sweeper keeper steps slightly up when own team pushes into opponent half
         const distFromOwnGoal = isAway ? 100 - bx : bx;
         const gkX = hasBall && distFromOwnGoal > 58 ? (isAway ? 88.5 : 11.5) : isAway ? 95.0 : 5.0;
         tx = gkX;
@@ -747,7 +816,6 @@ export function stepBroadcastSimulation(
       ty = activePhase.toY + 1.4;
       sprint = true;
     } else if (p.player_id === primaryPresserId) {
-      // Primary defender closes down ball carrier strictly on goal-side angle
       const ownGoalX = isAway ? 98 : 2;
       const dx = ownGoalX - bx;
       const dy = 50 - by;
@@ -756,13 +824,11 @@ export function stepBroadcastSimulation(
       ty = clamp(by + (dy / len) * 2.4, 7, 93);
       sprint = true;
     } else if (p.player_id === coverPresserId) {
-      // 2nd presser shades passing lane slightly behind primary presser
       const ownGoalX = isAway ? 98 : 2;
       tx = clamp(bx + (ownGoalX - bx) * 0.14, 12, 88);
       ty = clamp(by + (baseY > by ? 7 : -7), 12, 88);
       sprint = false;
     } else {
-      // COHESIVE 4-LINE TACTICAL STRUCTURE (Real Football!)
       const latShift = (by - 50) * (hasBall ? 0.22 : 0.34);
       const widthScale = hasBall
         ? widthPref === 2
@@ -774,11 +840,9 @@ export function stepBroadcastSimulation(
 
       if (isDefender(slot)) {
         if (slot === 'CB') {
-          // Flat center-back alignment along myDefLine
           tx = myDefLine + (baseX - (isAway ? 78 : 22)) * 0.25;
           ty = 50 + (baseY - 50) * (hasBall ? 0.96 : 0.72) + latShift;
         } else {
-          // Fullbacks: ball-side fullback overlaps in possession; far-side tucks into back 3
           const isLeftSide = baseY < 50;
           const ballSameFlank = (isLeftSide && by < 52) || (!isLeftSide && by > 48);
           if (hasBall && ballSameFlank && (isAway ? bx < 68 : bx > 32)) {
@@ -793,24 +857,19 @@ export function stepBroadcastSimulation(
         const lineOffset = slot === 'DM' ? 9.5 : slot === 'AM' ? 21 : 14.5;
         tx = myDefLine + dir * lineOffset;
         if (hasBall && slot === 'AM') {
-          // #10 operates intelligently between opponent midfield & defensive line
           tx = isAway ? Math.max(oppDefLine + 4, tx) : Math.min(oppDefLine - 4, tx);
         }
         ty = 50 + (baseY - 50) * widthScale + latShift;
       } else {
-        // Front line (ST, LW, RW) with authentic offside-line awareness!
         if (!hasBall) {
-          // Defending: drop compactly into middle third (NEVER camp inside opponent's 6-yard box!)
           const frontDefOffset = slot === 'ST' ? 28 : 22;
           tx = myDefLine + dir * frontDefOffset;
           ty = 50 + (baseY - 50) * 0.78 + latShift;
         } else if (slot === 'ST') {
-          // Striker plays right on the shoulder of opponent's back line (onside!)
           const shoulderX = oppDefLine - dir * 1.2;
           tx = isAway ? clamp(shoulderX, 11, 56) : clamp(shoulderX, 44, 89);
           ty = clamp(50 + (by - 50) * 0.25 + (baseY - 50) * 0.55, 28, 72);
         } else {
-          // Wingers hold width in build-up, then attack channels/back post in final third
           const inFinalThird = isAway ? bx < 36 : bx > 64;
           const wingX = oppDefLine - dir * (inFinalThird ? 1.5 : 6.5);
           tx = isAway ? clamp(wingX, 12, 60) : clamp(wingX, 40, 88);
@@ -824,6 +883,14 @@ export function stepBroadcastSimulation(
             : 87.5;
         }
       }
+
+      // Subtle continuous organic off-the-ball pocket drifting (prevents statue-like freezing!)
+      if (isPlaying) {
+        const phase = (p.player_id * 1.73) % 6.28;
+        const driftAmp = isMidfielder(slot) || isAttacker(slot) ? 1.85 : 0.95;
+        tx += Math.sin(sim.timeSec * 1.15 + phase) * driftAmp;
+        ty += Math.cos(sim.timeSec * 0.95 + phase * 1.3) * driftAmp * 1.15;
+      }
     }
 
     targets[p.player_id] = {
@@ -833,7 +900,7 @@ export function stepBroadcastSimulation(
     };
   }
 
-  // Gentle teammate/opponent spacing repulsion so players keep realistic tactical lanes
+  // Gentle spacing repulsion so players keep realistic lanes
   const ids = allPlayers.map((x) => x.p.player_id);
   for (let i = 0; i < ids.length; i++) {
     const idA = ids[i];
@@ -859,8 +926,8 @@ export function stepBroadcastSimulation(
     }
   }
 
-  // True physical athlete velocity & acceleration integration (scales identically from 1x to 64x!)
-  const simDt = isPlaying && matchDtSec > 0 ? Math.min(1.6, matchDtSec) : dtReal * 3.5;
+  // Smooth sub-stepped athletic velocity & acceleration integration
+  const effDt = isPlaying && simDtSub > 0 ? simDtSub : dtRealSub * 3.5;
   for (const { p } of allPlayers) {
     const sp = sim.players[p.player_id];
     const tgt = targets[p.player_id];
@@ -869,20 +936,18 @@ export function stepBroadcastSimulation(
     const dx = tgt.tx - sp.x;
     const dy = tgt.ty - sp.y;
     const dist = Math.hypot(dx, dy);
-    // Max athletic speed in pitch units per match-second (~6.6 jog, ~9.4 sprint)
-    const maxSpd = tgt.sprint ? 9.6 : 6.4;
-    const desiredSpd = dist < 0.25 ? 0 : Math.min(maxSpd, dist * 2.1);
+    const maxSpd = tgt.sprint ? 9.8 : 6.6;
+    const desiredSpd = dist < 0.18 ? 0 : Math.min(maxSpd, dist * 2.25);
     const dvx = dist > 0.01 ? (dx / dist) * desiredSpd : 0;
     const dvy = dist > 0.01 ? (dy / dist) * desiredSpd : 0;
 
-    // Smooth acceleration/deceleration
-    const blend = 1 - Math.exp(-5.5 * Math.min(0.6, simDt));
+    // Critically damped steering blend (zero jerky snaps!)
+    const blend = 1 - Math.exp(-6.2 * Math.min(0.4, effDt));
     sp.vx += (dvx - sp.vx) * blend;
     sp.vy += (dvy - sp.vy) * blend;
 
-    const stepX = sp.vx * simDt;
-    const stepY = sp.vy * simDt;
-    // Prevent overshoot at high 32x/64x speeds
+    const stepX = sp.vx * effDt;
+    const stepY = sp.vy * effDt;
     if (Math.hypot(stepX, stepY) > dist && dist > 0.01) {
       sp.x = tgt.tx;
       sp.y = tgt.ty;
@@ -891,14 +956,57 @@ export function stepBroadcastSimulation(
       sp.y = clamp(sp.y + stepY, 5, 95);
     }
 
-    // Smooth facing orientation (movement direction when running, else track the ball)
     const curSpd = Math.hypot(sp.vx, sp.vy);
     const desiredAngle =
-      curSpd > 1.8 ? Math.atan2(sp.vy, sp.vx) : Math.atan2(sim.ball.y - sp.y, sim.ball.x - sp.x);
+      curSpd > 1.6 ? Math.atan2(sp.vy, sp.vx) : Math.atan2(sim.ball.y - sp.y, sim.ball.x - sp.x);
     let diff = desiredAngle - sp.angle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    sp.angle += diff * Math.min(1, dtReal * 10);
+    sp.angle += diff * Math.min(1, dtRealSub * 11);
+  }
+}
+
+export function stepBroadcastSimulation(
+  st: any,
+  sim: BroadcastSimState,
+  dtReal: number,
+  matchDtSec: number,
+  isPlaying: boolean
+): void {
+  sim.timeSec += dtReal;
+  ensurePlayersInitialized(st, sim);
+
+  const homePlayers: BroadcastPlayer[] = st.home?.players || [];
+  const awayPlayers: BroadcastPlayer[] = st.away?.players || [];
+  const allPlayers: Array<{ p: BroadcastPlayer; isAway: boolean }> = [
+    ...homePlayers.map((p) => ({ p, isAway: false })),
+    ...awayPlayers.map((p) => ({ p, isAway: true })),
+  ];
+
+  // Rebuild script whenever engine advances to a new minute
+  if (sim.lastScriptMinute !== Number(st.minute ?? 0) && !st.halftime && !st.finished) {
+    buildMinuteChoreography(st, sim);
+  }
+
+  // Decay FX
+  if (sim.goalRipple) {
+    sim.goalRipple.timer -= dtReal;
+    if (sim.goalRipple.timer <= 0) sim.goalRipple = null;
+  }
+  if (sim.fxRing) {
+    sim.fxRing.timer -= dtReal;
+    if (sim.fxRing.timer <= 0) sim.fxRing = null;
+  }
+
+  // FM-Classic visual cadence: at 1x..6x visual == match speed; at 8x..64x cap visual playback at a crisp,
+  // readable fast-forward rate and sub-step into <= 0.14 match-sec physics slices for 100% butter-smooth 60fps!
+  const visualDt = isPlaying && matchDtSec > 0 ? Math.min(dtReal * 24, matchDtSec) : 0;
+  const subSteps = visualDt > 0 ? Math.max(1, Math.min(4, Math.ceil(visualDt / 0.14))) : 1;
+  const dtRealSub = dtReal / subSteps;
+  const simDtSub = visualDt / subSteps;
+
+  for (let s = 0; s < subSteps; s++) {
+    stepBroadcastSubTick(st, sim, homePlayers, awayPlayers, allPlayers, dtRealSub, simDtSub, isPlaying);
   }
 }
 
@@ -914,11 +1022,115 @@ interface LabelBox {
   isCarrier: boolean;
 }
 
+// Offscreen cached pitch canvas (renders static turf + chalk markings ONCE instead of 60x/sec!)
+let cachedPitchCanvas: HTMLCanvasElement | null = null;
+let cachedPitchKey = '';
+
+function getCachedPitchCanvas(W: number, H: number, dpr: number, padX: number, padY: number, pw: number, ph: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${W}x${H}@${dpr}`;
+  if (cachedPitchCanvas && cachedPitchKey === key) return cachedPitchCanvas;
+
+  const off = document.createElement('canvas');
+  off.width = Math.round(W * dpr);
+  off.height = Math.round(H * dpr);
+  const ctx = off.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // 1. Clean Natural Stadium Turf Surround
+  ctx.fillStyle = '#1B5E38';
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Photographic Sunlit Broadcast Grass Stripes
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(padX, padY, pw, ph);
+  ctx.clip();
+
+  const stripes = 14;
+  const sw = pw / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#247948' : '#2A8551';
+    ctx.fillRect(padX + i * sw, padY, sw + 0.8, ph);
+  }
+
+  const light = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.62);
+  light.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
+  light.addColorStop(0.7, 'rgba(255, 255, 255, 0.0)');
+  light.addColorStop(1, 'rgba(8, 28, 17, 0.16)');
+  ctx.fillStyle = light;
+  ctx.fillRect(padX, padY, pw, ph);
+  ctx.restore();
+
+  // 3. Crisp Anti-Aliased FIFA Chalk Markings
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+  ctx.lineWidth = 1.9;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeRect(padX, padY, pw, ph);
+
+  ctx.beginPath();
+  ctx.moveTo(W / 2, padY);
+  ctx.lineTo(W / 2, padY + ph);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(W / 2, H / 2, ph * 0.162, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(W / 2, H / 2, 3.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fill();
+
+  const boxW = pw * 0.158;
+  const boxH = ph * 0.565;
+  const boxY = padY + (ph - boxH) / 2;
+  ctx.strokeRect(padX, boxY, boxW, boxH);
+  ctx.strokeRect(padX + pw - boxW, boxY, boxW, boxH);
+
+  const sW = pw * 0.056;
+  const sH = ph * 0.275;
+  const sY = padY + (ph - sH) / 2;
+  ctx.strokeRect(padX, sY, sW, sH);
+  ctx.strokeRect(padX + pw - sW, sY, sW, sH);
+
+  const penSpotDist = pw * 0.11;
+  ctx.beginPath();
+  ctx.arc(padX + penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(padX + pw - penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  const dRad = ph * 0.145;
+  const dAng = Math.acos((boxW - penSpotDist) / dRad);
+  ctx.beginPath();
+  ctx.arc(padX + penSpotDist, H / 2, dRad, -dAng, dAng);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(padX + pw - penSpotDist, H / 2, dRad, Math.PI - dAng, Math.PI + dAng);
+  ctx.stroke();
+
+  const cRad = 12;
+  ctx.beginPath(); ctx.arc(padX, padY, cRad, 0, Math.PI / 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(padX + pw, padY, cRad, Math.PI / 2, Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(padX, padY + ph, cRad, -Math.PI / 2, 0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(padX + pw, padY + ph, cRad, Math.PI, Math.PI * 1.5); ctx.stroke();
+  ctx.restore();
+
+  cachedPitchCanvas = off;
+  cachedPitchKey = key;
+  return off;
+}
+
 /**
- * Renders a sleek, photographic TV-broadcast 2D tactical pitch (1080x680 @ up to 2.5x DPR):
- * - Calm natural stadium turf (no cheesy ad boards)
- * - Refined circular FM-Pro kit discs (no boxy robot shoulders)
- * - Haloed floating typography with 8-pass zero-overlap collision solver (no heavy black pill boxes!)
+ * Renders a silky-smooth 60fps FM-Classic broadcast 2D tactical pitch (1080x680 @ up to 2x DPR):
+ * - Offscreen-cached turf & FIFA markings (<0.2ms blit per frame!)
+ * - Refined circular FM-Pro kit discs + haloed floating typography
  * - 3D height-aware soccer ball, crisp pass lines & animated goal net ripple
  */
 export function renderBroadcastCanvas(
@@ -928,7 +1140,7 @@ export function renderBroadcastCanvas(
 ): void {
   const W = 1080;
   const H = 680;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const targetW = Math.round(W * dpr);
   const targetH = Math.round(H * dpr);
   if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -947,92 +1159,16 @@ export function renderBroadcastCanvas(
   const toX = (x: number) => padX + (x / 100) * pw;
   const toY = (y: number) => padY + (y / 100) * ph;
 
-  // 1. Clean Natural Stadium Turf Surround (No cheesy ad banners)
-  ctx.fillStyle = '#1B5E38';
-  ctx.fillRect(0, 0, W, H);
-
-  // 2. Photographic Sunlit Broadcast Grass Stripes
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(padX, padY, pw, ph);
-  ctx.clip();
-
-  const stripes = 14;
-  const sw = pw / stripes;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#247948' : '#2A8551';
-    ctx.fillRect(padX + i * sw, padY, sw + 0.8, ph);
+  // 1-3. Instant Offscreen Blit of Cached Turf & Markings
+  const pitchBg = getCachedPitchCanvas(W, H, dpr, padX, padY, pw, ph);
+  if (pitchBg) {
+    ctx.drawImage(pitchBg, 0, 0, W, H);
+  } else {
+    ctx.fillStyle = '#247948';
+    ctx.fillRect(0, 0, W, H);
   }
 
-  // Soft natural broadcast stadium illumination (subtle sunlit center, calm edges)
-  const light = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.62);
-  light.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
-  light.addColorStop(0.7, 'rgba(255, 255, 255, 0.0)');
-  light.addColorStop(1, 'rgba(8, 28, 17, 0.16)');
-  ctx.fillStyle = light;
-  ctx.fillRect(padX, padY, pw, ph);
-  ctx.restore();
-
-  // 3. Crisp Anti-Aliased FIFA Chalk Markings
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
-  ctx.lineWidth = 1.9;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeRect(padX, padY, pw, ph);
-
-  // Halfway Line, Center Circle & Spot
-  ctx.beginPath();
-  ctx.moveTo(W / 2, padY);
-  ctx.lineTo(W / 2, padY + ph);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(W / 2, H / 2, ph * 0.162, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(W / 2, H / 2, 3.4, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.fill();
-
-  // 18-Yard & 6-Yard Boxes
-  const boxW = pw * 0.158;
-  const boxH = ph * 0.565;
-  const boxY = padY + (ph - boxH) / 2;
-  ctx.strokeRect(padX, boxY, boxW, boxH);
-  ctx.strokeRect(padX + pw - boxW, boxY, boxW, boxH);
-
-  const sW = pw * 0.056;
-  const sH = ph * 0.275;
-  const sY = padY + (ph - sH) / 2;
-  ctx.strokeRect(padX, sY, sW, sH);
-  ctx.strokeRect(padX + pw - sW, sY, sW, sH);
-
-  // Penalty Spots & D-Arcs
-  const penSpotDist = pw * 0.11;
-  ctx.beginPath();
-  ctx.arc(padX + penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(padX + pw - penSpotDist, H / 2, 2.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  const dRad = ph * 0.145;
-  const dAng = Math.acos((boxW - penSpotDist) / dRad);
-  ctx.beginPath();
-  ctx.arc(padX + penSpotDist, H / 2, dRad, -dAng, dAng);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(padX + pw - penSpotDist, H / 2, dRad, Math.PI - dAng, Math.PI + dAng);
-  ctx.stroke();
-
-  // 4 Corner Arcs
-  const cRad = 12;
-  ctx.beginPath(); ctx.arc(padX, padY, cRad, 0, Math.PI / 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(padX + pw, padY, cRad, Math.PI / 2, Math.PI); ctx.stroke();
-  ctx.beginPath(); ctx.arc(padX, padY + ph, cRad, -Math.PI / 2, 0); ctx.stroke();
-  ctx.beginPath(); ctx.arc(padX + pw, padY + ph, cRad, Math.PI, Math.PI * 1.5); ctx.stroke();
 
   // 4. Clean Metallic Goal Frames & Animated Netting
   const gW = 20;

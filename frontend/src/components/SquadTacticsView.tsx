@@ -984,7 +984,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
               <h3 className="text-xs font-bold text-slate-700">阵型选择</h3>
               {isBeginner && <span className="text-[11px] text-green-700 font-medium">点选即自动生效</span>}
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
               {Object.keys(data.formations_map).map((f) => (
                 <button
                   key={f}
@@ -1003,7 +1003,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
 
           <div>
             <div className="text-xs font-bold text-slate-700 mb-2">比赛心态</div>
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
               {MENTALITIES.map((m) => (
                 <button
                   key={m.v}
@@ -1081,8 +1081,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           </span>
         </div>
 
-        {/* Mobile Card List (md:hidden) */}
-        <div className="md:hidden divide-y divide-slate-100">
+        {/* Mobile & Tablet Card List (xl:hidden) */}
+        <div className="xl:hidden divide-y divide-slate-100">
           {activeList.map((p: any) => {
             const isStarter = starterIds.includes(p.player_id);
             const isBench = benchIds.includes(p.player_id);
@@ -1190,7 +1190,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t border-slate-100/80">
                   <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                     速{p.pac} 射{p.sho} 传{p.pas} 盘{p.dri} 防{p.def} 体{p.phy}
                   </span>
@@ -1201,8 +1201,8 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
           })}
         </div>
 
-        {/* Desktop Table (hidden md:block) */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Desktop Table (hidden xl:block) */}
+        <div className="hidden xl:block overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
               <tr>
@@ -1639,7 +1639,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
                     step={500}
                     value={renewModal.wage}
                     onChange={(e) => setRenewModal((cur) => (cur ? { ...cur, wage: Number(e.target.value), feedback: null } : cur))}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white tabular-nums"
                   />
                   <button
                     type="button"
@@ -1657,7 +1657,7 @@ export const SquadTacticsView: React.FC<Props> = ({ saveId, gameMode = 'pro', on
 
               <div>
                 <div className="text-slate-600 font-medium mb-1">承诺队内定位</div>
-                <div className="grid grid-cols-4 gap-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {(['key', 'starter', 'rotation', 'prospect'] as const).map((rk) => (
                     <button
                       key={rk}
