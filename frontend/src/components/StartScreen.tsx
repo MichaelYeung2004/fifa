@@ -6,6 +6,8 @@ import { CloudSyncState, subscribeCloudSyncStatus } from '../engine/cloudSaveSyn
 
 interface Props {
   user: AuthUser;
+  loadError?: string;
+  onClearLoadError?: () => void;
   onSelectSave: (saveId: string) => void;
   onLogout: () => void;
   onUpdateUser: (u: AuthUser) => void;
@@ -19,7 +21,7 @@ const BIG5 = [
   { code: 'FR1', label: '法甲' },
 ];
 
-export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onUpdateUser }) => {
+export const StartScreen: React.FC<Props> = ({ user, loadError, onClearLoadError, onSelectSave, onLogout, onUpdateUser }) => {
   const [saves, setSaves] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>(null);
   const [season, setSeason] = useState<number>(2010);
@@ -102,12 +104,14 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    setError('');
+    if (onClearLoadError) onClearLoadError();
     try {
       const txt = await f.text();
       await api.importSaveJson(txt, user.email);
       refreshSaves();
     } catch (err: any) {
-      setError(err.message || '导入失败');
+      setError(err.message || '导入失败：存档文件无效');
     } finally {
       e.target.value = '';
     }
@@ -171,9 +175,17 @@ export const StartScreen: React.FC<Props> = ({ user, onSelectSave, onLogout, onU
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-lg text-xs">
-            {error}
+        {(error || loadError) && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-lg text-xs flex items-start justify-between gap-2">
+            <span>{error || loadError}</span>
+            <button
+              type="button"
+              onClick={() => { setError(''); if (onClearLoadError) onClearLoadError(); }}
+              className="text-red-500 hover:text-red-700 shrink-0 cursor-pointer"
+              title="关闭提示"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 

@@ -92,8 +92,9 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
 
   const isEuroTab = tab === 'UCL' || tab === 'UEL' || tab === 'UECL';
   const euroObj = isEuroTab ? data.euro?.[tab] : null;
+  const isLeaguePhaseEuro = euroObj?.format === 'league_phase_36' && Array.isArray(euroObj.league_phase) && euroObj.league_phase.length > 0;
   const euroGroupKeys = euroObj ? Object.keys(euroObj.groups || {}).filter((k) => (euroObj.groups[k] || []).length > 0) : [];
-  const isEightGroupEuro = euroGroupKeys.length > 4;
+  const isEightGroupEuro = !isLeaguePhaseEuro && euroGroupKeys.length > 4;
 
   return (
     <div className="space-y-4">
@@ -331,75 +332,149 @@ export const CompetitionsView: React.FC<Props> = ({ saveId, myClubId, initialTab
             <div>
               <h3 className="text-sm font-bold text-slate-900">{EURO_INFO[tab].title}</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {isEightGroupEuro
+                {isLeaguePhaseEuro
+                  ? '36队瑞士轮联赛阶段 · 每队8轮 · 前8直通16强 · 第9-24名淘汰赛附加赛 · 冠军奖金 €115M'
+                  : isEightGroupEuro
                   ? '32强 · 8组双循环6轮 · 每组前2晋级16强 · 冠军奖金 €115M'
                   : EURO_INFO[tab].subtitle}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {euroGroupKeys.map((gName) => {
-              const rows = euroObj.groups?.[gName] || [];
-              return (
-                <div key={gName} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">{gName} 组</span>
-                    <span className="text-[10px] text-emerald-700 font-semibold">前2晋级</span>
-                  </div>
-                  <table className="w-full text-xs">
-                    <thead className="text-slate-400 border-b border-slate-100">
-                      <tr>
-                        <th className="py-2 px-2.5 text-center w-8">#</th>
-                        <th className="py-2 px-2 text-left">球队</th>
-                        <th className="py-2 px-1.5 text-center">赛</th>
-                        <th className="py-2 px-1.5 text-center">胜/平/负</th>
-                        <th className="py-2 px-1.5 text-center">净</th>
-                        <th className="py-2 px-3 text-right">分</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-50">
-                      {rows.map((r: any) => {
-                        const isMe = r.club_id === myClubId;
-                        return (
-                          <tr key={r.club_id} className={isMe ? 'bg-emerald-50/70 font-bold' : ''}>
-                            <td className="py-2 px-2.5 text-center tabular-nums">
-                              <span className={`inline-block w-5 rounded text-[11px] font-bold ${r.rank <= 2 ? 'bg-emerald-100 text-emerald-800' : 'text-slate-400'}`}>
-                                {r.rank}
-                              </span>
-                            </td>
-                            <td className="py-2 px-2 text-slate-900 font-medium truncate max-w-[140px]">
-                              <button
-                                type="button"
-                                onClick={() => onInspectClub && onInspectClub(r.club_id)}
-                                className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
-                              >
-                                {r.name}
-                              </button>
-                            </td>
-                            <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.p}</td>
-                            <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.w}/{r.d}/{r.l}</td>
-                            <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
-                            <td className="py-2 px-3 text-right font-extrabold text-slate-900 tabular-nums">{r.pts}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+          {isLeaguePhaseEuro ? (
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900">欧冠联赛阶段 36 队总积分榜</span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">2024/25 新赛制 · 8轮</span>
                 </div>
-              );
-            })}
-          </div>
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                  <span className="flex items-center gap-1 text-emerald-700"><i className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> 前8直通16强</span>
+                  <span className="flex items-center gap-1 text-sky-700"><i className="w-2 h-2 rounded-full bg-sky-500 inline-block" /> 第9-24名淘汰赛附加赛</span>
+                  <span className="flex items-center gap-1 text-rose-600"><i className="w-2 h-2 rounded-full bg-rose-400 inline-block" /> 第25-36名淘汰</span>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="text-slate-400 border-b border-slate-100 bg-white">
+                    <tr>
+                      <th className="py-2 px-2.5 text-center w-9">#</th>
+                      <th className="py-2 px-2 text-left">球队</th>
+                      <th className="py-2 px-1.5 text-center">赛</th>
+                      <th className="py-2 px-1.5 text-center">胜/平/负</th>
+                      <th className="hidden sm:table-cell py-2 px-1.5 text-center">进/失</th>
+                      <th className="py-2 px-1.5 text-center">净</th>
+                      <th className="py-2 px-3 text-right">分</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {(euroObj.league_phase || []).map((r: any) => {
+                      const isMe = r.club_id === myClubId;
+                      const badgeCls =
+                        r.rank <= 8
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : r.rank <= 24
+                          ? 'bg-sky-100 text-sky-800'
+                          : 'bg-rose-50 text-rose-600';
+                      return (
+                        <tr key={r.club_id} className={isMe ? 'bg-emerald-50/80 font-bold' : 'hover:bg-slate-50'}>
+                          <td className="py-2 px-2.5 text-center tabular-nums">
+                            <span className={`inline-block w-6 py-0.5 rounded text-[11px] font-bold ${badgeCls}`}>{r.rank}</span>
+                          </td>
+                          <td className="py-2 px-2 text-slate-900 font-medium truncate max-w-[160px] sm:max-w-none">
+                            <button
+                              type="button"
+                              onClick={() => onInspectClub && onInspectClub(r.club_id)}
+                              className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
+                            >
+                              {r.name}
+                            </button>
+                            <span className="ml-1.5 text-[10px] text-slate-400">{LEAGUE_ZH[r.league_code] || r.league_code}</span>
+                          </td>
+                          <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.p}</td>
+                          <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.w}/{r.d}/{r.l}</td>
+                          <td className="hidden sm:table-cell py-2 px-1.5 text-center tabular-nums text-slate-500">{r.gf}/{r.ga}</td>
+                          <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
+                          <td className="py-2 px-3 text-right font-extrabold text-slate-900 tabular-nums">{r.pts}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {euroGroupKeys.map((gName) => {
+                const rows = euroObj.groups?.[gName] || [];
+                return (
+                  <div key={gName} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900">{gName} 组</span>
+                      <span className="text-[10px] text-emerald-700 font-semibold">前2晋级</span>
+                    </div>
+                    <table className="w-full text-xs">
+                      <thead className="text-slate-400 border-b border-slate-100">
+                        <tr>
+                          <th className="py-2 px-2.5 text-center w-8">#</th>
+                          <th className="py-2 px-2 text-left">球队</th>
+                          <th className="py-2 px-1.5 text-center">赛</th>
+                          <th className="py-2 px-1.5 text-center">胜/平/负</th>
+                          <th className="py-2 px-1.5 text-center">净</th>
+                          <th className="py-2 px-3 text-right">分</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-50">
+                        {rows.map((r: any) => {
+                          const isMe = r.club_id === myClubId;
+                          return (
+                            <tr key={r.club_id} className={isMe ? 'bg-emerald-50/70 font-bold' : ''}>
+                              <td className="py-2 px-2.5 text-center tabular-nums">
+                                <span className={`inline-block w-5 rounded text-[11px] font-bold ${r.rank <= 2 ? 'bg-emerald-100 text-emerald-800' : 'text-slate-400'}`}>
+                                  {r.rank}
+                                </span>
+                              </td>
+                              <td className="py-2 px-2 text-slate-900 font-medium truncate max-w-[140px]">
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectClub && onInspectClub(r.club_id)}
+                                  className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
+                                >
+                                  {r.name}
+                                </button>
+                              </td>
+                              <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.p}</td>
+                              <td className="py-2 px-1.5 text-center tabular-nums text-slate-500">{r.w}/{r.d}/{r.l}</td>
+                              <td className="py-2 px-1.5 text-center tabular-nums text-slate-600">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
+                              <td className="py-2 px-3 text-right font-extrabold text-slate-900 tabular-nums">{r.pts}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Knockout Stage Bracket */}
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
               <Trophy className="w-4 h-4 text-slate-700" />
-              {isEightGroupEuro ? '淘汰赛对阵（16强 / 8强 / 半决赛 / 决赛）' : '淘汰赛对阵（8强 / 半决赛 / 决赛）'}
+              {isLeaguePhaseEuro
+                ? '淘汰赛对阵（淘汰赛附加赛 / 16强 / 8强 / 半决赛 / 决赛）'
+                : isEightGroupEuro
+                ? '淘汰赛对阵（16强 / 8强 / 半决赛 / 决赛）'
+                : '淘汰赛对阵（8强 / 半决赛 / 决赛）'}
             </h4>
             {euroObj.knockout_matches?.length === 0 ? (
               <div className="py-7 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-100">
-                {isEightGroupEuro ? '小组赛 6 轮结束后自动生成 1/8 决赛（16强）对阵' : '小组赛 6 轮结束后自动生成 1/4 决赛对阵'}
+                {isLeaguePhaseEuro
+                  ? '联赛阶段 8 轮结束后，前8名直通16强，第9-24名进入淘汰赛附加赛'
+                  : isEightGroupEuro
+                  ? '小组赛 6 轮结束后自动生成 1/8 决赛（16强）对阵'
+                  : '小组赛 6 轮结束后自动生成 1/4 决赛对阵'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

@@ -449,9 +449,11 @@ const EURO_NON_BIG5_LEAGUES = ['PO1', 'NL1', 'SC1', 'TR1', 'BE1', 'A1', 'UKR1', 
 
 function getEuroSlots(lg: string, season: number): { ucl: number; uel: number; uecl: number } {
   const hasUecl = season >= 2021;
-  if (lg === 'GB1' || lg === 'ES1') return { ucl: 4, uel: 2, uecl: hasUecl ? 1 : 0 };
-  if (lg === 'L1') return { ucl: season >= 2012 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
-  if (lg === 'IT1') return { ucl: season >= 2018 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
+  // Real UEFA 2024/25+ 36-team European Performance Spots (EPS):
+  // 2024/25: Serie A & Bundesliga earned 5 UCL spots; 2025/26+: Premier League & La Liga earned 5 UCL spots!
+  if (lg === 'GB1' || lg === 'ES1') return { ucl: season >= 2025 ? 5 : 4, uel: 2, uecl: hasUecl ? 1 : 0 };
+  if (lg === 'L1') return { ucl: season === 2024 ? 5 : season >= 2012 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
+  if (lg === 'IT1') return { ucl: season === 2024 ? 5 : season >= 2018 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
   if (lg === 'FR1') return { ucl: season >= 2023 ? 4 : 3, uel: 2, uecl: hasUecl ? 1 : 0 };
   return { ucl: 0, uel: 0, uecl: 0 };
 }
@@ -2143,8 +2145,8 @@ const EURO_META: Record<string, {
     name: '欧冠',
     groupDates: (s) => [`${s}-09-17`, `${s}-10-01`, `${s}-10-22`, `${s}-11-05`, `${s}-11-26`, `${s}-12-10`],
     koDates: (s) => ({ 7: `${s + 1}-03-04`, 8: `${s + 1}-04-15`, 9: `${s + 1}-05-28` }),
-    prizes: { GROUP: 18_000_000, QF: 34_000_000, SF: 52_000_000, RUNNER_UP: 75_000_000, WINNER: 115_000_000 },
-    repDelta: { GROUP: 1, QF: 3, SF: 5, RUNNER_UP: 8, WINNER: 14 },
+    prizes: { GROUP: 18_000_000, PLAYOFF: 21_000_000, R16: 26_000_000, QF: 34_000_000, SF: 52_000_000, RUNNER_UP: 75_000_000, WINNER: 115_000_000 },
+    repDelta: { GROUP: 1, PLAYOFF: 1, R16: 2, QF: 3, SF: 5, RUNNER_UP: 8, WINNER: 14 },
     sponsorMult: { WINNER: 1.65, RUNNER_UP: 1.32, SF: 1.22 },
   },
   UEL: {
@@ -2292,6 +2294,171 @@ function deconflictEuroFixtures(fixtures: any[], season: number, minDate?: strin
     }
   }
   return changed;
+}
+
+function getUclLeaguePhaseDates(season: number): {
+  league: string[];
+  playoff: string;
+  r16: string;
+  qf: string;
+  sf: string;
+  final: string;
+} {
+  const real = getRealEuroDates(season, 'UCL');
+  const md1to6 = real.g.slice(0, 6);
+  const md7 = snapToMidweek(`${season + 1}-01-22`, 3);
+  const md8 = snapToMidweek(`${season + 1}-01-29`, 3);
+  const playoff = snapToMidweek(`${season + 1}-02-19`, 3);
+  const r16 = snapToMidweek(`${season + 1}-03-05`, 3);
+  return {
+    league: [...md1to6, md7, md8],
+    playoff,
+    r16,
+    qf: real.ko[7] || snapToMidweek(`${season + 1}-04-09`, 3),
+    sf: real.ko[8] || snapToMidweek(`${season + 1}-04-30`, 3),
+    final: real.ko[9] || `${season + 1}-05-31`,
+  };
+}
+
+function generateUclLeaguePhase(clubIds: number[], season: number, nextMid: () => number, clubsMap?: Record<string, any>): any[] {
+  // Real UEFA Champions League 2024/25+ 36-team Swiss-style League Phase:
+  // 4 pots x 9 teams; EVERY team plays EXACTLY 8 matches (4 Home, 4 Away) against 8 DISTINCT opponents!
+  const uniqueIds = Array.from(new Set(clubIds)).slice(0, 36);
+  if (uniqueIds.length < 36) return generateEuroGroups(uniqueIds, season, 'UCL', nextMid, clubsMap, uniqueIds.length >= 32 ? 8 : 4);
+
+  const sorted = [...uniqueIds].sort((a, b) => (clubsMap?.[String(b)]?.reputation || 70) - (clubsMap?.[String(a)]?.reputation || 70));
+  const pots: number[][] = [
+    shuffle(sorted.slice(0, 9)),
+    shuffle(sorted.slice(9, 18)),
+    shuffle(sorted.slice(18, 27)),
+    shuffle(sorted.slice(27, 36)),
+  ];
+
+  const natOf = (id: number) => clubsMap?.[String(id)]?.league_code || clubsMap?.[String(id)]?.country || `N${id}`;
+  const pickBestShift = (pA: number[], pB: number[], forbidden: Set<number>): number => {
+    let bestS = 1;
+    let bestScore = Infinity;
+    for (let s = 1; s <= 8; s++) {
+      if (forbidden.has(s)) continue;
+      let clashes = 0;
+      for (let i = 0; i < 9; i++) {
+        if (natOf(pA[i]) === natOf(pB[(i + s) % 9])) clashes++;
+      }
+      if (clashes < bestScore) {
+        bestScore = clashes;
+        bestS = s;
+      }
+    }
+    return bestS;
+  };
+
+  // Pick 2 distinct non-zero shifts (1..8) for each pot pair (0-1 & 2-3), (0-2 & 1-3), (0-3 & 1-2)
+  // Keeping shift != 0 guarantees index-0 and index-8 bridge matches in MD7/MD8 are NEVER duplicates!
+  const s01_a = pickBestShift(pots[0], pots[1], new Set());
+  const s01_b = pickBestShift(pots[0], pots[1], new Set([s01_a]));
+  const s23_a = pickBestShift(pots[2], pots[3], new Set());
+  const s23_b = pickBestShift(pots[2], pots[3], new Set([s23_a]));
+
+  const s02_a = pickBestShift(pots[0], pots[2], new Set());
+  const s02_b = pickBestShift(pots[0], pots[2], new Set([s02_a]));
+  const s13_a = pickBestShift(pots[1], pots[3], new Set());
+  const s13_b = pickBestShift(pots[1], pots[3], new Set([s13_a]));
+
+  const s03_a = pickBestShift(pots[0], pots[3], new Set());
+  const s03_b = pickBestShift(pots[0], pots[3], new Set([s03_a]));
+  const s12_a = pickBestShift(pots[1], pots[2], new Set());
+  const s12_b = pickBestShift(pots[1], pots[2], new Set([s12_a]));
+
+  const rounds: Array<[number, number][]> = Array.from({ length: 8 }, () => []);
+  // MD1..MD6: Cross-pot matches (each team plays 3H, 3A against 2 distinct opponents from each of the 3 other pots)
+  for (let i = 0; i < 9; i++) {
+    rounds[0].push([pots[0][i], pots[1][(i + s01_a) % 9]], [pots[2][i], pots[3][(i + s23_a) % 9]]);
+    rounds[1].push([pots[1][(i + s01_b) % 9], pots[0][i]], [pots[3][(i + s23_b) % 9], pots[2][i]]);
+    rounds[2].push([pots[0][i], pots[2][(i + s02_a) % 9]], [pots[1][i], pots[3][(i + s13_a) % 9]]);
+    rounds[3].push([pots[2][(i + s02_b) % 9], pots[0][i]], [pots[3][(i + s13_b) % 9], pots[1][i]]);
+    rounds[4].push([pots[0][i], pots[3][(i + s03_a) % 9]], [pots[1][i], pots[2][(i + s12_a) % 9]]);
+    rounds[5].push([pots[3][(i + s03_b) % 9], pots[0][i]], [pots[2][(i + s12_b) % 9], pots[1][i]]);
+  }
+  // MD7 & MD8: Intra-pot + 2 shift-0 bridge matches so ALL 36 teams play exact 4H/4A against 8 distinct opponents!
+  for (const pIdx of [0, 2]) {
+    rounds[6].push(
+      [pots[pIdx][0], pots[pIdx][1]], [pots[pIdx][2], pots[pIdx][3]],
+      [pots[pIdx][4], pots[pIdx][5]], [pots[pIdx][6], pots[pIdx][7]]
+    );
+    rounds[7].push(
+      [pots[pIdx][1], pots[pIdx][2]], [pots[pIdx][3], pots[pIdx][4]],
+      [pots[pIdx][5], pots[pIdx][6]], [pots[pIdx][7], pots[pIdx][8]]
+    );
+  }
+  for (const pIdx of [1, 3]) {
+    rounds[6].push(
+      [pots[pIdx][1], pots[pIdx][0]], [pots[pIdx][3], pots[pIdx][2]],
+      [pots[pIdx][5], pots[pIdx][4]], [pots[pIdx][7], pots[pIdx][6]]
+    );
+    rounds[7].push(
+      [pots[pIdx][2], pots[pIdx][1]], [pots[pIdx][4], pots[pIdx][3]],
+      [pots[pIdx][6], pots[pIdx][5]], [pots[pIdx][8], pots[pIdx][7]]
+    );
+  }
+  rounds[6].push([pots[0][8], pots[1][8]], [pots[2][8], pots[3][8]]);
+  rounds[7].push([pots[1][0], pots[0][0]], [pots[3][0], pots[2][0]]);
+
+  const dates = getUclLeaguePhaseDates(season).league;
+  const out: any[] = [];
+  rounds.forEach((pairs, mdIdx) => {
+    for (const [h, a] of pairs) {
+      out.push({
+        match_id: nextMid(),
+        season,
+        competition: 'UCL',
+        group_name: 'LEAGUE',
+        round_label: `联赛阶段 第${mdIdx + 1}轮`,
+        round_num: mdIdx + 1,
+        match_date: dates[mdIdx],
+        home_club_id: h,
+        away_club_id: a,
+        is_knockout: 0,
+        played: 0,
+        home_goals: 0,
+        away_goals: 0,
+        scorers: [],
+      });
+    }
+  });
+  return out;
+}
+
+function computeEuroLeaguePhase(save: any, comp: string, season: number): any[] {
+  const matches = (save.fixtures || []).filter((f: any) => f.season === season && f.competition === comp && f.group_name === 'LEAGUE');
+  const map = new Map<number, any>();
+  for (const m of matches) {
+    for (const cid of [m.home_club_id, m.away_club_id]) {
+      if (!map.has(cid)) {
+        const c = save.clubs[String(cid)];
+        map.set(cid, {
+          club_id: cid, name: c?.name || `Club ${cid}`, league_code: c?.league_code || '',
+          reputation: c?.reputation || 70, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0,
+        });
+      }
+    }
+    if (!m.played) continue;
+    const th = map.get(m.home_club_id);
+    const ta = map.get(m.away_club_id);
+    th.p++; ta.p++;
+    th.gf += m.home_goals; th.ga += m.away_goals;
+    ta.gf += m.away_goals; ta.ga += m.home_goals;
+    if (m.home_goals > m.away_goals) { th.w++; th.pts += 3; ta.l++; }
+    else if (m.home_goals < m.away_goals) { ta.w++; ta.pts += 3; th.l++; }
+    else { th.d++; th.pts += 1; ta.d++; ta.pts += 1; }
+  }
+  const arr = Array.from(map.values());
+  arr.forEach((r) => { r.gd = r.gf - r.ga; });
+  arr.sort((a, b) => (b.pts - a.pts) || (b.gd - a.gd) || (b.gf - a.gf) || (b.w - a.w) || (b.reputation - a.reputation));
+  arr.forEach((r, idx) => {
+    r.rank = idx + 1;
+    r.zone = r.rank <= 8 ? 'R16' : r.rank <= 24 ? 'PLAYOFF' : 'OUT';
+  });
+  return arr;
 }
 
 function generateEuroGroups(clubIds: number[], season: number, comp: string, nextMid: () => number, clubsMap?: Record<string, any>, numGroups = 4): any[] {
@@ -3436,6 +3603,52 @@ async function ensurePyramidV1IfNeeded(save: any): Promise<boolean> {
   }
 }
 
+function validateSavePayload(parsed: any): { ok: true } | { ok: false; reason: string } {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, reason: '存档文件格式无效：根结构必须为 JSON 对象' };
+  }
+  const missing: string[] = [];
+  const meta = parsed.meta;
+  if (!meta || typeof meta !== 'object') {
+    missing.push('基础元数据（meta）');
+  } else {
+    const season = Number(meta.current_season);
+    if (!Number.isFinite(season) || season < 2010 || season > 2150) missing.push('当前赛季（meta.current_season）');
+    if (typeof meta.current_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(meta.current_date)) missing.push('当前日期（meta.current_date）');
+    if (meta.player_club_id === undefined || meta.player_club_id === null || String(meta.player_club_id).trim() === '') {
+      missing.push('执教俱乐部标识（meta.player_club_id）');
+    }
+  }
+  if (!parsed.clubs || typeof parsed.clubs !== 'object' || Array.isArray(parsed.clubs) || Object.keys(parsed.clubs).length === 0) {
+    missing.push('俱乐部数据（clubs）');
+  } else if (meta && meta.player_club_id !== undefined && !parsed.clubs[String(meta.player_club_id)]) {
+    missing.push(`执教俱乐部记录（clubs[${meta.player_club_id}]）`);
+  }
+  if (!Array.isArray(parsed.players) || parsed.players.length === 0) {
+    missing.push('球员名单（players）');
+  } else {
+    const sampleP = parsed.players[0];
+    if (!sampleP || typeof sampleP !== 'object' || sampleP.player_id === undefined || sampleP.club_id === undefined) {
+      missing.push('有效球员字段（players[].player_id / club_id）');
+    }
+  }
+  if (!Array.isArray(parsed.fixtures) || parsed.fixtures.length === 0) {
+    missing.push('赛程数据（fixtures）');
+  } else {
+    const sampleF = parsed.fixtures[0];
+    if (!sampleF || typeof sampleF !== 'object' || !sampleF.match_date || sampleF.home_club_id === undefined || sampleF.away_club_id === undefined || !sampleF.competition) {
+      missing.push('有效赛程字段（fixtures[].match_date / home_club_id / away_club_id / competition）');
+    }
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason: `存档文件不完整或已损坏，缺少关键数据：${missing.join('、')}`,
+    };
+  }
+  return { ok: true };
+}
+
 async function loadSave(saveId: string): Promise<any> {
   const cloudMeta = getCachedCloudMeta(saveId);
   if (saveCache.has(saveId)) {
@@ -3443,11 +3656,16 @@ async function loadSave(saveId: string): Promise<any> {
     // If another device pushed a strictly newer version to Supabase Cloud, pull it transparently!
     if (cloudMeta && cloudMeta.updated_at_ms > Number(cached.updated_at || 0) + 1500) {
       const remote = await downloadCloudSave(saveId);
-      if (remote) {
+      if (remote && validateSavePayload(remote).ok) {
         saveCache.set(saveId, remote);
         await idbPutSave(remote);
         return loadSave(saveId);
       }
+    }
+    const cachedCheck = validateSavePayload(cached);
+    if (!cachedCheck.ok) {
+      saveCache.delete(saveId);
+      throw new Error(cachedCheck.reason);
     }
     if (!cached.zh_localized_v1) await localizeSaveIfNeeded(cached);
     const b1 = ensureSecondaryCupIfNeeded(cached);
@@ -3472,12 +3690,16 @@ async function loadSave(saveId: string): Promise<any> {
   // Pull from Supabase Cloud if missing locally OR if cloud has a strictly newer version!
   if (!s || (cloudMeta && cloudMeta.updated_at_ms > Number(s.updated_at || 0) + 1500)) {
     const remote = await downloadCloudSave(saveId);
-    if (remote) {
+    if (remote && validateSavePayload(remote).ok) {
       s = remote;
       await idbPutSave(s);
     }
   }
-  if (!s) throw new Error(`Save ${saveId} not found`);
+  if (!s) throw new Error(`未找到存档（${saveId}），可能已被删除或尚未同步完成`);
+  const validCheck = validateSavePayload(s);
+  if (!validCheck.ok) {
+    throw new Error(validCheck.reason);
+  }
   saveCache.set(saveId, s);
   if (!s.zh_localized_v1) await localizeSaveIfNeeded(s);
   const b1 = ensureSecondaryCupIfNeeded(s);
@@ -3659,17 +3881,111 @@ function getKnockoutWinnerId(m: any): number {
 }
 
 function advanceKnockoutIfReady(save: any, season: number, comp: string) {
-  const compMatches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp);
+  const compMatches = save.fixtures.filter((f: any) => f.season === season && f.competition === comp && !f.old_country_cup);
   if (!compMatches.length) return;
 
-  // Full European Group Stage (rounds 1..6) -> Knockout
-  // Supports BOTH 32-team 8-group UCL (7=R16, 8=QF, 9=SF, 10=Final) AND 16-team 4-group UEL/UECL/legacy UCL (7=QF, 8=SF, 9=Final)
+  // European Competitions:
+  // 1) 2024/25+ 36-team UCL League Phase (1..8=League Phase -> 9=Knockout Playoffs [9-24] -> 10=R16 [1-8 + 8 PO winners] -> 11=QF -> 12=SF -> 13=Final)
+  // 2) 32-team 8-group UCL (1..6=Group -> 7=R16 -> 8=QF -> 9=SF -> 10=Final)
+  // 3) 16-team 4-group UEL/UECL/legacy UCL (1..6=Group -> 7=QF -> 8=SF -> 9=Final)
   if (EURO_META[comp]) {
-    const isEightGroup = compMatches.some((f: any) => ['E', 'F', 'G', 'H'].includes(f.group_name));
-    const finalRoundNum = isEightGroup ? 10 : 9;
+    const isLeaguePhase = compMatches.some((f: any) => f.group_name === 'LEAGUE');
+    const isEightGroup = !isLeaguePhase && compMatches.some((f: any) => ['E', 'F', 'G', 'H'].includes(f.group_name));
+    const finalRoundNum = isLeaguePhase ? 13 : isEightGroup ? 10 : 9;
     const maxR = Math.max(...compMatches.map((f: any) => f.round_num));
     if (maxR >= finalRoundNum) return;
     const meta = EURO_META[comp];
+
+    if (isLeaguePhase) {
+      const lpDates = getUclLeaguePhaseDates(season);
+      const koDateMap: Record<number, string> = {
+        9: lpDates.playoff,
+        10: lpDates.r16,
+        11: lpDates.qf,
+        12: lpDates.sf,
+        13: lpDates.final,
+      };
+      // MD1..MD8 complete -> generate Round 9 Knockout Phase Playoffs (9th vs 24th, ..., 16th vs 17th)
+      if (maxR <= 8) {
+        if (compMatches.some((f: any) => f.round_num <= 8 && !f.played)) return;
+        const table = computeEuroLeaguePhase(save, comp, season);
+        if (table.length < 24) return;
+        // Top 8 qualify directly to Round of 16
+        for (const r of table.slice(0, 8)) {
+          const cl = save.clubs[String(r.club_id)];
+          if (cl) { cl.euro_comp = comp; cl.euro_stage = 'R16'; if (comp === 'UCL') cl.ucl_status = 'R16'; }
+        }
+        let rdate = koDateMap[9];
+        if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 7);
+        for (let k = 0; k < 8; k++) {
+          const hi = table[8 + k].club_id;       // Seeds 9..16
+          const lo = table[23 - k].club_id;      // Unseeded 24..17
+          for (const id of [hi, lo]) {
+            const cl = save.clubs[String(id)];
+            if (cl) { cl.euro_comp = comp; cl.euro_stage = 'PLAYOFF'; if (comp === 'UCL') cl.ucl_status = 'PLAYOFF'; }
+          }
+          save.next_match_id += 1;
+          save.fixtures.push({
+            match_id: save.next_match_id, season, competition: comp,
+            round_label: `${meta.name} 淘汰赛附加赛`,
+            round_num: 9, match_date: rdate, home_club_id: hi, away_club_id: lo,
+            is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+          });
+        }
+        return;
+      }
+      // Round 9 Playoffs complete -> pair Top 8 (1..8) vs 8 Playoff winners into Round 10 (1/8决赛)
+      if (maxR === 9) {
+        const poMatches = compMatches.filter((f: any) => f.round_num === 9);
+        if (poMatches.some((f: any) => !f.played)) return;
+        const poWinners = poMatches.map((m: any) => getKnockoutWinnerId(m));
+        const table = computeEuroLeaguePhase(save, comp, season);
+        const top8 = table.slice(0, 8).map((r: any) => r.club_id);
+        if (top8.length < 8 || poWinners.length < 8) return;
+        let rdate = koDateMap[10];
+        if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 7);
+        for (let i = 0; i < 8; i++) {
+          const h = top8[i];
+          const a = poWinners[7 - i]; // #1 meets winner of 16v17, ..., #8 meets winner of 9v24
+          for (const id of [h, a]) {
+            const cl = save.clubs[String(id)];
+            if (cl) { cl.euro_comp = comp; cl.euro_stage = 'R16'; if (comp === 'UCL') cl.ucl_status = 'R16'; }
+          }
+          save.next_match_id += 1;
+          save.fixtures.push({
+            match_id: save.next_match_id, season, competition: comp,
+            round_label: `${meta.name} 1/8决赛`,
+            round_num: 10, match_date: rdate, home_club_id: h, away_club_id: a,
+            is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+          });
+        }
+        return;
+      }
+      // Rounds 10 (R16) -> 11 (QF) -> 12 (SF) -> 13 (Final)
+      const curRound = compMatches.filter((f: any) => f.round_num === maxR);
+      if (curRound.some((f: any) => !f.played)) return;
+      const winners = curRound.map((m: any) => getKnockoutWinnerId(m));
+      if (winners.length < 2) return;
+      const nextR = maxR + 1;
+      const stageLabel = nextR === 13 ? '决赛' : nextR === 12 ? '半决赛' : '1/4决赛';
+      const stageCode = nextR === 13 ? 'FINAL' : nextR === 12 ? 'SF' : 'QF';
+      let rdate = koDateMap[nextR] || `${season + 1}-05-30`;
+      if (rdate <= save.meta.current_date) rdate = addDays(save.meta.current_date, 10);
+      for (const wid of winners) {
+        const cl = save.clubs[String(wid)];
+        if (cl) { cl.euro_comp = comp; cl.euro_stage = stageCode; if (comp === 'UCL') cl.ucl_status = stageCode; }
+      }
+      for (let i = 0; i < winners.length - 1; i += 2) {
+        save.next_match_id += 1;
+        save.fixtures.push({
+          match_id: save.next_match_id, season, competition: comp, round_label: `${meta.name} ${stageLabel}`,
+          round_num: nextR, match_date: rdate, home_club_id: winners[i], away_club_id: winners[i + 1],
+          is_knockout: 1, played: 0, home_goals: 0, away_goals: 0, scorers: [],
+        });
+      }
+      return;
+    }
+
     const realCal = getRealEuroDates(season, comp);
     const koDates: Record<number, string> = isEightGroup
       ? { 7: realCal.r16, 8: realCal.ko[7], 9: realCal.ko[8], 10: realCal.ko[9] }
@@ -3804,9 +4120,11 @@ function advanceAllCups(save: any, season: number) {
 }
 
 function recordFinalTrophy(save: any, m: any) {
+  if (m.old_country_cup) return;
   const isEuro = Boolean(EURO_META[m.competition]);
-  const isEightGroup = isEuro && (save.fixtures || []).some((f: any) => f.season === m.season && f.competition === m.competition && ['E', 'F', 'G', 'H'].includes(f.group_name));
-  const finalRound = isEuro ? (isEightGroup ? 10 : 9) : 4;
+  const isLeaguePhase = isEuro && (save.fixtures || []).some((f: any) => f.season === m.season && f.competition === m.competition && f.group_name === 'LEAGUE');
+  const isEightGroup = isEuro && !isLeaguePhase && (save.fixtures || []).some((f: any) => f.season === m.season && f.competition === m.competition && ['E', 'F', 'G', 'H'].includes(f.group_name));
+  const finalRound = isEuro ? (isLeaguePhase ? 13 : isEightGroup ? 10 : 9) : 4;
   if (m.round_num !== finalRound) return;
   const winnerId = getKnockoutWinnerId(m);
   const loserId = winnerId === m.home_club_id ? m.away_club_id : m.home_club_id;
@@ -5143,12 +5461,106 @@ function maybeGeneratePoachingOffer(save: any, curDate: string, forceSummer = fa
   );
 }
 
+function getCountryPrefixForCup(lg: string): string {
+  if (!lg) return '';
+  if (lg.startsWith('GB')) return 'GB';
+  if (lg.startsWith('ES')) return 'ES';
+  if (lg.startsWith('IT')) return 'IT';
+  if (lg.startsWith('FR')) return 'FR';
+  if (/^L\d/.test(lg)) return 'L';
+  return lg;
+}
+
+function syncDomesticCupsForClubSwitch(
+  save: any,
+  oldCid: number,
+  oldLg: string,
+  newClubId: number,
+  newLg: string,
+  season: number,
+  curDate: string
+) {
+  if (!newLg || !CUP_NAMES[newLg]) return;
+  const oldCountry = getCountryPrefixForCup(oldLg);
+  const newCountry = getCountryPrefixForCup(newLg);
+  const nextMid = () => {
+    save.next_match_id = (save.next_match_id || 0) + 1;
+    return save.next_match_id;
+  };
+
+  if (oldCountry !== newCountry) {
+    // Cross-country job switch (e.g. England -> Spain):
+    // Keep any already-played old-country cup matches archived for stats/history, remove unplayed old-country cup matches,
+    // and schedule the new club's domestic CUP & secondary cup (e.g. Copa del Rey & Supercopa)!
+    const kept: any[] = [];
+    for (const f of save.fixtures || []) {
+      if (f.season === season && (f.competition === 'CUP' || f.competition === 'LCUP') && !f.old_country_cup) {
+        if (f.played) {
+          f.old_country_cup = 1;
+          kept.push(f);
+        }
+        // drop unplayed old-country domestic cup fixtures
+      } else {
+        kept.push(f);
+      }
+    }
+    save.fixtures = kept;
+
+    // Schedule new country's Main Domestic Cup if not past late May
+    if (curDate <= `${season + 1}-05-05`) {
+      const cupPool = buildMainCupPool(save.clubs, newClubId, newLg);
+      const mainDates = getMainCupDates(newLg, season);
+      const startDate = mainDates[1] > curDate ? mainDates[1] : addDays(curDate, 7);
+      const newMainCup = generateCupR16(cupPool, season, 'CUP', CUP_NAMES[newLg] || '国内杯赛', startDate, nextMid);
+      save.fixtures.push(...newMainCup);
+    }
+
+    // Schedule new country's Secondary Cup (League Cup / Super Cup) if applicable and not already past
+    const secCfg = getSecondaryCupConfig(newLg, season);
+    if (secCfg) {
+      const newSecCup = generateSecondaryCup(save.clubs, newClubId, newLg, season, nextMid);
+      const validSec: any[] = [];
+      for (const m of newSecCup) {
+        if (m.match_date > curDate) {
+          validSec.push(m);
+        } else if (secCfg.teams === 16 && curDate <= `${season + 1}-02-01`) {
+          m.match_date = addDays(curDate, 5);
+          validSec.push(m);
+        }
+      }
+      if (validSec.length > 0) save.fixtures.push(...validSec);
+    }
+
+    deconflictEuroFixtures(save.fixtures, season, addDays(curDate, 1));
+    return;
+  }
+
+  // Same-country job switch: if CUP or LCUP hasn't started yet and new club isn't drawn in, swap it into R16!
+  for (const comp of ['CUP', 'LCUP'] as const) {
+    const active = (save.fixtures || []).filter(
+      (f: any) => f.season === season && f.competition === comp && !f.old_country_cup
+    );
+    if (!active.length || active.some((f: any) => f.played)) continue;
+    const alreadyIn = active.some((f: any) => f.home_club_id === newClubId || f.away_club_id === newClubId);
+    if (alreadyIn) continue;
+    // Prefer replacing oldCid if present, otherwise replace the away team of the last fixture
+    const oldMatch = active.find((f: any) => f.home_club_id === oldCid || f.away_club_id === oldCid);
+    if (oldMatch) {
+      if (oldMatch.home_club_id === oldCid) oldMatch.home_club_id = newClubId;
+      else oldMatch.away_club_id = newClubId;
+    } else if (active.length > 0) {
+      active[active.length - 1].away_club_id = newClubId;
+    }
+  }
+}
+
 function switchManagerToClub(save: any, newClubId: number, switchMode: 'poach' | 'unemployed', buyoutFee = 0) {
   ensureBoardAndCareer(save);
   const newClub = save.clubs[String(newClubId)];
   if (!newClub) throw new Error('目标俱乐部不存在');
   const oldCid = Number(save.meta.player_club_id);
   const oldClub = save.clubs[String(oldCid)];
+  const oldLg = oldClub?.league_code || '';
   const season = Number(save.meta.current_season);
   const curDate = save.meta.current_date;
   const mgrName = save.meta.manager_name || '主教练';
@@ -5221,6 +5633,7 @@ function switchManagerToClub(save: any, newClubId: number, switchMode: 'poach' |
     ensureClubLineup(save, newClubId);
   }
   assignDefaultSquadRoles(save, newClubId);
+  syncDomesticCupsForClubSwitch(save, oldCid, oldLg, newClubId, newClub.league_code, season, curDate);
 
   const remNew = save.fixtures.some(
     (f: any) => f.season === season && !f.played && (f.home_club_id === newClubId || f.away_club_id === newClubId)
@@ -5469,9 +5882,15 @@ export const localApi = {
   },
 
   async importSaveJson(jsonText: string, ownerEmail: string) {
-    const parsed = JSON.parse(jsonText);
-    if (!parsed || !parsed.meta || !parsed.clubs || !Array.isArray(parsed.players)) {
-      throw new Error('存档文件格式无效');
+    let parsed: any;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      throw new Error('JSON 格式解析失败，请确认导入的是有效的存档文件');
+    }
+    const check = validateSavePayload(parsed);
+    if (!check.ok) {
+      throw new Error(check.reason);
     }
     const newId = `save_imp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     parsed.save_id = newId;
@@ -5651,7 +6070,8 @@ export const localApi = {
         for (const id of ranked.slice(slots.ucl + slots.uel, slots.ucl + slots.uel + slots.uecl)) { if (!usedEuro.has(id)) { ueclClubs.push(id); usedEuro.add(id); } }
       }
     }
-    uclClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 32 - uclClubs.length), 2));
+    const targetUclTeams = season >= 2024 ? 36 : 32;
+    uclClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, targetUclTeams - uclClubs.length), 2));
     uelClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 16 - uelClubs.length), 2));
     if (season >= 2021) {
       ueclClubs.push(...pickNonBig5EuroClubs(clubs, players, usedEuro, Math.max(0, 16 - ueclClubs.length), 2));
@@ -5659,7 +6079,11 @@ export const localApi = {
     uclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].ucl_status = 'GROUP'; clubs[String(id)].euro_comp = 'UCL'; clubs[String(id)].euro_stage = 'GROUP'; } });
     uelClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UEL'; clubs[String(id)].euro_stage = 'GROUP'; } });
     ueclClubs.forEach((id) => { if (clubs[String(id)]) { clubs[String(id)].euro_comp = 'UECL'; clubs[String(id)].euro_stage = 'GROUP'; } });
-    fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid, clubs, 8));
+    if (season >= 2024 && uclClubs.length >= 36) {
+      fixtures.push(...generateUclLeaguePhase(uclClubs, season, nextMid, clubs));
+    } else {
+      fixtures.push(...generateEuroGroups(uclClubs, season, 'UCL', nextMid, clubs, 8));
+    }
     fixtures.push(...generateEuroGroups(uelClubs, season, 'UEL', nextMid, clubs, 4));
     if (season >= 2021 && ueclClubs.length >= 16) {
       fixtures.push(...generateEuroGroups(ueclClubs, season, 'UECL', nextMid, clubs, 4));
@@ -5867,7 +6291,7 @@ export const localApi = {
         tired_cnt: first.filter((p: any) => !p.injured_days && (p.fitness ?? 95) < 75).length,
         unhappy_cnt: first.filter((p: any) => (p.morale ?? 75) < 55).length,
         expiring_cnt: first.filter((p: any) => (!p.loan_parent_club_id || p.loan_parent_club_id === 0) && Number(p.contract_until || 0) <= season + 1).length,
-        weekly_wages: mySquad.reduce((s: number, p: any) => s + p.wage, 0),
+        weekly_wages: calcClubWeeklyWages(save, cid),
         xi_ovr: myXiOvr,
         avg_ovr: myFirstAvgOvr,
         avg_morale: first.length ? first.reduce((s: number, p: any) => s + p.morale, 0) / first.length : 75,
@@ -6714,6 +7138,9 @@ export const localApi = {
     myClub.transfer_budget += Math.round(fee * 0.85);
     myClub.balance += fee;
     myClub.season_transfer_income += fee;
+    dest.balance = Math.max(0, (dest.balance || 0) - fee);
+    dest.transfer_budget = Math.max(0, (dest.transfer_budget || 0) - fee);
+    dest.season_transfer_spend = (dest.season_transfer_spend || 0) + fee;
 
     save.next_transfer_id = (save.next_transfer_id || 0) + 1;
     save.transfers.unshift({
@@ -7134,8 +7561,12 @@ export const localApi = {
 
     const buildEuroData = (comp: string) => {
       const allM = save.fixtures.filter((f: any) => f.season === season && f.competition === comp).map(enrich);
+      const isLeaguePhase = allM.some((m: any) => m.group_name === 'LEAGUE');
+      const isEightGroup = !isLeaguePhase && allM.some((m: any) => ['E', 'F', 'G', 'H'].includes(m.group_name));
       return {
-        groups: computeEuroGroups(save, comp, season),
+        format: isLeaguePhase ? 'league_phase_36' : isEightGroup ? 'groups_32' : 'groups_16',
+        league_phase: isLeaguePhase ? computeEuroLeaguePhase(save, comp, season) : null,
+        groups: isLeaguePhase ? {} : computeEuroGroups(save, comp, season),
         group_matches: allM.filter((m: any) => m.group_name),
         knockout_matches: allM.filter((m: any) => !m.group_name),
       };
@@ -7163,8 +7594,8 @@ export const localApi = {
         UECL: buildEuroData('UECL'),
       },
       ucl_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'UCL').map(enrich),
-      cup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'CUP').map(enrich),
-      lcup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'LCUP').map(enrich),
+      cup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'CUP' && !f.old_country_cup).map(enrich),
+      lcup_matches: save.fixtures.filter((f: any) => f.season === season && f.competition === 'LCUP' && !f.old_country_cup).map(enrich),
       my_fixtures: save.fixtures
         .filter((f: any) => f.season === season && (f.home_club_id === cid || f.away_club_id === cid))
         .sort((a: any, b: any) => a.match_date.localeCompare(b.match_date))
@@ -7178,11 +7609,8 @@ export const localApi = {
     const club = save.clubs[String(cid)];
     const mySquad = save.players.filter((p: any) => p.club_id === cid && !p.retired);
     const myLoansOut = save.players.filter((p: any) => !p.retired && p.loan_parent_club_id === cid && p.club_id !== cid);
-    // Effective weekly wages include wage-share on loaned-in & residual share on loaned-out players!
-    const squadWages = mySquad.reduce((s: number, p: any) => s + Math.round(p.wage * (p.loan_parent_club_id ? (p.loan_wage_share ?? 1) : 1)), 0);
-    const outResidualWages = myLoansOut.reduce((s: number, p: any) => s + Math.round(p.wage * Math.max(0, 1 - (p.loan_wage_share ?? 1))), 0);
-    const loanWagesSaved = myLoansOut.reduce((s: number, p: any) => s + Math.round(p.wage * (p.loan_wage_share ?? 1)), 0);
-    const weeklyWages = squadWages + outResidualWages;
+    const loanWagesSaved = myLoansOut.reduce((s: number, p: any) => s + Math.round((p.wage || 0) * (p.loan_wage_share ?? 1)), 0);
+    const weeklyWages = calcClubWeeklyWages(save, cid);
     const topEarners = [...mySquad].sort((a, b) => b.wage - a.wage).slice(0, 10);
 
     // Global Big 5 + 2nd tier dynamic finance comparison table (proves EVERY club evolves dynamically!)
@@ -7922,7 +8350,7 @@ export const localApi = {
         // Real UEFA Qualification Quotas for nextSeason (newSeason)!
         const eSlots = getEuroSlots(lg, newSeason);
         for (const r of st1) {
-          if (countLgIn(nextUcl, lg) >= eSlots.ucl || countLgIn(nextUcl, lg) >= 5 || nextUcl.length >= 22) break;
+          if (countLgIn(nextUcl, lg) >= eSlots.ucl || countLgIn(nextUcl, lg) >= 5 || nextUcl.length >= (newSeason >= 2024 ? 25 : 22)) break;
           if (!usedNextEuro.has(r.club_id)) { nextUcl.push(r.club_id); usedNextEuro.add(r.club_id); }
         }
         for (const r of st1) {
@@ -8022,7 +8450,8 @@ export const localApi = {
       }
     }
     // Fill remaining European spots with real European non-Big-5 powerhouses (Porto, Benfica, Ajax, PSV, Celtic, Salzburg, etc.)
-    nextUcl.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 32 - nextUcl.length), 2));
+    const nextUclTarget = newSeason >= 2024 ? 36 : 32;
+    nextUcl.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, nextUclTarget - nextUcl.length), 2));
     nextUel.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 16 - nextUel.length), 2));
     if (newSeason >= 2021) {
       nextUecl.push(...pickNonBig5EuroClubs(save.clubs, save.players, usedNextEuro, Math.max(0, 16 - nextUecl.length), 2));
@@ -8673,14 +9102,18 @@ export const localApi = {
       if (t3Clubs.length >= 12) save.fixtures.push(...generateBerger(t3Clubs, newSeason, myNextLgEarly, nextMid));
     }
 
-    // Generate next-season 32-team UCL (8 groups A-H), 16-team UEL, and era-gated UECL (2021+ ONLY!)
-    const uclFinal = Array.from(new Set(nextUcl)).slice(0, 32);
+    // Generate next-season UCL (2024/25+: 36-team League Phase; <=2023/24: 32-team 8 groups), 16-team UEL, and era-gated UECL (2021+ ONLY!)
+    const uclFinal = Array.from(new Set(nextUcl)).slice(0, newSeason >= 2024 ? 36 : 32);
     const uelFinal = Array.from(new Set(nextUel)).slice(0, 16);
     const ueclFinal = newSeason >= 2021 ? Array.from(new Set(nextUecl)).slice(0, 16) : [];
     uclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].ucl_status = 'GROUP'; save.clubs[String(id)].euro_comp = 'UCL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
     uelFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UEL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
     ueclFinal.forEach((id) => { if (save.clubs[String(id)]) { save.clubs[String(id)].euro_comp = 'UECL'; save.clubs[String(id)].euro_stage = 'GROUP'; } });
-    save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid, save.clubs, uclFinal.length >= 32 ? 8 : 4));
+    if (newSeason >= 2024 && uclFinal.length >= 36) {
+      save.fixtures.push(...generateUclLeaguePhase(uclFinal, newSeason, nextMid, save.clubs));
+    } else {
+      save.fixtures.push(...generateEuroGroups(uclFinal, newSeason, 'UCL', nextMid, save.clubs, uclFinal.length >= 32 ? 8 : 4));
+    }
     save.fixtures.push(...generateEuroGroups(uelFinal, newSeason, 'UEL', nextMid, save.clubs, 4));
     if (newSeason >= 2021 && ueclFinal.length >= 16) {
       save.fixtures.push(...generateEuroGroups(ueclFinal, newSeason, 'UECL', nextMid, save.clubs, 4));

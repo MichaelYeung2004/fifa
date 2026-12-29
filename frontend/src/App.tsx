@@ -45,6 +45,7 @@ export function App() {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [cloudState, setCloudState] = useState<CloudSyncState>('idle');
+  const [saveLoadError, setSaveLoadError] = useState<string>('');
 
   useEffect(() => subscribeCloudSyncStatus((info) => setCloudState(info.state)), []);
 
@@ -106,9 +107,11 @@ export function App() {
   const loadDashboard = async (sid: string) => {
     try {
       const d = await api.getDashboard(sid);
+      setSaveLoadError('');
       setDash(d);
-    } catch {
+    } catch (err: any) {
       localStorage.removeItem('fm_active_save');
+      setSaveLoadError(err?.message || '读取存档失败：存档数据不完整或已损坏');
       setSaveId(null);
       setDash(null);
     }
@@ -296,7 +299,9 @@ export function App() {
     return (
       <StartScreen
         user={user}
-        onSelectSave={(id) => { setTab('dashboard'); setSaveId(id); }}
+        loadError={saveLoadError}
+        onClearLoadError={() => setSaveLoadError('')}
+        onSelectSave={(id) => { setSaveLoadError(''); setTab('dashboard'); setSaveId(id); }}
         onLogout={handleLogout}
         onUpdateUser={(u) => setUser(u)}
       />
